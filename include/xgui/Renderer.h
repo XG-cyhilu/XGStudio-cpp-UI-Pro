@@ -1,0 +1,172 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+//
+// 渲染器：D3D11 + DXGI 合成交换链 + DirectComposition + ID2D1DeviceContext。
+// 一块跨帧保留的场景位图（layer），只重绘脏区，再把脏区拷进后备缓冲。
+
+#pragma once
+
+#include "xgui/Export.h"
+#include "xgui/Types.h"
+#include "xgui/DrawList.h"
+
+#include <d2d1_1.h>
+#include <d3d11.h>
+#include <dcomp.h>
+#include <dwrite.h>
+#include <dxgi1_2.h>
+#include <wrl/client.h>
+
+#include <cstdint>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace xgui {
+
+struct TextSpec {
+    std::wstring family = L"Microsoft YaHei UI";
+    float size = 14.f;
+    int weight = 400;             // 400 regular / 600 semibold
+    bool wrap = false;
+    float lineHeight = 0.f;       // DIP，0 表示用字体默认
+    float letterSpacing = 0.f;    // DIP
+    int align = 0;                // 0 left / 1 center / 2 right
+};
+
+// 单层阴影。多层叠加由 ShadowSpec.count 控制。
+struct ShadowLayer {
+    float sigma = 4.f;            // 高斯标准差（DIP），约等于 blur 半径的一半
+    float dx = 0.f;
+    float dy = 2.f;
+    Color color = Color::Black(0.32f);
+};
+
+struct ShadowSpec {
+    static const int kMaxLayers = 3;
+    ShadowLayer layers[kMaxLayers];
+    int count = 1;
+
+    ShadowSpec() = default;
+    explicit ShadowSpec(const ShadowLayer& one) : count(1) { layers[0] = one; }
+};
+
+class Renderer {
+public:
+    Renderer();
+    ~Renderer();
+
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    // 绑定窗口。useComp 为 true 时走 DirectComposition + 合成交换链（per-pixel alpha）。
+    bool InitWindow(HWND hwnd, bool useComp = true);
+    // 离屏模式：不建交换链，场景位图即画布，供自检与截图。
+    bool InitOffscreen(int pixelW, int pixelH, float dpi = 96.f);
+
+    void Resize(int pixelW, int pixelH, float dpi);
+    bool Ready() const { return scene_ != nullptr; }
+
+    float Dpi() const { return dpi_; }
+    float Scale() const { return dpi_ / 96.f; }     // DIP → 物理像素
+    Size PixelSize() const { return Size{ (float)pxW_, (float)pxH_ }; }
+    // 客户区 DIP 尺寸
+    Rect ClientRect() const { return Rect(0.f, 0.f, pxW_ / Scale(), pxH_ / Scale()); }
+
+    // ---- 资源注册（每帧可反复调用，命中返回同一句柄）----
+    uint32_t AddText(const std::wstring& text, const TextSpec& spec, float maxWidth = 1e6f);
+    uint32_t AddShadow(const ShadowSpec& spec);
+    Rect TextBounds(uint32_t handle) const;
+
+    // ---- 帧 ----
+    // 把命令流画进场景位图的 dirty 区域（DIP）。
+    void Draw(const DrawList& list, const Rect& dirty);
+    // 把脏区拷到后备缓冲并提交。
+    void Present();
+    // 整屏失效（尺寸变化、主题切换）
+    void InvalidateAll();
+
+    // 离屏截图
+    bool SavePng(const wchar_t* path);
+
+    struct Stats {
+        uint32_t drawCalls = 0;      // 提交的绘制命令数
+        uint32_t bakedShadows = 0;   // 本次新烘焙的阴影数
+        uint32_t dirtyRects = 0;
+        double lastCpuMs = 0.0;
+        long lastHr = 0;
+        uint64_t frames = 0;
+    };
+    const Stats& GetStats() const { return stats_; }
+    void ResetFrameStats();
+
+private:
+    struct ShadowEntry {
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bmp;
+        float padDip = 0.f;      // 位图相对原矩形的外扩量（含偏移）
+        float shiftX = 0.f;      // 绘制时相对矩形的位移
+        float shiftY = 0.f;
+        uint64_t lastUse = 0;
+    };
+
+    bool CreateDevices();
+    bool CreateScene();
+    void ExecuteCmds(const DrawList& list, const Rect& clip);
+    void PrebakeShadows(const DrawList& list);
+    ID2D1Geometry* RoundClipGeometry(const Rect& r, float radius);
+    bool CreateSwapchain();
+    bool RecreateSize(int pixelW, int pixelH, float dpi);
+    ID2D1SolidColorBrush* Brush(const Color& c);
+    IDWriteTextFormat* Format(const TextSpec& spec);
+    const ShadowEntry* GetShadow(uint32_t spec, float radius, float w, float h);
+    const ShadowEntry* BakeShadow(uint32_t specId, const ShadowSpec& spec, float radius,
+                                  float w, float h);
+    void DrawBackbuffer(const Rect& dipRect);
+    UINT CurrentBufferIndex();
+    void PresentInternal();
+
+    HWND hwnd_ = nullptr;
+    bool comp_ = false;
+    bool offscreen_ = false;
+    int pxW_ = 0, pxH_ = 0;
+    float dpi_ = 96.f;
+
+    Microsoft::WRL::ComPtr<ID2D1Factory1> d2dFactory_;
+    Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
+    Microsoft::WRL::ComPtr<ID3D11Device> d3d_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3dCtx_;
+    Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice_;
+    Microsoft::WRL::ComPtr<ID2D1Device> d2dDevice_;
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext> dc_;
+    Microsoft::WRL::ComPtr<IDXGISwapChain1> swap_;
+    Microsoft::WRL::ComPtr<IDCompositionDevice> compDevice_;
+    Microsoft::WRL::ComPtr<IDCompositionTarget> compTarget_;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> compVisual_;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> scene_;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> sceneTex_;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> back_[2];
+    Microsoft::WRL::ComPtr<ID2D1Effect> shadowFx_;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeSrc_;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeDst_;
+    UINT backCount_ = 2;
+
+    std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes_;
+    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
+    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_;
+    std::vector<std::wstring> textKeys_;
+    std::unordered_map<std::wstring, uint32_t> textIds_;
+    std::unordered_map<std::wstring, uint32_t> shadowIds_;
+    std::vector<ShadowSpec> shadowSpecs_;
+    std::unordered_map<uint64_t, ShadowEntry> shadows_;
+    std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry>> clipGeoms_;
+    std::vector<uint32_t> clipKinds_;
+    uint64_t clock_ = 0;
+
+    // 每个后备缓冲各自累积“自上次写入以来”的脏区
+    std::vector<Rect> pending_[2];
+    bool fullDirty_ = true;
+
+    Stats stats_;
+};
+
+} // namespace xgui

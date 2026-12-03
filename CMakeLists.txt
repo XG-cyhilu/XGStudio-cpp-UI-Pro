@@ -1,0 +1,64 @@
+cmake_minimum_required(VERSION 3.20)
+project(XGStudio-cpp-UI-Pro VERSION 0.1.0 LANGUAGES CXX)
+
+# XGStudio-cpp-UI-Pro —— Direct2D 1.1 自绘控件库（Fluent 2 / MD3 双设计语言）
+#
+# 选项：
+#   XGUI_BUILD_SHARED   构建 DLL（默认静态库）
+#   XGUI_BUILD_DEMO     构建演示程序（默认开）
+#   XGUI_STATIC_RUNTIME MSVC 静态运行时（/MT）
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+option(XGUI_BUILD_SHARED "Build xgui as a shared library" OFF)
+option(XGUI_BUILD_DEMO "Build the demo application" ON)
+option(XGUI_STATIC_RUNTIME "Link the MSVC runtime statically (/MT)" OFF)
+
+set(XGUI_SOURCES
+    src/Gfx.cpp
+    src/Paint.cpp
+    src/Text.cpp
+    src/Shadow.cpp)
+
+if (XGUI_BUILD_SHARED)
+    add_library(xgui SHARED ${XGUI_SOURCES})
+    target_compile_definitions(xgui PUBLIC XGUI_DLL)
+    target_compile_definitions(xgui PRIVATE XGUI_EXPORTS)
+    target_compile_options(xgui PRIVATE /wd4251)
+else()
+    add_library(xgui STATIC ${XGUI_SOURCES})
+endif()
+
+add_library(XGUI::xgui ALIAS xgui)
+
+target_compile_features(xgui PUBLIC cxx_std_17)
+target_include_directories(xgui PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>)
+
+target_compile_definitions(xgui PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(xgui PRIVATE /utf-8 /W3 /permissive-)
+if (XGUI_STATIC_RUNTIME)
+    target_compile_options(xgui PRIVATE /MT)
+endif()
+
+target_link_libraries(xgui PUBLIC d2d1 d3d11 dxgi dxguid dwrite dcomp dwmapi windowscodecs)
+
+set_target_properties(xgui PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    DEBUG_POSTFIX d)
+
+if (XGUI_BUILD_DEMO)
+    add_executable(XGUIDemo WIN32 demo/main.cpp)
+    target_link_libraries(XGUIDemo PRIVATE XGUI::xgui)
+    target_compile_definitions(XGUIDemo PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(XGUIDemo PRIVATE /utf-8 /W3 /permissive-)
+
+    # 离屏渲染自检：不创建窗口，画一帧输出 PNG
+    add_executable(XGUIRenderCheck tools/rendercheck.cpp)
+    target_link_libraries(XGUIRenderCheck PRIVATE XGUI::xgui)
+    target_compile_definitions(XGUIRenderCheck PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(XGUIRenderCheck PRIVATE /utf-8 /W3 /permissive-)
+endif()

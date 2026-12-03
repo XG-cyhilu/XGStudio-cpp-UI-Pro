@@ -1,0 +1,164 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+//
+// 绘制命令层：控件与设计语言只往这里写命令，拿不到 ID2D1DeviceContext。
+// 每条命令都是 POD，句柄指向渲染器内部的文本/阴影资源，避免每帧构造字符串。
+
+#pragma once
+
+#include "xgui/Types.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace xgui {
+
+enum class Op : uint8_t {
+    FillRect,
+    FillRound,
+    StrokeRound,
+    Shadow,
+    Text,
+    PushClip,
+    PushClipRound,
+    PopClip,
+    PushLayer,
+    PopLayer,
+    Line,
+    Circle,
+};
+
+struct Cmd {
+    Op op = Op::FillRect;
+    uint32_t a = 0;      // 句柄 / 半径编码 / 不透明度编码
+    uint32_t b = 0;
+    float f[8] = {};     // 通用浮点参数（矩形、线宽、缩放）
+    Color color;
+};
+
+// 记录器。坐标系为 DIP，原点在窗口左上角。
+class DrawList {
+public:
+    std::vector<Cmd> cmds;
+
+    void Reset() { cmds.clear(); }
+
+    void FillRect(const Rect& r, const Color& c) {
+        Cmd k;
+        k.op = Op::FillRect;
+        SetRect(k, r);
+        k.color = c;
+        cmds.push_back(k);
+    }
+
+    void FillRound(const Rect& r, float radius, const Color& c) {
+        Cmd k;
+        k.op = Op::FillRound;
+        SetRect(k, r);
+        k.f[4] = radius;
+        k.color = c;
+        cmds.push_back(k);
+    }
+
+    void StrokeRound(const Rect& r, float radius, float width, const Color& c) {
+        Cmd k;
+        k.op = Op::StrokeRound;
+        SetRect(k, r);
+        k.f[4] = radius;
+        k.f[5] = width;
+        k.color = c;
+        cmds.push_back(k);
+    }
+
+    void Shadow(const Rect& r, float radius, uint32_t spec, float scale = 1.f) {
+        Cmd k;
+        k.op = Op::Shadow;
+        SetRect(k, r);
+        k.a = spec;
+        k.f[4] = radius;
+        k.f[5] = scale;
+        cmds.push_back(k);
+    }
+
+    void Text(uint32_t handle, const Rect& r, const Color& c) {
+        Cmd k;
+        k.op = Op::Text;
+        SetRect(k, r);
+        k.a = handle;
+        k.color = c;
+        cmds.push_back(k);
+    }
+
+    void Line(const Point& p0, const Point& p1, float width, const Color& c) {
+        Cmd k;
+        k.op = Op::Line;
+        k.f[0] = p0.x; k.f[1] = p0.y; k.f[2] = p1.x; k.f[3] = p1.y; k.f[4] = width;
+        k.color = c;
+        cmds.push_back(k);
+    }
+
+    void Circle(const Point& c0, float radius, const Color& c) {
+        Cmd k;
+        k.op = Op::Circle;
+        k.f[0] = c0.x; k.f[1] = c0.y; k.f[2] = radius;
+        k.color = c;
+        cmds.push_back(k);
+    }
+
+    void PushClip(const Rect& r) {
+        Cmd k;
+        k.op = Op::PushClip;
+        SetRect(k, r);
+        cmds.push_back(k);
+    }
+
+    void PushClipRound(const Rect& r, float radius) {
+        Cmd k;
+        k.op = Op::PushClipRound;
+        SetRect(k, r);
+        k.f[4] = radius;
+        cmds.push_back(k);
+    }
+
+    void PopClip() {
+        Cmd k;
+        k.op = Op::PopClip;
+        cmds.push_back(k);
+    }
+
+    void PushLayer(float opacity) {
+        Cmd k;
+        k.op = Op::PushLayer;
+        k.f[0] = Clampf(opacity, 0.f, 1.f);
+        cmds.push_back(k);
+    }
+
+    void PopLayer() {
+        Cmd k;
+        k.op = Op::PopLayer;
+        cmds.push_back(k);
+    }
+
+    // 命令包围盒（忽略裁剪，用于脏区求交的快速剔除）
+    Rect Bounds(size_t index) const {
+        const Cmd& k = cmds[index];
+        if (k.op == Op::PopClip || k.op == Op::PopLayer) return Rect();
+        if (k.op == Op::Line) {
+            return Rect::LTRB((std::min)(k.f[0], k.f[2]), (std::min)(k.f[1], k.f[3]),
+                              (std::max)(k.f[0], k.f[2]), (std::max)(k.f[1], k.f[3]))
+                   .Inflate(k.f[4]);
+        }
+        if (k.op == Op::Circle) {
+            float r = k.f[2] * 2.f;
+            return Rect(k.f[0] - k.f[2], k.f[1] - k.f[2], r, r);
+        }
+        return Rect(k.f[0], k.f[1], k.f[2], k.f[3]);
+    }
+
+private:
+    static void SetRect(Cmd& k, const Rect& r) {
+        k.f[0] = r.x; k.f[1] = r.y; k.f[2] = r.w; k.f[3] = r.h;
+    }
+};
+
+} // namespace xgui
