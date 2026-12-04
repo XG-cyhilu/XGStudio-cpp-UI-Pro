@@ -125,7 +125,7 @@ private:
     const ShadowEntry* GetShadow(uint32_t spec, float radius, float w, float h);
     const ShadowEntry* BakeShadow(uint32_t specId, const ShadowSpec& spec, float radius,
                                   float w, float h);
-    void DrawBackbuffer(const Rect& dipRect);
+    void DrawBackbuffer(uint32_t index, const Rect& dipRect);
     UINT CurrentBufferIndex();
     void PresentInternal();
 
@@ -167,7 +167,8 @@ private:
     uint64_t clock_ = 0;
 
     // 每个后备缓冲各自累积“自上次写入以来”的脏区
-    std::vector<Rect> pending_[2];
+    // 脏区只记一份：每帧都把同一批脏区写进所有后备缓冲，任何一块都不会落后
+    std::vector<Rect> pending_;
     bool fullDirty_ = true;
 
     Stats stats_;

@@ -244,8 +244,8 @@ bool Renderer::CreateScene() {
     dc_->EndDraw();
     dc_->SetTarget(nullptr);
 
-    for (auto& list : pending_) list.clear();
-    for (auto& list : pending_) list.push_back(ClientRect());
+    pending_.clear();
+    pending_.push_back(ClientRect());
     return true;
 }
 
@@ -268,10 +268,8 @@ void Renderer::Resize(int pixelW, int pixelH, float dpi) {
 
 void Renderer::InvalidateAll() {
     fullDirty_ = true;
-    for (auto& list : pending_) {
-        list.clear();
-        list.push_back(ClientRect());
-    }
+    pending_.clear();
+    pending_.push_back(ClientRect());
     // 布局尺寸变化后所有阴影都要重烘
     shadows_.clear();
 }
@@ -312,10 +310,11 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
 
     // 脏区登记到每个后备缓冲
     if (fullDirty_) {
-        for (auto& l : pending_) { l.clear(); l.push_back(ClientRect()); }
+        pending_.clear();
+        pending_.push_back(ClientRect());
         fullDirty_ = false;
     } else {
-        for (auto& l : pending_) l.push_back(clip);
+        pending_.push_back(clip);
     }
 
     auto t1 = std::chrono::steady_clock::now();
@@ -323,11 +322,10 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
     stats_.frames++;
 }
 
-void Renderer::DrawBackbuffer(const Rect& dipRect) {
+void Renderer::DrawBackbuffer(uint32_t index, const Rect& dipRect) {
     // 脏区从场景纹理直接拷到后备缓冲：不进 D2D，per-pixel alpha 原样保留
     if (dipRect.Empty() || !sceneTex_ || !swap_) return;
-    UINT idx = CurrentBufferIndex();
-    if (idx >= backCount_ || !back_[idx]) idx = 0;
+    if (index >= backCount_ || !back_[index]) return;
 
     float scale = Scale();
     int l = (int)std::floor(dipRect.x * scale);
@@ -341,7 +339,7 @@ void Renderer::DrawBackbuffer(const Rect& dipRect) {
     D3D11_BOX box = {};
     box.left = (UINT)l; box.top = (UINT)t; box.front = 0;
     box.right = (UINT)r; box.bottom = (UINT)b; box.back = 1;
-    d3dCtx_->CopySubresourceRegion(back_[idx].Get(), 0, (UINT)l, (UINT)t, 0,
+    d3dCtx_->CopySubresourceRegion(back_[index].Get(), 0, (UINT)l, (UINT)t, 0,
                                    sceneTex_.Get(), 0, &box);
 }
 
@@ -359,18 +357,27 @@ UINT Renderer::CurrentBufferIndex() {
 void Renderer::PresentInternal() {
     if (offscreen_ || !swap_) return;
 
-    UINT idx = CurrentBufferIndex();
-    if (idx >= backCount_) idx = 0;
+    if (pending_.empty()) return;
 
-    std::vector<Rect>& pend = pending_[idx];
-    stats_.dirtyRects = (uint32_t)pend.size();
-    if (pend.empty()) return;
+    // 脏区数量失控时退化成整块，避免拷贝次数无限增长
+    if (pending_.size() > 48) {
+        pending_.clear();
+        pending_.push_back(ClientRect());
+    }
 
-    // 逐块拷贝：成本与脏区面积成正比，两块对角脏区也不会退化成全屏
-    for (const Rect& r : pend) DrawBackbuffer(r);
-    pend.clear();
+    stats_.dirtyRects = (uint32_t)pending_.size();
 
-    swap_->Present(1, 0);
+    // 每帧把同一批脏区写进所有后备缓冲：
+    // 不去猜交换链当前是第几块、也不再依赖 GetCurrentBackBufferIndex 的返回，
+    // 这样任何一块缓冲都只会持有最新内容，不可能出现"落后一帧"的画面。
+    for (UINT i = 0; i < backCount_; ++i) {
+        for (const Rect& r : pending_) DrawBackbuffer(i, r);
+    }
+    pending_.clear();
+
+    HRESULT hr = swap_->Present(1, 0);
+    stats_.lastHr = (long)hr;
+    if (FAILED(hr)) XLog(L"Present hr=0x%08lX", (unsigned long)hr);
     if (comp_ && compDevice_) compDevice_->Commit();
 }
 
