@@ -194,3 +194,16 @@ docs/                设计文档与截图
 2. `IDWriteFontSetBuilder` 只有 `AddFontFaceReference`；路径版 `AddFontFile(const WCHAR*)` 在 **`IDWriteFontSetBuilder2`** 上；`IDWriteFontSetBuilder1::AddFontFile` 收的是 `IDWriteFontFile*`。要路径加载就得先 `CreateFontFileReference` 再塞给 builder1。
 3. 私有字体族名必须从字体本身读（`GetFamilyNames`），不能自己编，否则 `CreateTextFormat` 找不到。
 
+
+## 14. 配色工具（2026-12-04）
+
+`include/xgui/Palette.h` + `src/Palette.cpp`：给定一个主色，在 OKLab 里派生整套副色，附带 WCAG 对比度。
+
+- `AccentPalette`：rest / hover / pressed / selected / subtle / border / disabled / onAccent / focusRing + 8 档 tint + 5 档 shade。
+- `DeriveAccent(accent, surface)`（浅色）与 `DeriveAccentDark(...)`（深色），派生规则全部集中在 Palette.cpp，工具只是壳。
+- `XGUIAccent`（tools/accent.cpp）：
+
+  `XGUIAccent #0F6CBD` 打印色板与对比度；`--dark` 走深色；`--xml` / `--code` 直出 theme.xml 或 C++ 片段。
+  对比度低于 3:1 / 4.5:1 会标注，禁用态不强制。
+
+示例（#0F6CBD → surface #F3F3F3）：rest #0F6CBD(4.85:1)、hover #217ACE、pressed #005DAD、selected #BADBFF、subtle #DCF3FF、onAccent #FFFFFF(5.38:1)。

@@ -24,6 +24,7 @@ set(XGUI_SOURCES
     src/Style.cpp
     src/Control.cpp
     src/IconSet.cpp
+    src/Palette.cpp
     # M3 地基组件
     src/components/Text.cpp
     src/components/Icon.cpp
@@ -109,6 +110,11 @@ endif()
 add_executable(XGUIDamageCheck tools/damagecheck.cpp)
 target_link_libraries(XGUIDamageCheck PRIVATE XGUI::xgui XGUI::fluent2)
 target_compile_options(XGUIDamageCheck PRIVATE /utf-8 /W3 /permissive-)
+
+# 配色工具：主色 → 整套副色（可直接输出 theme.xml / C++ 片段）
+add_executable(XGUIAccent tools/accent.cpp)
+target_link_libraries(XGUIAccent PRIVATE XGUI::xgui)
+target_compile_options(XGUIAccent PRIVATE /utf-8 /W3 /permissive-)
 
 # 主题层自检：不需要窗口
 add_executable(XGUIThemeCheck tools/themecheck.cpp)
