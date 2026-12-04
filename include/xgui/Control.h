@@ -13,6 +13,7 @@
 #include "xgui/Theme.h"
 #include "xgui/Types.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -90,6 +91,16 @@ public:
     void SetState(uint32_t bits);
     void SetStateBit(ControlState s, bool on);
 
+    // 焦点框只在键盘导航（Tab）时出现。鼠标点进来不该糊一圈黑框 —— 这是 Fluent 的输入模态规则。
+    void SetFocusVisible(bool on) { focusVisible_ = on; }
+    bool FocusVisible() const { return focusVisible_; }
+
+    // 脏区通知：状态/内容变了就喊一声，宿主收到后自己合并重绘。
+    // 组件之间互相改状态（比如 Radio 组内互斥）时，光重绘"当前那个"是漏的。
+    using DirtyHook = std::function<void(Control*)>;
+    static void SetDirtyHook(DirtyHook fn);
+    void Invalidate();
+
     // ---- 高度 ----
     void SetElevation(const ElevationMap& m);
     const ElevationMap& Elevation() const { return elev_; }
@@ -109,6 +120,8 @@ public:
     virtual Size Measure(const Size& available, Renderer* renderer) = 0;
     virtual void Arrange(const Rect& r) { rect_ = r; }
     const Rect& Bounds() const { return rect_; }
+    // 命中范围。下拉/建议面板这类超出控件的部分要靠它，默认就是布局矩形。
+    virtual Rect HitBounds() const { return rect_; }
 
     // 非高度类动画（骨架屏呼吸、Spinner 旋转）：返回 true 表示这一帧需要重绘。
     virtual bool Tick(float dt) { (void)dt; return false; }
@@ -155,12 +168,14 @@ protected:
     float motionMs_ = 0.f;
 
 private:
+    static DirtyHook dirtyHook_;
     std::string name_;
     std::string variant_;
     Theme* theme_ = nullptr;
     uint32_t styleVersion_ = 0;
     StyleSnapshot style_;
     uint32_t state_ = 0;
+    bool focusVisible_ = true;
     float level_ = 0.f;
     float target_ = 0.f;
     // 过渡的起点与已用时：曲线不能被逐步累加，必须记住起点

@@ -108,7 +108,7 @@ void Checkbox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
                 dis ? labelDisabled_ : labelColor_);
     }
 
-    if (HasState(ControlState::Focused)) {
+    if (HasState(ControlState::Focused) && FocusVisible()) {
         dl.StrokeRound(Rect(box.x - 2.f, box.y - 2.f, box.w + 4.f, box.h + 4.f), r + 2.f, 2.f,
                        focusRing_);
     }

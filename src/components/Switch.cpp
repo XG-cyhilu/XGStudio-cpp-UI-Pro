@@ -99,7 +99,7 @@ void Switch::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     float cx = Lerp(x0, x1, pos_);
     dl.Circle(Point(cx, bar.CY()), r, dis ? thumbDisabled_ : (on ? thumbOn_ : thumbOff_));
 
-    if (HasState(ControlState::Focused)) {
+    if (HasState(ControlState::Focused) && FocusVisible()) {
         float fr = bar.h * 0.5f + 3.f;
         dl.StrokeRound(Rect(bar.CX() - fr - 1.f, bar.CY() - fr, (fr + 1.f) * 2.f, fr * 2.f), fr, 2.f,
                        Color::Hex(0xFF1B1B1B));

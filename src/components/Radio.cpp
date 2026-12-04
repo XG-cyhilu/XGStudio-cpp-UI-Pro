@@ -75,7 +75,7 @@ void Radio::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) 
 
     if (on) dl.Circle(c, rad * dotRatio_, dis ? borderDisabled_ : dot_);
 
-    if (HasState(ControlState::Focused)) {
+    if (HasState(ControlState::Focused) && FocusVisible()) {
         float fr = rad + 3.f;
         dl.StrokeRound(Rect(c.x - fr, c.y - fr, fr * 2.f, fr * 2.f), fr, 2.f, focusRing_);
     }

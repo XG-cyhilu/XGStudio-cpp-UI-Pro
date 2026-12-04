@@ -33,7 +33,11 @@ public:
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
 
-private:
+protected:
+    void FirePress() { if (onPress_) onPress_(); }
+    // 子类（ToggleButton / DropDownButton）在 OnStyleChanged 里改这些再走同一套 Paint
+    float ContentInsetRight() const { return 0.f; }
+
     std::wstring text_;
     uint32_t glyph_ = 0;
     bool glyphFilled_ = false;

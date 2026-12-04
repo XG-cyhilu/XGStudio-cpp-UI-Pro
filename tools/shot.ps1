@@ -22,7 +22,9 @@ public class ShotW {
 '@
 
 $root = Split-Path -Parent $PSScriptRoot
-$p = Start-Process (Join-Path $root ".build\$Exe") -PassThru
+$exeDir = Join-Path $root ".build"
+# 必须把工作目录设到 exe 旁边：图标字体是相对路径 "icons.ttf" 加载的
+$p = Start-Process (Join-Path $exeDir $Exe) -WorkingDirectory $exeDir -PassThru
 Start-Sleep -Milliseconds 2000
 $p.Refresh()
 $h = $p.MainWindowHandle

@@ -255,6 +255,82 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("rating.star.disabled", Color::Hex(0xFFBDBDBD), P);
     theme.SetNumber("rating.star.size", 20.0, P);
     theme.SetNumber("rating.gap", 6.0, P);
+
+    // Input / Search / Spin / Field
+    theme.SetColor("input.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("input.bg.hover", Color::Hex(0xFFFAFAFA), P);
+    theme.SetColor("input.bg.focus", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("input.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("input.stroke", Color::Hex(0xFFD1D1D1), P);
+    theme.SetColor("input.stroke.hover", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("input.stroke.focus", Color::Hex(0xFFD1D1D1), P);
+    theme.SetColor("input.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
+    theme.SetColor("input.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("input.fg.placeholder", Color::Hex(0xFF707070), P);
+    theme.SetColor("input.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("input.accent", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("input.sel", Color::Hex(0x40007BD5), P);
+    theme.SetColor("input.caret", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("input.padX", 10.0, P);
+    theme.SetNumber("input.padY", 6.0, P);
+    theme.SetNumber("input.radius", 4.0, P);
+    theme.SetNumber("input.line", 20.0, P);
+    theme.SetNumber("input.underline", 2.0, P);
+    theme.SetNumber("input.font.size", 14.0, P);
+
+    theme.SetColor("search.icon", Color::Hex(0xFF707070), P);
+    theme.SetColor("search.clear", Color::Hex(0xFF707070), P);
+    theme.SetNumber("search.leading", 26.0, P);
+    theme.SetNumber("search.trailing", 26.0, P);
+
+    theme.SetColor("spin.button", Color::Hex(0xFF424242), P);
+    theme.SetColor("spin.button.hover", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("spin.trailing", 24.0, P);
+    theme.SetNumber("spin.arrow", 9.0, P);
+
+    theme.SetColor("field.label", Color::Hex(0xFF424242), P);
+    theme.SetColor("field.helper", Color::Hex(0xFF707070), P);
+    theme.SetColor("field.error", Color::Hex(0xFFC42B1C), P);
+    theme.SetNumber("field.gap", 4.0, P);
+    theme.SetNumber("field.helperGap", 4.0, P);
+
+    // 按钮家族
+    theme.SetColor("button.checked.bg", Color::Hex(0x190F6CBD), P);
+    theme.SetColor("button.checked.bg.hover", Color::Hex(0x290F6CBD), P);
+    theme.SetColor("button.checked.bg.pressed", Color::Hex(0x3B0F6CBD), P);
+    theme.SetColor("button.checked.fg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("button.checked.stroke", Color::Hex(0xFF0F6CBD), P);
+    theme.SetNumber("dropdown.arrow", 12.0, P);
+
+    theme.SetColor("splitbutton.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("splitbutton.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("splitbutton.bg.pressed", Color::Hex(0xFFE8E8E8), P);
+    theme.SetColor("splitbutton.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("splitbutton.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("splitbutton.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("splitbutton.stroke", Color::Hex(0xFFD1D1D1), P);
+    theme.SetColor("splitbutton.stroke.hover", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("splitbutton.focusRing", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("splitbutton.radius", 4.0, P);
+    theme.SetNumber("splitbutton.paddingH", 12.0, P);
+    theme.SetNumber("splitbutton.minHeight", 32.0, P);
+    theme.SetNumber("splitbutton.drop.width", 32.0, P);
+    theme.SetNumber("splitbutton.drop.arrow", 12.0, P);
+    theme.SetNumber("splitbutton.icon.size", 16.0, P);
+    theme.SetNumber("splitbutton.gap", 8.0, P);
+
+    // 字段家族
+    theme.SetNumber("numberbox.button.width", 22.0, P);
+    theme.SetNumber("numberbox.arrow", 9.0, P);
+    theme.SetColor("numberbox.button", Color::Hex(0xFF424242), P);
+    theme.SetColor("numberbox.button.hover", Color::Hex(0xFF1B1B1B), P);
+
+    theme.SetColor("suggest.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("suggest.stroke", Color::Hex(0xFFE0E0E0), P);
+    theme.SetColor("suggest.item.hover", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("suggest.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("suggest.item.height", 32.0, P);
+    theme.SetNumber("suggest.gap", 4.0, P);
 }
 
 

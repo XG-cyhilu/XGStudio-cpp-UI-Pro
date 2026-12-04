@@ -24,9 +24,13 @@
 #include "xgui/components/Switch.h"
 #include "xgui/components/Slider.h"
 #include "xgui/components/Rating.h"
+#include "xgui/components/Input.h"
+#include "xgui/components/Buttons.h"
+#include "xgui/components/Fields.h"
 
 #include <windows.h>
 #include <windowsx.h>
+#include <imm.h>
 
 #include <algorithm>
 #include <chrono>
@@ -49,6 +53,7 @@ struct Gallery {
     int page = 0;                 // 0 基础组件 / 1 输入组件
     Control* focused = nullptr;   // 键盘焦点
     Control* pressedCtrl = nullptr;
+    Rect dirtyAcc;                // 控件自报脏区的累加，消息循环末尾统一重绘
 };
 
 Gallery g;
@@ -356,8 +361,139 @@ void BuildInput() {
     Layout(rt, L, y, 240.f, 24.f);
     y += 46.f;
 
+    // ---- Input ----
+    auto* s8 = Section(L"Input（可输入 / 选区 / Ctrl+A·C·X·V / 双击选词 / IME 组字）");
+    Layout(s8, L, y, W); y += 26.f;
+    auto* in1 = Add(new Input());
+    in1->SetPlaceholder(L"点这里，然后随便打点字…");
+    in1->SetText(L"\u4E2D\u6587 AB \u4F60\u597D");
+    Layout(in1, L, y, 340.f, 32.f);
+    y += 44.f;
+    auto* in2 = Add(new Input());
+    in2->SetPlaceholder(L"这个禁用");
+    in2->SetStateBit(ControlState::Disabled, true);
+    Layout(in2, L, y, 340.f, 32.f);
+    y += 44.f;
+
     auto* foot = Add(new Text());
     foot->SetText(L"M4 第一、二批 / 2026-12-04 —— 悬停、按下、点击、拖动、Tab 焦点、方向键");
+    foot->SetSecondary(true);
+    Layout(foot, L, g.client.h - 40.f, W);
+}
+
+// 第三页：WinUI 按钮家族 + 字段家族
+void BuildButtons() {
+    float L = 40.f, W = g.client.w - 80.f, y = 34.f;
+    uint32_t chevron = 0, check = 0, eye = 0;
+    if (g_hasIcons) {
+        g_icons.Glyph(L"chevron_down_24_regular", &chevron);
+        g_icons.Glyph(L"checkmark_24_regular", &check);
+        g_icons.Glyph(L"eye_24_regular", &eye);
+    }
+
+    // ---- ToggleButton ----
+    auto* s1 = Section(L"ToggleButton / RepeatButton");
+    Layout(s1, L, y, W); y += 26.f;
+    float x = L;
+    {
+        auto* tb = Add(new ToggleButton());
+        tb->SetText(L"切换");
+        Size w = tb->Measure(Size{ 200.f, 40.f }, &g.r);
+        tb->Arrange(Rect(x, y, w.w, w.h));
+        x += w.w + 12.f;
+
+        auto* tb2 = Add(new ToggleButton());
+        tb2->SetText(L"已选中");
+        tb2->SetToggled(true);
+        w = tb2->Measure(Size{ 200.f, 40.f }, &g.r);
+        tb2->Arrange(Rect(x, y, w.w, w.h));
+        x += w.w + 12.f;
+
+        auto* tb3 = Add(new ToggleButton());
+        tb3->SetText(L"禁用");
+        tb3->SetToggled(true);
+        tb3->SetStateBit(ControlState::Disabled, true);
+        w = tb3->Measure(Size{ 200.f, 40.f }, &g.r);
+        tb3->Arrange(Rect(x, y, w.w, w.h));
+        x += w.w + 24.f;
+
+        auto* rb = Add(new RepeatButton());
+        rb->SetText(L"按住 +10");
+        rb->SetOnPress([rb]() {
+            static int n = 0;
+            n += 10;
+            wchar_t buf[64];
+            swprintf_s(buf, L"按住 +10  →  %d", n);
+            rb->SetText(buf);
+            rb->Invalidate();
+        });
+        w = rb->Measure(Size{ 200.f, 40.f }, &g.r);
+        rb->Arrange(Rect(x, y, w.w, w.h));
+    }
+    y += 46.f;
+
+    // ---- DropDownButton / SplitButton ----
+    auto* s2 = Section(L"DropDownButton / SplitButton / ToggleSplitButton");
+    Layout(s2, L, y, W); y += 26.f;
+    x = L;
+    {
+        auto* dd = Add(new DropDownButton());
+        dd->SetText(L"排序方式");
+        dd->SetArrowGlyph(chevron);
+        Size w = dd->Measure(Size{ 200.f, 40.f }, &g.r);
+        dd->Arrange(Rect(x, y, w.w, w.h));
+        x += w.w + 12.f;
+
+        auto* sp = Add(new SplitButton());
+        sp->SetText(L"拆分按钮");
+        sp->SetArrowGlyph(chevron);
+        sp->SetOnPress([] { OutputDebugStringW(L"split main\n"); });
+        sp->SetOnDrop([] { OutputDebugStringW(L"split drop\n"); });
+        w = sp->Measure(Size{ 240.f, 40.f }, &g.r);
+        sp->Arrange(Rect(x, y, w.w, w.h));
+        x += w.w + 12.f;
+
+        auto* ts = Add(new ToggleSplitButton());
+        ts->SetText(L"可切换");
+        ts->SetArrowGlyph(chevron);
+        ts->SetCheckGlyph(check);
+        w = ts->Measure(Size{ 240.f, 40.f }, &g.r);
+        ts->Arrange(Rect(x, y, w.w, w.h));
+    }
+    y += 48.f;
+
+    // ---- PasswordBox / NumberBox ----
+    auto* s3 = Section(L"PasswordBox / NumberBox");
+    Layout(s3, L, y, W); y += 26.f;
+    {
+        auto* pw = Add(new PasswordBox());
+        pw->SetPlaceholder(L"密码");
+        pw->SetText(L"XGstudio2026");
+        pw->SetEyeGlyphs(eye, eye);
+        Layout(pw, L, y, 260.f, 32.f);
+    }
+    {
+        auto* nb = Add(new NumberBox());
+        nb->SetRange(0, 100);
+        nb->SetValue(42);
+        Layout(nb, L + 280.f, y, 160.f, 32.f);
+    }
+    y += 44.f;
+
+    // ---- AutoSuggestBox ----
+    auto* s4 = Section(L"AutoSuggestBox（输入出建议，↑↓ 选择，回车落定，点外面收起）");    Layout(s4, L, y, W); y += 26.f;
+    {
+        auto* as = Add(new AutoSuggestBox());
+        as->SetPlaceholder(L"搜索组件…");
+        as->SetSuggestions({ L"Button 按钮", L"Checkbox 复选框", L"ComboBox 下拉框",
+                             L"NumberBox 数字框", L"Rating 评分", L"Slider 滑块" });
+        as->SetOnSubmitItem([](const std::wstring& v) { OutputDebugStringW(v.c_str()); });
+        Layout(as, L, y, 340.f, 32.f);
+    }
+    y += 44.f;
+
+    auto* foot = Add(new Text());
+    foot->SetText(L"按钮家族 + 字段家族 / 2026-12-04 —— 对齐 WinUI Gallery 的 Samples");
     foot->SetSecondary(true);
     Layout(foot, L, g.client.h - 40.f, W);
 }
@@ -369,7 +505,8 @@ void Build() {
     g.focused = nullptr;
     g.pressedCtrl = nullptr;
     if (g.page == 0) BuildFoundation();
-    else BuildInput();
+    else if (g.page == 1) BuildInput();
+    else BuildButtons();
 }
 
 void Paint(const Rect& dirty) {
@@ -384,7 +521,7 @@ void Paint(const Rect& dirty) {
 Control* HitAt(const Point& p) {
     Control* best = nullptr;
     for (Control* c : g.all) {
-        if (!c->Bounds().Contains(p)) continue;
+        if (!c->HitBounds().Contains(p)) continue;
         if (c->Interactive() || dynamic_cast<Tag*>(c)) best = c;
     }
     return best;
@@ -402,13 +539,20 @@ void SetHovered(Control* c) {
     if (!damage.Empty()) Paint(damage);
 }
 
-void SetFocus(Control* c) {
-    if (g.focused == c) return;
+void SetFocus(Control* c, bool viaKeyboard = false) {
+    if (g.focused == c) {
+        if (c) c->SetFocusVisible(viaKeyboard);
+        return;
+    }
     Control* old = g.focused;
     g.focused = c;
     Rect damage;
     if (old) { old->SetStateBit(ControlState::Focused, false); damage = damage.Union(old->DamageBounds(g.r).Inflate(4.f)); }
-    if (c) { c->SetStateBit(ControlState::Focused, true); damage = damage.Union(c->DamageBounds(g.r).Inflate(4.f)); }
+    if (c) {
+        c->SetFocusVisible(viaKeyboard);
+        c->SetStateBit(ControlState::Focused, true);
+        damage = damage.Union(c->DamageBounds(g.r).Inflate(4.f));
+    }
     if (!damage.Empty()) Paint(damage);
 }
 
@@ -420,7 +564,27 @@ void MoveFocus(bool backward) {
     for (size_t i = 0; i < items.size(); ++i) if (items[i] == g.focused) cur = (int)i;
     int n = (int)items.size();
     int next = backward ? (cur <= 0 ? n - 1 : cur - 1) : ((cur + 1) % n);
-    SetFocus(items[next]);
+    SetFocus(items[next], true);
+}
+
+// 把 IME 组字窗和候选窗钉在光标下方。坐标是客户区物理像素，
+// CaretRect() 是 DIP，必须乘 DPI 缩放。
+void PlaceCompositionWindow(HWND hwnd) {
+    Input* in = dynamic_cast<Input*>(g.focused);
+    if (!in) return;
+    HIMC himc = ImmGetContext(hwnd);
+    if (!himc) return;
+    Rect cr = in->CaretRect();
+    POINT pt = { (LONG)lround(cr.x * g.r.Scale()), (LONG)lround((cr.y + cr.h) * g.r.Scale()) };
+    COMPOSITIONFORM cf = {};
+    cf.dwStyle = CFS_POINT;
+    cf.ptCurrentPos = pt;
+    ImmSetCompositionWindow(himc, &cf);
+    CANDIDATEFORM cdf = {};
+    cdf.dwStyle = CFS_CANDIDATEPOS;
+    cdf.ptCurrentPos = pt;
+    ImmSetCandidateWindow(himc, &cdf);
+    ImmReleaseContext(hwnd, himc);
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -493,37 +657,79 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
-    case WM_KEYDOWN:
+    case WM_KEYDOWN: {
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(g.page == 0 ? L"gallery.png" : L"gallery-input.png");
-        if (wp == VK_TAB) MoveFocus(GetKeyState(VK_SHIFT) != 0);
-        if (wp == VK_RETURN || wp == VK_SPACE) {
-            if (g.focused) { g.focused->OnActivate(); Paint(g.focused->DamageBounds(g.r).Inflate(6.f)); }
-            return 0;
-        }
-        if (wp == VK_F1 || wp == VK_F2) {
-            int page = wp == VK_F1 ? 0 : 1;
+        if (wp == VK_F1 || wp == VK_F2 || wp == VK_F3) {
+            int page = wp == VK_F1 ? 0 : (wp == VK_F2 ? 1 : 2);
             if (page != g.page) {
                 g.page = page;
                 Build();
                 SetWindowTextW(hwnd, page == 0 ? L"XGStudio UI Pro · 基础组件"
-                                               : L"XGStudio UI Pro · 输入组件 (M4)");
+                                    : page == 1 ? L"XGStudio UI Pro · 输入组件 (M4)"
+                                                : L"XGStudio UI Pro · 按钮家族 (M4-b)");
                 Paint(g.client);
             }
             return 0;
         }
-        // 方向键等交给焦点控件（Slider 用）
+        if (wp == VK_TAB) {
+            MoveFocus(GetKeyState(VK_SHIFT) != 0);
+            return 0;
+        }
+        // 焦点控件优先：输入框要吃掉方向键、退格、回车、Ctrl+C/V
         if (g.focused) {
             g.focused->OnKeyDown((int)wp);
             Paint(g.focused->DamageBounds(g.r).Inflate(4.f));
+            if (dynamic_cast<Input*>(g.focused)) return 0;
+        }
+        if (wp == VK_RETURN || wp == VK_SPACE) {
+            if (g.focused) { g.focused->OnActivate(); Paint(g.focused->DamageBounds(g.r).Inflate(6.f)); }
+            return 0;
         }
         return 0;
+    }
     case WM_CHAR:
         if (g.focused && wp >= 32) {
             g.focused->OnChar((wchar_t)wp);
             Paint(g.focused->DamageBounds(g.r).Inflate(4.f));
         }
         return 0;
+    case WM_IME_STARTCOMPOSITION:
+        PlaceCompositionWindow(hwnd);
+        return 0;
+    case WM_IME_COMPOSITION: {
+        Input* in = dynamic_cast<Input*>(g.focused);
+        HIMC himc = ImmGetContext(hwnd);
+        if (in && himc) {
+            LONG rlen = (lp & GCS_RESULTSTR)
+                            ? ImmGetCompositionStringW(himc, GCS_RESULTSTR, nullptr, 0) : 0;
+            if (rlen > 0) {
+                std::wstring s((size_t)(rlen / (LONG)sizeof(wchar_t)), L'\0');
+                ImmGetCompositionStringW(himc, GCS_RESULTSTR, s.data(), rlen);
+                in->CommitText(s);
+            }
+            LONG clen = (lp & GCS_COMPSTR) ? ImmGetCompositionStringW(himc, GCS_COMPSTR, nullptr, 0) : 0;
+            if (clen > 0) {
+                std::wstring s((size_t)(clen / (LONG)sizeof(wchar_t)), L'\0');
+                ImmGetCompositionStringW(himc, GCS_COMPSTR, s.data(), clen);
+                in->SetComposition(s);
+            } else if (lp & GCS_COMPSTR) {
+                in->SetComposition(L"");
+            }
+            ImmReleaseContext(hwnd, himc);
+            PlaceCompositionWindow(hwnd);
+            Paint(in->DamageBounds(g.r).Inflate(6.f));
+        }
+        return 0;
+    }
+    case WM_IME_ENDCOMPOSITION:
+        if (Input* in = dynamic_cast<Input*>(g.focused)) {
+            in->SetComposition(L"");
+            Paint(in->DamageBounds(g.r).Inflate(6.f));
+        }
+        return 0;
+    case WM_IME_CHAR:
+        return 0;   // 结果串已在 WM_IME_COMPOSITION 里提交
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
@@ -564,6 +770,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     if (!g.theme.LoadXmlFile(L"theme.xml", &xmlErr) && !xmlErr.empty())
         OutputDebugStringW(L"theme.xml 未加载\n");
 
+    // 任何控件状态变了（包括 Radio 组内互斥去清兄弟）都进来报一声，末尾统一重绘。
+    // 早先靠"谁触发谁重绘"，兄弟控件要等到下一次别的原因重绘才刷新，看起来像卡了十秒。
+    Control::SetDirtyHook([](Control* c) {
+        g.dirtyAcc = g.dirtyAcc.Union(c->DamageBounds(g.r).Inflate(3.f));
+    });
+
     Build();
     Paint(g.client);
     ShowWindow(hwnd, SW_SHOW);
@@ -578,6 +790,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             DispatchMessageW(&msg);
         }
         if (!running) break;
+
+        if (!g.dirtyAcc.Empty()) {
+            Rect d = g.dirtyAcc;
+            g.dirtyAcc = Rect();
+            Paint(d);
+        }
 
         auto now = std::chrono::steady_clock::now();
         float dt = std::chrono::duration<float>(now - last).count();

@@ -88,7 +88,7 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     bool dis = HasState(ControlState::Disabled);
     bool hov = HasState(ControlState::Hovered);
     bool prs = HasState(ControlState::Pressed);
-    bool foc = HasState(ControlState::Focused);
+    bool foc = HasState(ControlState::Focused) && FocusVisible();
 
     Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bgRest_));
     Color stroke = dis ? strokeDisabled_ : ((hov || prs) ? strokeHover_ : stroke_);

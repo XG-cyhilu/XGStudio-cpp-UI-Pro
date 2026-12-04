@@ -309,3 +309,34 @@ Input 的文本编辑、光标闪烁、IME 组合输入是独立一大块，先�
 - `XGUIThemeCheck` / `XGUIDamageCheck` / `XGUIRenderCheck` 全绿。
 - 截图 `docs/screenshots/m4-input.png`（第一批）、`m4-toggle.png`（第一二批合页）。
 - 新增 `tools/shot.ps1`：启动示例 → 置顶 → 发 F1/F2 → CopyFromScreen，省得每次手写一坨 Win32 互操作。注意必须用 `pwsh` 跑，Windows PowerShell 5.1 会把 UTF-8 当 ANSI 读，中文注释直接把引号搞坏。
+
+---
+
+## 19. 范围改按 WinUI Gallery 对齐（2026-12-04）
+
+旧的 47 清单是照着 Fluent Web 组件库写的，和 WinUI 的实际控件有出入。改为以
+`D:\dev\GitHubClone\WinUI-Gallery\WinUIGallery\Samples` 的页面为参照重新圈定，完整对照见 `docs/COMPONENTS.md`。
+
+判据三条：能自绘、有交互语义、不依赖系统服务。按此剔除 130 个 Sample 里的 XAML 机制、系统集成、无障碍专题、材质与动效演示、布局面板五类。
+
+### 19.1 顺带改的三件事（都是被真实操作顶出来的）
+
+- **`Control::SetDirtyHook`**：任何控件状态变化都往宿主报一声，宿主在主循环末尾合并重绘。
+  根源是 Radio 组互斥：点了 A 清掉 B，B 要等下次"碰巧"重绘才刷新，看着像卡了十秒。
+- **`Control::HitBounds`**：命中范围与布局矩形解耦。AutoSuggestBox 的建议面板挂在控件下方，命中要走它。
+- **`Control::FocusVisible`**：焦点框只在键盘导航时画。鼠标点进来糊一圈 2px 黑框既不合规范也难看。
+
+### 19.2 本批控件
+
+ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton，
+PasswordBox / NumberBox / AutoSuggestBox。
+
+- **RepeatButton** 按住 600ms 后每 60ms 发一次，靠 `Tick` 驱动（`ControlState::Pressed` 一掉就停）。
+- **SplitButton** 两段各自命中：`OnPointerDown` 记下按在哪段，`OnActivate` 再分派；右段背景单独画，避免圆角接缝出现直角。
+- **NumberBox** 只吃数字/符号/小数点，上下箭头键 ±1 步。
+- **AutoSuggestBox** 建议面板是内联的（不是真浮层），靠 `HitBounds` 收外点、`Tick` 里失焦自动收起。真浮层等 PopupHost。
+
+### 19.3 踩坑：截图脚本的工作目录
+
+`Start-Process` 不给 `-WorkingDirectory` 时子进程继承调用方的 CWD，图标字体是按相对路径 `icons.ttf` 加载的，
+结果就是"图标全空、`fam` 也为空"。截图脚本已固定到 exe 目录。

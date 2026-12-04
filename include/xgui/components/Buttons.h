@@ -1,0 +1,121 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+//
+// WinUI 按钮家族的其余成员：ToggleButton / RepeatButton / DropDownButton /
+// SplitButton / ToggleSplitButton。样式全覆盖在 button.* 上，差异只写自己的前缀。
+
+#pragma once
+
+#include "xgui/components/Button.h"
+
+#include <functional>
+
+namespace xgui {
+
+// 可切换的按钮：Checked 时走 button.checked.*（缺了回落 button.*）
+class ToggleButton : public Button {
+public:
+    ToggleButton();
+    bool Toggled() const { return HasState(ControlState::Checked); }
+    void SetToggled(bool on) { SetStateBit(ControlState::Checked, on); }
+    void SetOnToggle(std::function<void(bool)> cb) { onToggle_ = std::move(cb); }
+    void OnActivate() override;
+    void OnStyleChanged() override;
+
+private:
+    std::function<void(bool)> onToggle_;
+    Color bgRestChecked_, bgHoverChecked_, bgPressedChecked_;
+    Color fgChecked_, strokeChecked_;
+};
+
+// 按住连发：先等一下，之后按间隔重复。适合 +/- 这类计数按钮。
+class RepeatButton : public Button {
+public:
+    RepeatButton();
+    void SetDelay(float ms) { delay_ = ms; }
+    void SetInterval(float ms) { interval_ = ms; }
+    void OnPointerDown(const Point& p) override;
+    void OnPointerUp(const Point& p) override;
+    bool Tick(float dt) override;
+
+private:
+    float delay_ = 600.f;
+    float interval_ = 60.f;
+    float wait_ = 0.f;
+    float acc_ = 0.f;
+    bool armed_ = false;
+};
+
+// 文本 + 尾部下箭头。箭头点击语义由宿主决定（通常开菜单）。
+class DropDownButton : public Button {
+public:
+    DropDownButton();
+    void SetArrowGlyph(uint32_t cp) { arrow_ = cp; }
+    void OnStyleChanged() override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+
+private:
+    uint32_t arrow_ = 0;
+    float arrowSize_ = 12.f;
+    float arrowGap_ = 8.f;
+};
+
+// 主段 + 下拉段。两段各自命中、各自回调。
+class SplitButton : public Control {
+public:
+    SplitButton();
+    void SetText(std::wstring t) { text_ = std::move(t); }
+    void SetGlyph(uint32_t cp) { glyph_ = cp; }
+    void SetArrowGlyph(uint32_t cp) { arrow_ = cp; }
+    void SetOnPress(std::function<void()> cb) { onPress_ = std::move(cb); }
+    void SetOnDrop(std::function<void()> cb) { onDrop_ = std::move(cb); }
+
+    bool Interactive() const override { return !HasState(ControlState::Disabled); }
+    int CursorKind() const override { return 1; }
+    void OnPointerDown(const Point& p) override;
+    void OnActivate() override;
+
+    Size Measure(const Size& available, Renderer* renderer) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    void OnStyleChanged() override;
+
+protected:
+    void PaintParts(Renderer& renderer, DrawList& dl);
+    Rect MainRect() const;
+    Rect DropRect() const;
+    virtual Color DropBg(bool hov, bool prs) const;
+
+    std::wstring text_;
+    uint32_t glyph_ = 0, arrow_ = 0;
+    TextSpec spec_;
+    std::function<void()> onPress_, onDrop_;
+    bool downInDrop_ = false;
+
+    Color bgRest_, bgHover_, bgPressed_, bgDisabled_;
+    Color bgDropRest_, bgDropHover_, bgDropPressed_;
+    Color fg_, fgDisabled_, stroke_, strokeHover_, focusRing_;
+    float radius_ = 4.f, padH_ = 12.f, minH_ = 32.f, gap_ = 8.f, iconSize_ = 16.f;
+    float dropW_ = 32.f, arrowSize_ = 12.f;
+    std::wstring iconFileRegular_, iconFileFilled_;
+};
+
+// SplitButton + 可切换：下拉段点击切换 Checked，勾/箭头互换
+class ToggleSplitButton : public SplitButton {
+public:
+    ToggleSplitButton();
+    bool Toggled() const { return HasState(ControlState::Checked); }
+    void SetToggled(bool on) { SetStateBit(ControlState::Checked, on); }
+    void SetCheckGlyph(uint32_t cp) { check_ = cp; }
+    void SetOnToggle(std::function<void(bool)> cb) { onToggle_ = std::move(cb); }
+    void OnActivate() override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+
+protected:
+    Color DropBg(bool hov, bool prs) const override;
+
+private:
+    uint32_t check_ = 0;
+    std::function<void(bool)> onToggle_;
+};
+
+} // namespace xgui

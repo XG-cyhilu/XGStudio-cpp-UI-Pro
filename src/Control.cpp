@@ -71,11 +71,20 @@ const StyleSnapshot& Control::Style() {
     return style_;
 }
 
+Control::DirtyHook Control::dirtyHook_;
+
+void Control::SetDirtyHook(DirtyHook fn) { dirtyHook_ = std::move(fn); }
+
+void Control::Invalidate() {
+    if (dirtyHook_) dirtyHook_(this);
+}
+
 void Control::SetState(uint32_t bits) {
     if (state_ == bits) return;
     state_ = bits;
     a11y_.states = state_;
     RecomputeTarget();
+    Invalidate();
 }
 
 void Control::SetStateBit(ControlState s, bool on) {

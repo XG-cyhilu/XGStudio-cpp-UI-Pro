@@ -78,6 +78,14 @@ bool Renderer::IsPrivateFamily(const std::wstring& family) const {
 
 namespace {
 
+// 文本长度不靠 DWRITE_TEXT_METRICS（它没有 length 字段），
+// 从缓存的 key 里剖：格式描述 + '\x1F' + 正文。
+int TextLenOfKey(const std::wstring& key) {
+    size_t p = key.find(L'\x1F');
+    if (p == std::wstring::npos) return 0;
+    return (int)(key.size() - p - 1);
+}
+
 std::wstring FormatKey(const TextSpec& s) {
     wchar_t buf[160];
     swprintf_s(buf, L"%s|%.2f|%d|%d|%.2f|%.2f|%d",
@@ -211,6 +219,45 @@ Rect Renderer::TextBounds(uint32_t handle) const {
     DWRITE_TEXT_METRICS m = {};
     it->second->GetMetrics(&m);
     return Rect(0.f, 0.f, m.widthIncludingTrailingWhitespace, m.height);
+}
+
+float Renderer::TextCaretX(uint32_t handle, int index) const {
+    if (handle >= textKeys_.size()) return 0.f;
+    auto it = layouts_.find(textKeys_[handle]);
+    if (it == layouts_.end() || !it->second) return 0.f;
+
+    DWRITE_TEXT_METRICS tm = {};
+    it->second->GetMetrics(&tm);
+    UINT32 len = (UINT32)TextLenOfKey(textKeys_[handle]);
+    float base = tm.left;
+    if (len == 0) return base;
+    if (index <= 0) return base;
+
+    DWRITE_HIT_TEST_METRICS hm = {};
+    float px = 0.f, py = 0.f;
+    if (index >= (int)len) {
+        // 末尾：拿最后一个字符的右侧
+        it->second->HitTestTextPosition(len - 1, TRUE, &px, &py, &hm);
+        return base + px + hm.width;
+    }
+    it->second->HitTestTextPosition((UINT32)index, FALSE, &px, &py, &hm);
+    return base + px;
+}
+
+int Renderer::TextIndexAt(uint32_t handle, float x) const {
+    if (handle >= textKeys_.size()) return 0;
+    auto it = layouts_.find(textKeys_[handle]);
+    if (it == layouts_.end() || !it->second) return 0;
+
+    DWRITE_TEXT_METRICS tm = {};
+    it->second->GetMetrics(&tm);
+    int len = TextLenOfKey(textKeys_[handle]);
+
+    BOOL trailing = FALSE, inside = FALSE;
+    DWRITE_HIT_TEST_METRICS hm = {};
+    it->second->HitTestPoint(x - tm.left, 1.f, &trailing, &inside, &hm);
+    int idx = (int)hm.textPosition + (trailing ? 1 : 0);
+    return idx < 0 ? 0 : (idx > len ? len : idx);
 }
 
 } // namespace xgui

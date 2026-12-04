@@ -1,0 +1,334 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+
+#include "xgui/components/Buttons.h"
+
+#include "xgui/Shapes.h"
+
+#include "Support.h"
+
+namespace xgui {
+
+namespace {
+
+// 读 token 时先查自己的前缀，再回落到 button.*，最后才是硬默认。
+struct Lookup {
+    const StyleSnapshot& s;
+    const char* self;
+
+    Color col(const char* suffix, const Color& fb) const {
+        std::string bk = std::string("button.") + suffix;
+        std::string mk = std::string(self) + "." + suffix;
+        if (s.HasKey(mk)) return s.ColorOf(mk, fb);
+        if (s.HasKey(bk)) return s.ColorOf(bk, fb);
+        return fb;
+    }
+    float num(const char* suffix, float fb) const {
+        std::string bk = std::string("button.") + suffix;
+        std::string mk = std::string(self) + "." + suffix;
+        if (s.HasKey(mk)) return s.Number(mk, fb);
+        if (s.HasKey(bk)) return s.Number(bk, fb);
+        return fb;
+    }
+};
+
+} // namespace
+
+// ---------------------------------------------------------------- ToggleButton
+
+ToggleButton::ToggleButton() : Button() {
+    SetVariant("toggle");
+    A11y().role = "checkbox";
+}
+
+void ToggleButton::OnActivate() {
+    if (HasState(ControlState::Disabled)) return;
+    bool on = !Toggled();
+    SetStateBit(ControlState::Checked, on);
+    FirePress();
+    if (onToggle_) onToggle_(on);
+}
+
+void ToggleButton::OnStyleChanged() {
+    Button::OnStyleChanged();
+    const StyleSnapshot& s = Style();
+    Lookup L{ s, "button" };
+    // 选中态：浅主色底 + 主色描边 + 主色文字（Fluent ToggleButton 的样子）
+    bgRestChecked_ = s.ColorOf("button.checked.bg", Color::Hex(0x190F6CBD));
+    bgHoverChecked_ = s.ColorOf("button.checked.bg.hover", Color::Hex(0x290F6CBD));
+    bgPressedChecked_ = s.ColorOf("button.checked.bg.pressed", Color::Hex(0x3B0F6CBD));
+    fgChecked_ = s.ColorOf("button.checked.fg", Color::Hex(0xFF0F6CBD));
+    strokeChecked_ = s.ColorOf("button.checked.stroke", Color::Hex(0xFF0F6CBD));
+    if (Toggled()) {
+        bgRest_ = bgRestChecked_;
+        bgHover_ = bgHoverChecked_;
+        bgPressed_ = bgPressedChecked_;
+        fg_ = fgChecked_;
+        stroke_ = strokeChecked_;
+    }
+}
+
+// ---------------------------------------------------------------- RepeatButton
+
+RepeatButton::RepeatButton() : Button() { A11y().role = "button"; }
+
+void RepeatButton::OnPointerDown(const Point&) {
+    if (HasState(ControlState::Disabled)) return;
+    armed_ = true;
+    wait_ = 0.f;
+    acc_ = 0.f;
+}
+
+void RepeatButton::OnPointerUp(const Point&) { armed_ = false; }
+
+bool RepeatButton::Tick(float dt) {
+    if (!armed_) return false;
+    if (!HasState(ControlState::Pressed)) { armed_ = false; return false; }
+    wait_ += dt;
+    if (wait_ < delay_ / 1000.f) return false;
+    acc_ += dt;
+    bool fired = false;
+    while (acc_ >= interval_ / 1000.f) {
+        acc_ -= interval_ / 1000.f;
+        FirePress();
+        fired = true;
+    }
+    return fired;
+}
+
+// ---------------------------------------------------------------- DropDownButton
+
+DropDownButton::DropDownButton() : Button() {
+    SetVariant("dropdown");
+    A11y().role = "button";
+}
+
+void DropDownButton::OnStyleChanged() {
+    Button::OnStyleChanged();
+    const StyleSnapshot& s = Style();
+    Lookup L{ s, "dropdown" };
+    arrowSize_ = s.Number("dropdown.arrow", 12.f);
+    arrowGap_ = L.num("arrowGap", 6.f);
+}
+
+void DropDownButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
+    // 先按普通按钮画，再把箭头补在右侧
+    Button::Paint(renderer, dl, style);
+    if (rect_.Empty() || !arrow_) return;
+    bool dis = HasState(ControlState::Disabled);
+
+    TextSpec g;
+    const std::wstring& reg = renderer.FamilyOfFile(L"icons.ttf");
+    const std::wstring& fill = renderer.FamilyOfFile(L"icons-filled.ttf");
+    g.family = reg.empty() ? fill : reg;
+    if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+    g.size = arrowSize_;
+    g.align = 1;
+
+    std::wstring ch(1, (wchar_t)arrow_);
+    uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+    Rect b = renderer.TextBounds(h);
+    // 贴右边，留 padH
+    float x = rect_.R() - padH_ - arrowSize_;
+    dl.Text(h, Rect(x, detail::CenterY(rect_, b.h), arrowSize_, b.h),
+            dis ? fgDisabled_ : fg_);
+}
+
+// ---------------------------------------------------------------- SplitButton
+
+SplitButton::SplitButton() : Control("splitbutton") { SetElevationMotion(120.f); }
+
+Rect SplitButton::MainRect() const {
+    return Rect(rect_.x, rect_.y, (std::max)(0.f, rect_.w - dropW_), rect_.h);
+}
+
+Rect SplitButton::DropRect() const {
+    return Rect(rect_.R() - dropW_, rect_.y, dropW_, rect_.h);
+}
+
+Color SplitButton::DropBg(bool hov, bool prs) const {
+    return prs ? bgDropPressed_ : (hov ? bgDropHover_ : bgDropRest_);
+}
+
+void SplitButton::OnPointerDown(const Point& p) {
+    if (HasState(ControlState::Disabled)) return;
+    downInDrop_ = DropRect().Contains(p);
+}
+
+void SplitButton::OnActivate() {
+    if (HasState(ControlState::Disabled)) return;
+    if (downInDrop_) { if (onDrop_) onDrop_(); }
+    else if (onPress_) onPress_();
+}
+
+void SplitButton::OnStyleChanged() {
+    const StyleSnapshot& s = Style();
+    Lookup L{ s, "splitbutton" };
+    bgRest_ = L.col("bg", Color::Hex(0xFFFFFFFF));
+    bgHover_ = L.col("bg.hover", Color::Hex(0xFFF5F5F5));
+    bgPressed_ = L.col("bg.pressed", Color::Hex(0xFFE8E8E8));
+    bgDisabled_ = L.col("bg.disabled", Color::Hex(0xFFF0F0F0));
+    bgDropRest_ = L.col("drop.bg", bgRest_);
+    bgDropHover_ = L.col("drop.bg.hover", bgHover_);
+    bgDropPressed_ = L.col("drop.bg.pressed", bgPressed_);
+    fg_ = L.col("fg", Color::Hex(0xFF1B1B1B));
+    fgDisabled_ = L.col("fg.disabled", Color::Hex(0xFFBDBDBD));
+    stroke_ = L.col("stroke", Color::Hex(0xFFD1D1D1));
+    strokeHover_ = L.col("stroke.hover", Color::Hex(0xFFBDBDBD));
+    focusRing_ = L.col("focusRing", Color::Hex(0xFF1B1B1B));
+    radius_ = L.num("radius", 4.f);
+    padH_ = L.num("paddingH", 12.f);
+    minH_ = L.num("minHeight", 32.f);
+    gap_ = L.num("gap", 8.f);
+    iconSize_ = L.num("icon.size", 16.f);
+    dropW_ = L.num("drop.width", 32.f);
+    arrowSize_ = L.num("drop.arrow", 12.f);
+    spec_.family = s.TextOf("button.font.family", spec_.family.c_str());
+    spec_.size = L.num("font.size", 14.f);
+    spec_.weight = (int)L.num("font.weight", 400.f);
+    spec_.lineHeight = L.num("font.line", 20.f);
+    iconFileRegular_ = s.TextOf("button.icon.file.regular", L"icons.ttf");
+    iconFileFilled_ = s.TextOf("button.icon.file.filled", L"icons-filled.ttf");
+}
+
+Size SplitButton::Measure(const Size& available, Renderer* renderer) {
+    float h = minH_;
+    float w = padH_ * 2.f + dropW_;
+    if (!text_.empty() && renderer) {
+        uint32_t handle = renderer->AddText(text_, spec_, 1e6f);
+        Rect b = renderer->TextBounds(handle);
+        w += b.w;
+        h = (std::max)(h, b.h + 8.f);
+    } else if (!text_.empty()) {
+        w += spec_.size * 2.f;
+    }
+    if (glyph_) w += gap_ + iconSize_;
+    return Size{ (std::min)(w, available.w), (std::min)(h, available.h) };
+}
+
+void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
+    if (rect_.Empty()) return;
+    bool dis = HasState(ControlState::Disabled);
+    bool hov = HasState(ControlState::Hovered);
+    bool prs = HasState(ControlState::Pressed);
+    bool foc = HasState(ControlState::Focused) && FocusVisible();
+
+    Color fg = dis ? fgDisabled_ : fg_;
+    Color stroke = dis ? Color::Hex(0xFFE5E5E5) : ((hov || prs) ? strokeHover_ : stroke_);
+    float r = EffectiveRadius(radius_, rect_.w, rect_.h);
+
+    // 整块底（圆角），再单独盖下拉段，避免接缝处出现直角
+    Color mainBg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bgRest_));
+    dl.FillRound(rect_, r, mainBg);
+    Rect dr = DropRect();
+    Color dbg = dis ? bgDisabled_ : DropBg(hov, prs);
+    if (dbg.a > 0.f) {
+        // 右段：右侧圆角、左侧直角，用矩形 + 右侧圆角矩形叠
+        float rr = (std::min)(r * 2.f, dr.w);
+        dl.FillRect(Rect(dr.x, dr.y, dr.w - rr, dr.h), dbg);
+        dl.FillRound(Rect(dr.R() - rr, dr.y, rr, dr.h), r, dbg);
+    }
+    if (stroke.a > 0.f) dl.StrokeRound(rect_, r, 1.f, stroke);
+    // 分隔线：从上下各留 1/4 的位置拉一条
+    if (stroke.a > 0.f) {
+        dl.FillRect(Rect(dr.x, rect_.y + 6.f, 1.f, rect_.h - 12.f), stroke);
+    }
+    if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
+
+    // 主段内容：图标 + 文本，居中于主段
+    Rect mr = MainRect();
+    float contentW = 0.f;
+    Rect tb;
+    uint32_t th = 0;
+    if (!text_.empty()) {
+        th = renderer.AddText(text_, spec_, 1e6f);
+        tb = renderer.TextBounds(th);
+        contentW += tb.w;
+    }
+    float iconW = glyph_ ? iconSize_ : 0.f;
+    if (glyph_ && !text_.empty()) contentW += gap_ + iconW;
+    else contentW += iconW;
+
+    float x = mr.x + (mr.w - contentW) * 0.5f;
+    if (glyph_) {
+        TextSpec g;
+        const std::wstring& reg = renderer.FamilyOfFile(iconFileRegular_);
+        g.family = reg.empty() ? renderer.FamilyOfFile(iconFileFilled_) : reg;
+        if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+        g.size = iconSize_;
+        g.align = 1;
+        std::wstring ch(1, (wchar_t)glyph_);
+        uint32_t gh = renderer.AddText(ch, g, iconSize_ * 2.f);
+        Rect gb = renderer.TextBounds(gh);
+        dl.Text(gh, Rect(x, detail::CenterY(rect_, gb.h), iconSize_, gb.h), fg);
+        x += iconW + (text_.empty() ? 0.f : gap_);
+    }
+    if (th) dl.Text(th, Rect(x, detail::CenterY(rect_, tb.h), tb.w + 1.f, tb.h), fg);
+}
+
+void SplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
+    PaintParts(renderer, dl);
+    if (!arrow_) return;
+    TextSpec g;
+    const std::wstring& reg = renderer.FamilyOfFile(iconFileRegular_);
+    g.family = reg.empty() ? renderer.FamilyOfFile(iconFileFilled_) : reg;
+    if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+    g.size = arrowSize_;
+    g.align = 1;
+    std::wstring ch(1, (wchar_t)arrow_);
+    uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+    Rect b = renderer.TextBounds(h);
+    Rect dr = DropRect();
+    dl.Text(h, Rect(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
+            HasState(ControlState::Disabled) ? fgDisabled_ : fg_);
+}
+
+// ---------------------------------------------------------------- ToggleSplitButton
+
+ToggleSplitButton::ToggleSplitButton() : SplitButton() {
+    SetVariant("togglesplit");
+    A11y().role = "checkbox";
+}
+
+Color ToggleSplitButton::DropBg(bool hov, bool prs) const {
+    if (Toggled()) {
+        Color base = Color::Hex(0x190F6CBD);
+        return prs ? base.Mix(Color::Hex(0x0F6CBD), 0.35f)
+                   : (hov ? base.Mix(Color::Hex(0x0F6CBD), 0.22f) : base);
+    }
+    return SplitButton::DropBg(hov, prs);
+}
+
+void ToggleSplitButton::OnActivate() {
+    if (HasState(ControlState::Disabled)) return;
+    if (downInDrop_) {
+        bool on = !Toggled();
+        SetStateBit(ControlState::Checked, on);
+        if (onToggle_) onToggle_(on);
+    } else {
+        if (onPress_) onPress_();
+    }
+}
+
+void ToggleSplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
+    PaintParts(renderer, dl);
+    // 选中时下拉段显示勾，否则显示箭头
+    uint32_t cp = Toggled() && check_ ? check_ : arrow_;
+    if (!cp) return;
+    TextSpec g;
+    const std::wstring& reg = renderer.FamilyOfFile(iconFileRegular_);
+    const std::wstring& fill = renderer.FamilyOfFile(iconFileFilled_);
+    g.family = (Toggled() && check_) ? (fill.empty() ? reg : fill) : (reg.empty() ? fill : reg);
+    if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+    g.size = arrowSize_;
+    g.align = 1;
+    std::wstring ch(1, (wchar_t)cp);
+    uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+    Rect b = renderer.TextBounds(h);
+    Rect dr = DropRect();
+    dl.Text(h, Rect(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
+            HasState(ControlState::Disabled) ? fgDisabled_
+                                             : (Toggled() ? Color::Hex(0xFF0F6CBD) : fg_));
+}
+
+} // namespace xgui

@@ -95,7 +95,7 @@ void Slider::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     dl.Circle(Point(cx, t.CY()), rad + 1.f, dis ? Color::Hex(0xFFD6D6D6) : thumbBorder_);
     dl.Circle(Point(cx, t.CY()), rad, dis ? Color::Hex(0xFFF0F0F0) : (hov ? thumbHover_ : thumb_));
 
-    if (HasState(ControlState::Focused)) {
+    if (HasState(ControlState::Focused) && FocusVisible()) {
         float fr = thumbR_ + 3.f;
         dl.StrokeRound(Rect(cx - fr, t.CY() - fr, fr * 2.f, fr * 2.f), fr, 2.f,
                        Color::Hex(0xFF1B1B1B));

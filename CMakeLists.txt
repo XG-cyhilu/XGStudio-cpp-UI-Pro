@@ -44,7 +44,10 @@ set(XGUI_SOURCES
     src/components/Radio.cpp
     src/components/Switch.cpp
     src/components/Slider.cpp
-    src/components/Rating.cpp)
+    src/components/Rating.cpp
+    src/components/Input.cpp
+    src/components/Buttons.cpp
+    src/components/Fields.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})
@@ -68,7 +71,7 @@ if (XGUI_STATIC_RUNTIME)
     target_compile_options(xgui PRIVATE /MT)
 endif()
 
-target_link_libraries(xgui PUBLIC d2d1 d3d11 dxgi dxguid dwrite dcomp dwmapi windowscodecs)
+target_link_libraries(xgui PUBLIC d2d1 d3d11 dxgi dxguid dwrite dcomp dwmapi windowscodecs imm32)
 
 # ---- 设计语言预设包：与核心平级，可整包不链接 ----
 add_library(xguifluent2 STATIC packs/fluent2/Pack.cpp)
