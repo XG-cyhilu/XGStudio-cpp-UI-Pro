@@ -36,18 +36,19 @@ void Link::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     if (text_.empty() || rect_.Empty()) return;
 
     bool dis = HasState(ControlState::Disabled);
-    bool hov = HasState(ControlState::Hovered);
     bool foc = HasState(ControlState::Focused);
-    Color c = dis ? fgDisabled_ : (hov ? fgHover_ : fg_);
-    if (foc) c = fgHover_;
+    // 悬停色淡入；焦点态视作满悬停
+    float hovT = dis ? 0.f : (foc ? 1.f : HoverT());
+    Color c = dis ? fgDisabled_ : fg_.Mix(fgHover_, hovT);
 
     uint32_t h = renderer.AddText(text_, spec_, 1e6f);
     Rect b = renderer.TextBounds(h);
     Rect box(rect_.x, rect_.y + (rect_.h - b.h) * 0.5f, b.w, b.h);
     dl.Text(h, box, c);
 
-    if (hov && !dis) {
-        dl.Line(Point(box.x, box.y + box.h - 1.f), Point(box.x + b.w, box.y + box.h - 1.f),
+    // 下划线从左往右长出来
+    if (hovT > 0.01f && !dis) {
+        dl.Line(Point(box.x, box.y + box.h - 1.f), Point(box.x + b.w * hovT, box.y + box.h - 1.f),
                 underline_, c);
     }
 }

@@ -77,14 +77,14 @@ void Switch::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     if (rect_.Empty()) return;
 
     bool dis = HasState(ControlState::Disabled);
-    bool hov = HasState(ControlState::Hovered);
-    bool prs = HasState(ControlState::Pressed);
     bool on = On();
 
-    Color track;
-    if (dis) track = trackDisabled_;
-    else if (on) track = prs ? trackOnPressed_ : (hov ? trackOnHover_ : trackOn_);
-    else track = prs ? trackOffPressed_ : (hov ? trackOffHover_ : trackOff_);
+    const float hovT = dis ? 0.f : HoverT();
+    const float prsT = dis ? 0.f : PressT();
+    const Color track = dis ? trackDisabled_
+                            : (on ? Blend(trackOn_, trackOnHover_, trackOnPressed_, hovT, prsT)
+                                  : Blend(trackOff_, trackOffHover_, trackOffPressed_, hovT, prsT));
+    const Color border = dis ? Color::Hex(0xFFD6D6D6) : (on ? borderOn_ : borderOff_);
 
     Rect bar(rect_.x, rect_.y + (rect_.h - trackH_) * 0.5f, rect_.w > trackW_ ? trackW_ : rect_.w,
              trackH_);

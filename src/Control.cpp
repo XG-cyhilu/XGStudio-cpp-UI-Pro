@@ -83,6 +83,15 @@ void Control::SetState(uint32_t bits) {
     if (state_ == bits) return;
     state_ = bits;
     a11y_.states = state_;
+
+    // 悬停/按下都走连续量，绘制端 Blend，别在状态切换处硬切颜色。
+    // 禁用时两个都归零，否则移出禁用控件还会残留半格 hover 底色。
+    const bool dis = (state_ & (uint32_t)ControlState::Disabled) != 0;
+    const bool hov = !dis && (state_ & (uint32_t)ControlState::Hovered) != 0;
+    const bool prs = !dis && (state_ & (uint32_t)ControlState::Pressed) != 0;
+    hoverM_.Set(hov ? 1.f : 0.f, hoverMs_ / 1000.f, curves::decelerateMin);
+    pressM_.Set(prs ? 1.f : 0.f, pressMs_ / 1000.f, curves::decelerateMin);
+
     RecomputeTarget();
     Invalidate();
 }
@@ -113,13 +122,19 @@ void Control::RecomputeTarget() {
 }
 
 bool Control::TickAnimation(float dt) {
-    if (dt <= 0.f || level_ == target_) return false;
+    if (dt <= 0.f) return false;
+    bool moved = false;
+    if (hoverM_.Tick(dt)) moved = true;
+    if (pressM_.Tick(dt)) moved = true;
+
+    if (level_ == target_) return moved;
+
     float duration = motionMs_ > 0.f ? motionMs_ / 1000.f : 0.f;
 
     float from = level_;
     if (duration <= 0.f) {
         level_ = target_;
-        return from != level_;
+        return from != level_ || moved;
     }
 
     animElapsed_ += dt;
@@ -129,7 +144,7 @@ bool Control::TickAnimation(float dt) {
     } else {
         level_ = Lerp(animFrom_, target_, ease_.Eval(t));
     }
-    return from != level_;
+    return from != level_ || moved;
 }
 
 void Control::SettleAnimation() { level_ = target_; }

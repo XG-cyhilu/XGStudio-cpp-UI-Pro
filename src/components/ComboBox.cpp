@@ -95,11 +95,13 @@ void ComboBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
     if (rect_.Empty()) return;
 
     bool dis = HasState(ControlState::Disabled);
-    bool prs = HasState(ControlState::Pressed) || DropOpen();
-    bool hov = HasState(ControlState::Hovered);
+    bool open = DropOpen();
+    // 展开状态视作满按下，收合时回落
+    const float prsT = dis ? 0.f : (open ? 1.f : PressT());
+    const float hovT = dis ? 0.f : HoverT();
 
-    Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bg_));
-    Color st = dis ? stroke_ : (hov || prs ? strokeHover_ : stroke_);
+    Color bg = dis ? bgDisabled_ : Blend(bg_, bgHover_, bgPressed_, hovT, prsT);
+    Color st = dis ? stroke_ : Blend(stroke_, strokeHover_, strokeHover_, (std::max)(hovT, prsT), 0.f);
 
     dl.FillRound(rect_, radius_, bg);
     dl.StrokeRound(rect_, radius_, 1.f, st);

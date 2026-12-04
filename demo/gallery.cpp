@@ -1306,11 +1306,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         }
 
         Rect tickDamage;
-        for (Control* c : g.all)
-            if (c->Tick(dt)) tickDamage = tickDamage.Union(c->Bounds().Inflate(2.f));
+        for (Control* c : g.all) {
+            bool moved = c->TickAnimation(dt);   // 高度过渡 + 悬停/按下淡入
+            if (c->Tick(dt)) moved = true;
+            if (moved) tickDamage = tickDamage.Union(c->DamageBounds(g.r).Inflate(2.f));
+        }
         if (!tickDamage.Empty()) Paint(tickDamage);
 
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, tickDamage.Empty() ? 32 : 8, QS_ALLINPUT);
+        if (PopupHost::Instance().Tick(dt)) {
+            Rect d = PopupHost::Instance().Damage();
+            if (!d.Empty()) Paint(d);
+        }
+
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, tickDamage.Empty() ? 32 : 1, QS_ALLINPUT);
     }
 
     CoUninitialize();

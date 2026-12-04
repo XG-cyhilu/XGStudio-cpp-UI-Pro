@@ -45,6 +45,9 @@ void Slider::SetFromX(float x) {
     v = Clampf(v, 0.f, 1.f);
     if (v == value_) return;
     value_ = v;
+    // 拖动过程中必须自己报脏：否则只有松手那一刻被别的事件带着重画，
+    // 表现就是"拖的时候不动，一松手才跳过去"。
+    Invalidate();
     if (onChange_) onChange_(ScaledValue());
 }
 
@@ -58,7 +61,8 @@ void Slider::OnPointerMove(const Point& p) {
 }
 
 void Slider::OnPointerUp(const Point& p) {
-    (void)p;
+    // 指针抬起时可能已经越界，补最后一跳，保证松手位置就是落点
+    if (HasState(ControlState::Dragging)) SetFromX(p.x);
     SetStateBit(ControlState::Dragging, false);
 }
 
@@ -78,12 +82,13 @@ void Slider::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     if (rect_.Empty()) return;
 
     bool dis = HasState(ControlState::Disabled);
-    bool hov = HasState(ControlState::Hovered);
     bool drag = HasState(ControlState::Dragging);
+    // 拖动时保持满悬停态，松手再淡出
+    const float hovT = dis ? 0.f : (drag ? 1.f : HoverT());
 
     Rect t = TrackRect();
-    Color tc = (hov || drag) ? trackHover_ : track_;
-    Color fc = dis ? fillDisabled_ : ((hov || drag) ? fillHover_ : fill_);
+    Color tc = track_.Mix(trackHover_, hovT);
+    Color fc = dis ? fillDisabled_ : fill_.Mix(fillHover_, hovT);
     float r = t.h * 0.5f;
 
     dl.FillRound(t, r, tc);
@@ -93,7 +98,7 @@ void Slider::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     float cx = t.x + t.w * value_;
     float rad = thumbR_ - 1.f;
     dl.Circle(Point(cx, t.CY()), rad + 1.f, dis ? Color::Hex(0xFFD6D6D6) : thumbBorder_);
-    dl.Circle(Point(cx, t.CY()), rad, dis ? Color::Hex(0xFFF0F0F0) : (hov ? thumbHover_ : thumb_));
+    dl.Circle(Point(cx, t.CY()), rad, dis ? Color::Hex(0xFFF0F0F0) : thumb_.Mix(thumbHover_, hovT));
 
     if (HasState(ControlState::Focused) && FocusVisible()) {
         float fr = thumbR_ + 3.f;

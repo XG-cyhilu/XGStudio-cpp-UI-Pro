@@ -9,6 +9,7 @@
 #include "xgui/Export.h"
 #include "xgui/DrawList.h"
 #include "xgui/Easing.h"
+#include "xgui/Motion.h"
 #include "xgui/Style.h"
 #include "xgui/Theme.h"
 #include "xgui/Types.h"
@@ -115,6 +116,14 @@ public:
     bool TickAnimation(float dt);
     void SettleAnimation();
 
+    // ---- 悬停/按下的连续量（0..1）----
+    // 颜色不该硬切，Fluent 的 hover 是约 100ms 的淡入。控件在 Paint 里
+    // 直接拿这两个值去 Blend()，不用自己写过渡字段。
+    float HoverT() const { return hoverM_.Value(); }
+    float PressT() const { return pressM_.Value(); }
+    void SetHoverMotion(float ms) { hoverMs_ = (std::max)(0.f, ms); }
+    void SetPressMotion(float ms) { pressMs_ = (std::max)(0.f, ms); }
+
     // ---- 布局 ----
     // renderer 允许为空（纯几何组件用不上），文本类组件要靠它量字。
     virtual Size Measure(const Size& available, Renderer* renderer) = 0;
@@ -182,6 +191,11 @@ private:
     float animFrom_ = 0.f;
     float animElapsed_ = 0.f;
     CubicBezier ease_ = curves::decelerateMid;
+    // 悬停/按下淡入淡出
+    Motion hoverM_;
+    Motion pressM_;
+    float hoverMs_ = 100.f;
+    float pressMs_ = 60.f;
     A11yInfo a11y_;
     Control* parent_ = nullptr;
     std::vector<Control*> children_;

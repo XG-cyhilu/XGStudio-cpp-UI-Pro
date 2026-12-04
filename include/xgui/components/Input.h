@@ -92,6 +92,8 @@ protected:
     std::wstring text_;
     std::wstring placeholder_;
     std::wstring composition_;
+    // 聚焦进度：底色/描边淡入 + 底部 accent 线从中心展开
+    Motion focusM_;
     int anchor_ = 0;
     int caret_ = 0;
     int maxLen_ = 0;

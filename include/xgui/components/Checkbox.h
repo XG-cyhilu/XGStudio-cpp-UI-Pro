@@ -21,7 +21,7 @@ public:
     void SetChecked(bool on);
     bool Checked() const { return HasState(ControlState::Checked); }
     // 三态里的"半选"：优先级高于 Checked
-    void SetIndeterminate(bool on) { indeterminate_ = on; }
+    void SetIndeterminate(bool on) { indeterminate_ = on; checkM_.Jump(on ? 1.f : 0.f); Invalidate(); }
     bool Indeterminate() const { return indeterminate_; }
     void SetOnChange(std::function<void(bool)> cb) { onChange_ = std::move(cb); }
 
@@ -32,6 +32,7 @@ public:
     Size Measure(const Size& available, Renderer* renderer) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
+    bool Tick(float dt) override;
 
 private:
     void Toggle();
@@ -39,6 +40,8 @@ private:
     std::wstring label_;
     TextSpec spec_;
     bool indeterminate_ = false;
+    // 勾选进度 0..1：方框填色、对勾描画都跟着它走
+    Motion checkM_;
     std::function<void(bool)> onChange_;
 
     Color boxBg_, boxBgHover_, boxBgPressed_, boxBgChecked_, boxBgDisabled_;

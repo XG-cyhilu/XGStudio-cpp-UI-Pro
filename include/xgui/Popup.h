@@ -49,6 +49,10 @@ public:
     void Close();
     bool IsOpen() const { return open_; }
 
+    // 进场进度 0..1：宿主拿它做淡入 + 沿锚点方向的 6px 滑入
+    float AnimT() const { return openM_.Value(); }
+    bool Tick(float dt) override;
+
     // 浮层的尺寸由 MeasurePopup 定；Measure 只是满足基类接口
     Size Measure(const Size& available, Renderer*) override {
         (void)available;
@@ -93,6 +97,9 @@ protected:
     bool dismissOutside_ = true;
     bool dismissOnEsc_ = true;
     bool open_ = false;
+    // 只做进场：关掉是立刻摘栈的，做退场动画要把"正在关门"的对象留在栈上，
+    // 交互和生命周期都会变复杂，收益不抵风险。
+    Motion openM_;
     Rect client_;
     std::function<void()> onClosed_;
     Control* owner_ = nullptr;
@@ -135,6 +142,8 @@ public:
 
     void Paint(Renderer& r, DrawList& dl);
     Rect Damage() const;
+    // 浮层进场动画推进；返回 true 表示这一帧需要重绘浮层区域
+    bool Tick(float dt);
 
 private:
     std::vector<Popup*> stack_;

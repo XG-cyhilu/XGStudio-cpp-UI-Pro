@@ -236,9 +236,10 @@ float Renderer::TextCaretX(uint32_t handle, int index) const {
     DWRITE_HIT_TEST_METRICS hm = {};
     float px = 0.f, py = 0.f;
     if (index >= (int)len) {
-        // 末尾：拿最后一个字符的右侧
+        // trailing=TRUE 时 px 已经是最后一个字符的右缘，再 + width 会整整多出一个字宽，
+        // 表现就是"光标永远偏右一格"。
         it->second->HitTestTextPosition(len - 1, TRUE, &px, &py, &hm);
-        return base + px + hm.width;
+        return base + px;
     }
     it->second->HitTestTextPosition((UINT32)index, FALSE, &px, &py, &hm);
     return base + px;

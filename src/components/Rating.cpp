@@ -59,6 +59,10 @@ void Rating::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     bool dis = HasState(ControlState::Disabled);
     bool hov = HasState(ControlState::Hovered);
     int shown = (hover_ > 0) ? hover_ : value_;
+    // 悬停色淡入，别整排星星瞬间变色
+    const float hovT = dis ? 0.f : HoverT();
+    const Color onColor = starOn_.Mix(starOnHover_, hovT);
+    const Color offColor = starOff_.Mix(starOffHover_, hovT);
 
     // 选中星用 Filled 字体，未选中星用 Regular 字体 —— 两套码位不通用，
     // 拿 Filled 字体的族名去画 Regular 码位会出豆腐块。
@@ -80,8 +84,7 @@ void Rating::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     float x = rect_.x;
     for (int i = 1; i <= max_; ++i) {
         bool on = i <= shown;
-        Color c = dis ? starDisabled_ : (on ? (hov && hover_ > value_ ? starOnHover_ : starOn_)
-                                             : (hov && hover_ >= i ? starOffHover_ : starOff_));
+        Color c = dis ? starDisabled_ : (on ? onColor : offColor);
         std::wstring g;
         const TextSpec* sp = on ? &specOn : &specOff;
         if (iconMode) {

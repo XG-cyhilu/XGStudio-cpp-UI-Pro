@@ -403,18 +403,24 @@ void Input::OnChar(wchar_t ch) {
 }
 
 bool Input::Tick(float dt) {
+    bool moved = false;
+    const float wantFocus = HasState(ControlState::Focused) ? 1.f : 0.f;
+    if (focusM_.Target() != wantFocus) focusM_.Set(wantFocus, 0.18f, curves::decelerateMin);
+    if (focusM_.Tick(dt)) moved = true;
+
     if (!HasState(ControlState::Focused)) {
-        if (!blinkOn_) { blinkOn_ = true; return true; }
-        return false;
+        if (!blinkOn_) { blinkOn_ = true; moved = true; }
+        return moved;
     }
-    if (Composing()) return false;      // 组字期间光标常亮，闪烁反而干扰
+    if (Composing()) return moved;      // 组字期间光标常亮，闪烁反而干扰
     bool was = blinkOn_;
     blinkT_ += dt;
     if (blinkT_ >= 0.5f) {
         blinkT_ = 0.f;
         blinkOn_ = !blinkOn_;
     }
-    return blinkOn_ != was;
+    if (blinkOn_ != was) moved = true;
+    return moved;
 }
 
 // ---------------------------------------------------------------- 绘制
@@ -427,18 +433,21 @@ void Input::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) 
 
     bool dis = HasState(ControlState::Disabled);
     bool foc = HasState(ControlState::Focused);
-    bool hov = HasState(ControlState::Hovered);
+    float foT = dis ? 0.f : focusM_.Value();
 
-    Color bg = dis ? bgDisabled_ : (foc ? bgFocus_ : (hov ? bgHover_ : bg_));
-    Color st = dis ? strokeDisabled_ : (foc ? strokeFocus_ : (hov ? strokeHover_ : stroke_));
+    float hovT = dis ? 0.f : HoverT();
+    Color bg = dis ? bgDisabled_ : Blend(bg_, bgHover_, bgHover_, hovT, 0.f).Mix(bgFocus_, foT);
+    Color st = dis ? strokeDisabled_ : Blend(stroke_, strokeHover_, strokeHover_, hovT, 0.f).Mix(strokeFocus_, foT);
 
     dl.FillRound(rect_, radius_, bg);
     dl.StrokeRound(rect_, radius_, 1.f, st);
-    if (foc && !dis) {
-        // 底部 2px accent 线，两端按圆角内缩，避免扎出轮廓
+    if (foT > 0.01f && !dis) {
+        // 底部 accent 线从中心向两端展开，撤焦时反向收回
         float inset = radius_;
-        dl.FillRect(Rect(rect_.x + inset, rect_.y + rect_.h - underlineW_,
-                         rect_.w - inset * 2.f, underlineW_), accent_);
+        float fullW = (std::max)(0.f, rect_.w - inset * 2.f);
+        float w = fullW * foT;
+        dl.FillRect(Rect(rect_.x + (rect_.w - w) * 0.5f, rect_.y + rect_.h - underlineW_, w, underlineW_),
+                    accent_.WithAlpha(accent_.a * foT));
     }
 
     uint32_t h = EnsureLayout(renderer);

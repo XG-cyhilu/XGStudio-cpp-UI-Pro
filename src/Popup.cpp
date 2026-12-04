@@ -92,6 +92,8 @@ void Popup::Close() {
     PopupHost::Instance().Close(this);
 }
 
+bool Popup::Tick(float dt) { return openM_.Tick(dt); }
+
 // ---------------------------------------------------------------- PopupHost
 
 PopupHost& PopupHost::Instance() {
@@ -122,6 +124,8 @@ bool PopupHost::Open(Popup* p) {
     stack_.push_back(p);
     // 开关状态直接压在控件上，子类 Paint 读它决定箭头方向之类
     p->open_ = true;
+    p->openM_.Jump(0.f);
+    p->openM_.Set(1.f, 0.16f, curves::decelerateMin);
     Relayout(p);
     if (invalidate_) {
         Rect d = p->Bounds().Inflate(40.f);
@@ -263,11 +267,32 @@ void PopupHost::Paint(Renderer& r, DrawList& dl) {
     if (stack_.empty()) return;
     for (Popup* p : stack_) {
         Color scrim = p->Scrim();
-        if (scrim.a > 0.f) dl.FillRect(client_, scrim);
+        if (scrim.a > 0.f) dl.FillRect(client_, scrim.WithAlpha(scrim.a * p->AnimT()));
     }
     for (Popup* p : stack_) {
+        const float t = p->AnimT();
+        if (t >= 1.f) {
+            p->Paint(r, dl, p->Style());
+            continue;
+        }
+        // 进场：整体不透明度过一遍 layer，位置沿锚点方向滑 6px。
+        // 不缩放是因为 DrawList 没有仿射变换，改 rect_ 只能平移。
+        const float dy = (1.f - t) * (p->placement_ == 1 ? 6.f : -6.f);
+        const Rect keep = p->rect_;
+        p->rect_ = Rect(keep.x, keep.y + dy, keep.w, keep.h);
+        dl.PushLayer(t);
         p->Paint(r, dl, p->Style());
+        dl.PopLayer();
+        p->rect_ = keep;
     }
+}
+
+bool PopupHost::Tick(float dt) {
+    bool moved = false;
+    for (Popup* p : stack_) {
+        if (p->openM_.Tick(dt)) moved = true;
+    }
+    return moved;
 }
 
 Rect PopupHost::Damage() const {

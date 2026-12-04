@@ -53,27 +53,34 @@ Size Radio::Measure(const Size& available, Renderer* renderer) {
     return Size{ (std::min)(w, available.w), h };
 }
 
+bool Radio::Tick(float dt) {
+    const float want = HasState(ControlState::Checked) ? 1.f : 0.f;
+    if (dotM_.Target() != want) dotM_.Set(want, 0.14f, curves::decelerateMin);
+    return dotM_.Tick(dt);
+}
+
 void Radio::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     (void)style;
     if (rect_.Empty()) return;
 
     bool dis = HasState(ControlState::Disabled);
-    bool hov = HasState(ControlState::Hovered);
-    bool prs = HasState(ControlState::Pressed);
-    bool on = HasState(ControlState::Checked);
+    float dotT = dotM_.Value();
 
     Point c(rect_.x + size_ * 0.5f, rect_.y + rect_.h * 0.5f);
     float rad = size_ * 0.5f;
     Rect box(c.x - rad, c.y - rad, size_, size_);
 
-    Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bg_));
-    Color bd = dis ? borderDisabled_ : (on ? dot_ : (hov ? borderHover_ : border_));
+    float hovT = dis ? 0.f : HoverT();
+    float prsT = dis ? 0.f : PressT();
+    Color bg = dis ? bgDisabled_ : Blend(bg_, bgHover_, bgPressed_, hovT, prsT);
+    Color bd = dis ? borderDisabled_ : Blend(border_, borderHover_, borderHover_, hovT, prsT);
+    if (!dis) bd = bd.Mix(dot_, dotT);
 
     // 没有圆形描边命令，用两个同心圆留出 1px 环
     dl.Circle(c, rad, bd);
     dl.Circle(c, rad - 1.f, bg);
 
-    if (on) dl.Circle(c, rad * dotRatio_, dis ? borderDisabled_ : dot_);
+    if (dotT > 0.01f) dl.Circle(c, rad * dotRatio_ * dotT, dis ? borderDisabled_ : dot_);
 
     if (HasState(ControlState::Focused) && FocusVisible()) {
         float fr = rad + 3.f;

@@ -30,10 +30,14 @@ public:
     Size Measure(const Size& available, Renderer* renderer) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
+    bool Tick(float dt) override;
 
 private:
     std::wstring label_;
     TextSpec spec_;
+    // 内点生长进度 0..1。放在 Tick 里跟状态对齐，这样组内互斥把
+    // 别的 Radio 取消时也能走收缩动画，而不是"啪"地消失。
+    Motion dotM_;
     std::function<void()> onSelect_;
 
     Color bg_, bgHover_, bgPressed_, bgDisabled_;

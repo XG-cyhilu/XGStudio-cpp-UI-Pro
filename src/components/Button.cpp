@@ -99,12 +99,13 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     if (rect_.Empty()) return;
 
     bool dis = HasState(ControlState::Disabled);
-    bool hov = HasState(ControlState::Hovered);
-    bool prs = HasState(ControlState::Pressed);
     bool foc = HasState(ControlState::Focused) && FocusVisible();
 
-    Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bgRest_));
-    Color stroke = dis ? strokeDisabled_ : ((hov || prs) ? strokeHover_ : stroke_);
+    // 颜色走连续过渡：rest → hover → press，避免鼠标扫过时一片闪
+    float hovT = HoverT();
+    float prsT = PressT();
+    Color bg = dis ? bgDisabled_ : Blend(bgRest_, bgHover_, bgPressed_, hovT, prsT);
+    Color stroke = dis ? strokeDisabled_ : Blend(stroke_, strokeHover_, strokeHover_, hovT, prsT);
     Color fg = dis ? fgDisabled_ : fg_;
 
     float r = EffectiveRadius(radius_, rect_.w, rect_.h);

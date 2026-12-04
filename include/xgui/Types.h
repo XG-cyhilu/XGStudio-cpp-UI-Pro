@@ -118,9 +118,14 @@ struct Color {
     static Color Transparent() { return Color(0.f, 0.f, 0.f, 0.f); }
 
     Color WithAlpha(float ca) const { return Color(r, g, b, ca); }
+    // 插值按 alpha 加权（等价于预乘后插值）。直接从"全透明"过渡到实色时，
+    // 逐通道线性插值会经过 (0,0,0) 这个脏点——淡入的按钮会先黑一下。
     Color Mix(const Color& o, float t) const {
-        return Color(r + (o.r - r) * t, g + (o.g - g) * t,
-                     b + (o.b - b) * t, a + (o.a - a) * t);
+        const float outA = a + (o.a - a) * t;
+        if (outA <= 0.0001f) return Color(0.f, 0.f, 0.f, 0.f);
+        const float wa = a * (1.f - t) / outA;
+        const float wb = o.a * t / outA;
+        return Color(r * wa + o.r * wb, g * wa + o.g * wb, b * wa + o.b * wb, outA);
     }
 
     // 量化成 8bit 便于做笔刷缓存 key
