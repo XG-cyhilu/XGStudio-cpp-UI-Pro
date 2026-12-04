@@ -90,6 +90,8 @@ public:
 
     // 离屏截图
     bool SavePng(const wchar_t* path);
+    // 把场景位图读回 BGRA（预乘 alpha），供自检逐像素比对。
+    bool ReadPixels(std::vector<uint8_t>* bgra, int* outW, int* outH);
 
     struct Stats {
         uint32_t drawCalls = 0;      // 提交的绘制命令数

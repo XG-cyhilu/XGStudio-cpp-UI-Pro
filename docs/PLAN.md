@@ -159,4 +159,4 @@ docs/                设计文档与截图
 - `include/xgui/Control.h` — `Control`：状态位（Hovered/Pressed/Focused/Disabled/…）、`ElevationMap`（使用者填的状态→高度映射）、线性高度过渡、`Measure/Arrange`、`DamageBounds`、`A11yInfo`、显式 `TabIndex`；`OnStyleChanged` 是把 token 解析进 POD 的唯一时机，帧内不查表。
 - `include/xgui/packs/Fluent2.h` + `packs/fluent2/Pack.cpp` — 预设包全部以 `Origin::Preset` 写入，可整包不链接。
 - `tools/themecheck.cpp` — 35 项断言：级联优先级、xml 覆盖预设、代码压制 xml 并告警、坏 token 不影响其它 token、热重载、快照命名空间回退、高度过渡时序、空主题可运行。
-- demo 已接入：`theme.xml` 放 exe 旁即生效，F5 热重载。`docs/screenshots/theme-radius6.png` 与 `theme-radius12.png` 是同一份 xml 把 `card.radius` 从 6 改成 12 后的对照。
+- `tools/damagecheck.cpp`：逐帧验证"局部重绘 == 整帧重绘"逐像素一致（40 帧动画 0 差异），另量化悬停阴影对邻卡的影响（右邻 149px、最大灰度差 1，肉眼不可见）。\n- demo 诊断开关：F8 逐帧日志、F9 关阴影、F11 整屏重绘、F12 导出场景位图。\n- demo 已接入：`theme.xml` 放 exe 旁即生效，F5 热重载。`docs/screenshots/theme-radius6.png` 与 `theme-radius12.png` 是同一份 xml 把 `card.radius` 从 6 改成 12 后的对照。

@@ -379,6 +379,39 @@ void Renderer::ResetFrameStats() {
     stats_.bakedShadows = 0;
 }
 
+bool Renderer::ReadPixels(std::vector<uint8_t>* bgra, int* outW, int* outH) {
+    if (!scene_ || !sceneTex_ || !bgra) return false;
+
+    D3D11_TEXTURE2D_DESC sd = {};
+    sceneTex_->GetDesc(&sd);
+
+    D3D11_TEXTURE2D_DESC stageDesc = sd;
+    stageDesc.Usage = D3D11_USAGE_STAGING;
+    stageDesc.BindFlags = 0;
+    stageDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    stageDesc.MiscFlags = 0;
+
+    ComPtr<ID3D11Texture2D> stage;
+    if (FAILED(d3d_->CreateTexture2D(&stageDesc, nullptr, &stage))) return false;
+    d3dCtx_->CopyResource(stage.Get(), sceneTex_.Get());
+    d3dCtx_->Flush();
+
+    D3D11_MAPPED_SUBRESOURCE mapped = {};
+    if (FAILED(d3dCtx_->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+
+    const int w = (int)sd.Width;
+    const int h = (int)sd.Height;
+    bgra->resize((size_t)w * (size_t)h * 4);
+    for (int y = 0; y < h; ++y) {
+        std::memcpy(bgra->data() + (size_t)y * (size_t)w * 4,
+                    (const uint8_t*)mapped.pData + (size_t)y * mapped.RowPitch, (size_t)w * 4);
+    }
+    d3dCtx_->Unmap(stage.Get(), 0);
+
+    if (outW) *outW = w;
+    if (outH) *outH = h;
+    return true;
+}
 bool Renderer::SavePng(const wchar_t* path) {
     if (!scene_) return false;
 

@@ -75,6 +75,11 @@ if (XGUI_BUILD_DEMO)
     target_compile_options(XGUIRenderCheck PRIVATE /utf-8 /W3 /permissive-)
 endif()
 
+# 增量重绘自检：逐帧比对局部重绘与整帧重绘
+add_executable(XGUIDamageCheck tools/damagecheck.cpp)
+target_link_libraries(XGUIDamageCheck PRIVATE XGUI::xgui XGUI::fluent2)
+target_compile_options(XGUIDamageCheck PRIVATE /utf-8 /W3 /permissive-)
+
 # 主题层自检：不需要窗口
 add_executable(XGUIThemeCheck tools/themecheck.cpp)
 target_link_libraries(XGUIThemeCheck PRIVATE XGUI::xgui XGUI::fluent2)

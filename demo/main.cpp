@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <string>
 
 using namespace xgui;
@@ -43,6 +45,9 @@ struct App {
     float dpi = 96.f;
     bool anim = false;
     bool tracking = false;
+    bool fullPaint = false;   // F11：每帧整屏重绘（排除脏区因素）
+    bool noShadow = false;    // F9：关闭阴影（排除毛玻璃/阴影因素）
+    bool dbgLog = false;      // F8：写逐帧日志
 };
 
 App g;
@@ -61,6 +66,18 @@ struct Tok {
 
 Tok g_tok;
 Theme g_theme;   // 预设 < xml < 代码
+
+// 调试：把每帧的运动与重绘写进 anim.log（只用于排查抖动，不影响渲染）
+FILE* g_dbg = nullptr;
+void Dbg(const char* fmt, ...) {
+    if (!g_dbg || !g.dbgLog) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(g_dbg, fmt, ap);
+    va_end(ap);
+    fputc('\n', g_dbg);
+    fflush(g_dbg);
+}
 
 void ApplyThemeTokens(bool rebuildShadows) {
     Theme& th = g_theme;
@@ -115,8 +132,10 @@ void PaintCard(const Card& c, float level) {
     float lift = level * 6.f;
     Rect rc = c.rect;
     rc.y -= lift;
-    uint32_t sid = g.sh[level <= 0.5f ? 0 : (level <= 1.5f ? 1 : 2)];
-    g.dl.Shadow(rc, g_tok.radiusCard, sid);   // 阴影必须先于本体绘制
+    if (!g.noShadow) {
+        uint32_t sid = g.sh[level <= 0.5f ? 0 : (level <= 1.5f ? 1 : 2)];
+        g.dl.Shadow(rc, g_tok.radiusCard, sid);   // 阴影必须先于本体绘制
+    }
     g.dl.FillRound(rc, g_tok.radiusCard, g_tok.surface);
     g.dl.Text(c.title, Rect(rc.x + 16.f, rc.y + 16.f, rc.w - 32.f, 22.f), g_tok.text);
     g.dl.Text(c.body, Rect(rc.x + 16.f, rc.y + 44.f, rc.w - 32.f, 60.f), g_tok.textSecondary);
@@ -125,13 +144,15 @@ void PaintCard(const Card& c, float level) {
     g.dl.FillRound(Rect(rc.x + 16.f, rc.y + 134.f, 72.f, 26.f), g_tok.radiusButton, g_tok.accent);
 }
 
-void Paint(const Rect& dirty) {
+void Paint(const Rect& inDirty) {
+    Rect dirty = g.fullPaint ? g.r.ClientRect() : inDirty;
     g.dl.Reset();
     g.dl.FillRect(g.r.ClientRect(), g_tok.bg);
     for (const Card& c : g.cards) {
         if (!c.rect.Intersects(dirty)) continue;
         PaintCard(c, c.level);
     }
+    Dbg("paint damage=%.1f,%.1f %.1fx%.1f cards=%zu", dirty.x, dirty.y, dirty.w, dirty.h, g.cards.size());
     g.r.Draw(g.dl, dirty);
     g.r.Present();
 }
@@ -144,6 +165,7 @@ void OnHover(int idx) {
     if (idx == g.hot) return;
     Rect damage;
     if (g.hot >= 0) damage = DamageOf(g.cards[g.hot]);
+    Dbg("hover idx=%d prev=%d", idx, g.hot);
     g.hot = idx;
     for (Card& c : g.cards) c.target = 0.f;
     if (idx >= 0) {
@@ -164,6 +186,7 @@ void StepAnimation(float dt) {
             continue;
         }
         float step = dt / 0.16f;    // 160ms 过渡
+        Dbg("step card=%zu level=%.4f target=%.1f dt=%.1fms", (size_t)(&c - g.cards.data()), c.level, c.target, dt * 1000.f);
         c.level += (diff > 0.f ? 1.f : -1.f) * (std::min)(step, std::abs(diff));
         damage = damage.Union(DamageOf(c));
         moving = true;
@@ -203,6 +226,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         float scale = g.r.Scale();
         Point dp(p.x / scale, p.y / scale);
+        Dbg("mm raw=%d,%d dip=%.1f,%.1f scale=%.2f", (int)p.x, (int)p.y, dp.x, dp.y, scale);
         int hit = -1;
         for (size_t i = 0; i < g.cards.size(); ++i)
             if (g.cards[i].rect.Contains(dp)) { hit = (int)i; break; }
@@ -221,6 +245,20 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(L"frame.png");   // 调试：导出场景位图
+        if (wp == VK_F8) {                             // 调试：逐帧日志
+            g.dbgLog = !g.dbgLog;
+            Dbg("dbgLog=%d", g.dbgLog ? 1 : 0);
+        }
+        if (wp == VK_F9) {                             // 调试：开关阴影
+            g.noShadow = !g.noShadow;
+            g.r.InvalidateAll();
+            Paint(g.r.ClientRect());
+        }
+        if (wp == VK_F11) {                            // 调试：整屏重绘
+            g.fullPaint = !g.fullPaint;
+            g.r.InvalidateAll();
+            Paint(g.r.ClientRect());
+        }
         if (wp == VK_F5) {                              // 热重载 theme.xml
             std::string err;
             if (g_theme.ReloadXml(&err)) {
@@ -262,6 +300,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         return 2;
     }
     g.dpi = g.r.Dpi();
+    { char logPath[64]; sprintf_s(logPath, "anim-%lu.log", GetCurrentProcessId()); g_dbg = fopen(logPath, "w"); }
 
     // 预设 → xml → 代码，三级级联。没有 theme.xml 就只用预设。
     ApplyFluent2(g_theme);
@@ -293,6 +332,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         MsgWaitForMultipleObjects(0, nullptr, FALSE, g.anim ? 8 : 32, QS_ALLINPUT);
     }
 
+    if (g_dbg) fclose(g_dbg);
     CoUninitialize();
     return 0;
 }
