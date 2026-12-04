@@ -1,0 +1,135 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+
+#include "xgui/components/Button.h"
+
+#include "xgui/Shapes.h"
+
+#include "Support.h"
+
+namespace xgui {
+
+Button::Button() : Control("button") {
+    SetElevationMotion(120.f);
+}
+
+void Button::OnActivate() {
+    if (HasState(ControlState::Disabled)) return;
+    if (onPress_) onPress_();
+}
+
+void Button::OnStyleChanged() {
+    const StyleSnapshot& s = Style();
+    // 变体层优先，读不到回落 button 基座——变体只需要写差异项
+    auto col = [&](const char* suffix, const Color& fb) {
+        std::string vk = s.Prefix() + "." + suffix;
+        if (s.HasKey(vk)) return s.ColorOf(vk, fb);
+        std::string bk = std::string("button.") + suffix;
+        if (s.HasKey(bk)) return s.ColorOf(bk, fb);
+        return fb;
+    };
+    auto num = [&](const char* suffix, float fb) {
+        std::string vk = s.Prefix() + "." + suffix;
+        if (s.HasKey(vk)) return s.Number(vk, fb);
+        std::string bk = std::string("button.") + suffix;
+        if (s.HasKey(bk)) return s.Number(bk, fb);
+        return fb;
+    };
+
+    bgRest_ = col("bg", Color::Transparent());
+    bgHover_ = col("bg.hover", bgRest_);
+    bgPressed_ = col("bg.pressed", bgHover_);
+    bgDisabled_ = col("bg.disabled", Color::Hex(0xFFF0F0F0));
+    fg_ = col("fg", Color::Hex(0xFF1B1B1B));
+    fgDisabled_ = col("fg.disabled", Color::Hex(0xFFBDBDBD));
+    stroke_ = col("stroke", Color::Transparent());
+    strokeHover_ = col("stroke.hover", stroke_);
+    strokeDisabled_ = col("stroke.disabled", Color::Hex(0xFFE5E5E5));
+    focusRing_ = col("focusRing", Color::Hex(0xFF1B1B1B));
+
+    radius_ = num("radius", radius_);
+    padH_ = num("paddingH", padH_);
+    minH_ = num("minHeight", minH_);
+    gap_ = num("gap", gap_);
+    iconSize_ = num("icon.size", iconSize_);
+    spec_.family = s.TextOf("font.family", spec_.family.c_str());
+    spec_.size = num("font.size", 14.0f);
+    spec_.weight = (int)num("font.weight", 400.0f);
+    spec_.lineHeight = num("font.line", 20.0f);
+    iconFileRegular_ = s.TextOf("button.icon.file.regular", L"icons.ttf");
+    iconFileFilled_ = s.TextOf("button.icon.file.filled", L"icons-filled.ttf");
+}
+
+Size Button::Measure(const Size& available, Renderer* renderer) {
+    float h = minH_;
+    float w = padH_ * 2.f;
+    if (!text_.empty()) {
+        if (renderer) {
+            uint32_t handle = renderer->AddText(text_, spec_, 1e6f);
+            Rect b = renderer->TextBounds(handle);
+            w += b.w;
+            h = (std::max)(h, b.h + 8.f);
+        } else {
+            w += spec_.size * 2.f;
+        }
+    }
+    if (glyph_) {
+        if (!text_.empty()) w += gap_ + iconSize_;
+        else w += iconSize_;
+    }
+    w = (std::min)(w, available.w);
+    return Size{ w, (std::min)(h, available.h) };
+}
+
+void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
+    (void)style;
+    if (rect_.Empty()) return;
+
+    bool dis = HasState(ControlState::Disabled);
+    bool hov = HasState(ControlState::Hovered);
+    bool prs = HasState(ControlState::Pressed);
+    bool foc = HasState(ControlState::Focused);
+
+    Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bgRest_));
+    Color stroke = dis ? strokeDisabled_ : ((hov || prs) ? strokeHover_ : stroke_);
+    Color fg = dis ? fgDisabled_ : fg_;
+
+    float r = EffectiveRadius(radius_, rect_.w, rect_.h);
+    if (bg.a > 0.f) dl.FillRound(rect_, r, bg);
+    if (stroke.a > 0.f) dl.StrokeRound(rect_, r, 1.f, stroke);
+
+    // 焦点环：贴边外扩 2，Fluent 是双环，这里先用单环顶住
+    if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
+
+    // 内容（图标 + 文本）整体居中
+    float contentW = 0.f;
+    Rect tb;
+    uint32_t th = 0;
+    if (!text_.empty()) {
+        th = renderer.AddText(text_, spec_, 1e6f);
+        tb = renderer.TextBounds(th);
+        contentW += tb.w;
+    }
+    float iconW = glyph_ ? iconSize_ : 0.f;
+    if (glyph_ && !text_.empty()) contentW += gap_ + iconW;
+    else contentW += iconW;
+
+    float x = rect_.x + (rect_.w - contentW) * 0.5f;
+    if (glyph_) {
+        TextSpec g;
+        const std::wstring& reg = renderer.FamilyOfFile(iconFileRegular_);
+        const std::wstring& fill = renderer.FamilyOfFile(iconFileFilled_);
+        g.family = glyphFilled_ ? (fill.empty() ? reg : fill) : (reg.empty() ? fill : reg);
+        if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+        g.size = iconSize_;
+        g.align = 1;
+        std::wstring ch(1, (wchar_t)glyph_);
+        uint32_t gh = renderer.AddText(ch, g, iconSize_ * 2.f);
+        Rect gb = renderer.TextBounds(gh);
+        dl.Text(gh, Rect(x, detail::CenterY(rect_, gb.h), iconSize_, gb.h), fg);
+        x += iconW + (text_.empty() ? 0.f : gap_);
+    }
+    if (th) dl.Text(th, Rect(x, detail::CenterY(rect_, tb.h), tb.w + 1.f, tb.h), fg);
+}
+
+} // namespace xgui

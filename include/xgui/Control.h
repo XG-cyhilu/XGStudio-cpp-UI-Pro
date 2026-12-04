@@ -119,6 +119,19 @@ public:
     // ---- 绘制 ----
     virtual void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) = 0;
 
+    // ---- 交互 ----
+    // 参与命中测试的控件返回 true；纯展示组件（Text/Divider）保持 false。
+    virtual bool Interactive() const { return false; }
+    // 光标：0 箭头 / 1 手型 / 2 文本插入
+    virtual int CursorKind() const { return 0; }
+    virtual void OnPointerDown(const Point&) {}
+    virtual void OnPointerUp(const Point&) {}
+    virtual void OnPointerMove(const Point&) {}
+    virtual void OnKeyDown(int) {}
+    virtual void OnChar(wchar_t) {}
+    // 点击、空格、回车触发的激活
+    virtual void OnActivate() {}
+
     // ---- 样式回调 ----
     // 主题版本变化后调用一次：在这里把 token 解析进自己的 POD 字段，帧内不再查表。
     virtual void OnStyleChanged() {}

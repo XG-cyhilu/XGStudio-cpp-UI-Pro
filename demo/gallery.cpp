@@ -17,6 +17,14 @@
 #include "xgui/components/Tag.h"
 #include "xgui/components/Text.h"
 
+#include "xgui/components/Button.h"
+#include "xgui/components/Checkbox.h"
+#include "xgui/components/Link.h"
+#include "xgui/components/Radio.h"
+#include "xgui/components/Switch.h"
+#include "xgui/components/Slider.h"
+#include "xgui/components/Rating.h"
+
 #include <windows.h>
 #include <windowsx.h>
 
@@ -38,6 +46,9 @@ struct Gallery {
     int hot = -1;
     bool tracking = false;
     Rect client;
+    int page = 0;                 // 0 基础组件 / 1 输入组件
+    Control* focused = nullptr;   // 键盘焦点
+    Control* pressedCtrl = nullptr;
 };
 
 Gallery g;
@@ -73,7 +84,7 @@ float Layout(Control* c, float x, float y, float availW, float fixedH = -1.f) {
     return got.h;
 }
 
-void Build() {
+void BuildFoundation() {
     float L = 40.f, W = g.client.w - 80.f, y = 36.f;
 
     // ---- Text ----
@@ -234,6 +245,133 @@ void Build() {
     Layout(foot, L, g.client.h - 40.f, W);
 }
 
+void BuildInput() {
+    float L = 40.f, W = g.client.w - 80.f, y = 36.f;
+
+    // ---- Button ----
+    auto* s1 = Section(L"Button（primary / secondary / subtle / transparent，点击触发 OnPress）");
+    Layout(s1, L, y, W); y += 26.f;
+
+    float x = L;
+    struct BtnSpec { const char* variant; const wchar_t* label; bool icon; bool disabled; };
+    for (const BtnSpec& b : { BtnSpec{ "primary", L"Primary", false, false },
+                              BtnSpec{ "secondary", L"Secondary", false, false },
+                              BtnSpec{ "subtle", L"Subtle", false, false },
+                              BtnSpec{ "transparent", L"Transparent", false, false },
+                              BtnSpec{ "primary", L"保存", true, false },
+                              BtnSpec{ "secondary", L"禁用", false, true } }) {
+        auto* btn = Add(new Button());
+        if (b.variant != std::string("")) btn->SetVariant(b.variant);
+        btn->SetText(b.label);
+        if (b.icon) {
+            uint32_t cp = 0;
+            g_icons.Glyph(L"save_24_regular", &cp);
+            if (cp) btn->SetGlyph(cp);
+        }
+        if (b.disabled) btn->SetStateBit(ControlState::Disabled, true);
+        Size want = btn->Measure(Size{ 300.f, 60.f }, &g.r);
+        btn->Arrange(Rect(x, y, want.w, want.h));
+        x += want.w + 10.f;
+    }
+    y += 52.f;
+
+    // ---- Link ----
+    auto* s2 = Section(L"Link（悬停出现下划线）");
+    Layout(s2, L, y, W); y += 24.f;
+    auto* link = Add(new Link());
+    link->SetText(L"查看完整文档");
+    Layout(link, L, y, 240.f); y += 30.f;
+
+    // ---- Checkbox ----
+    auto* s3 = Section(L"Checkbox（未选 / 已选 / 半选 / 禁用）");
+    Layout(s3, L, y, W); y += 26.f;
+    x = L;
+    for (int i = 0; i < 4; ++i) {
+        auto* cb = Add(new Checkbox());
+        cb->SetLabel(i == 0 ? L"同意条款" : (i == 1 ? L"已选中" : (i == 2 ? L"半选" : L"禁用")));
+        if (i == 1) cb->SetChecked(true);
+        if (i == 2) cb->SetIndeterminate(true);
+        if (i == 3) cb->SetStateBit(ControlState::Disabled, true);
+        Size want = cb->Measure(Size{ 200.f, 40.f }, &g.r);
+        cb->Arrange(Rect(x, y, want.w, want.h));
+        x += want.w + 28.f;
+    }
+    y += 44.f;
+
+    // ---- Radio ----
+    auto* s4 = Section(L"Radio（同组互斥，点击已选不取消）");
+    Layout(s4, L, y, W); y += 26.f;
+    x = L;
+    Radio* radios[3] = {};
+    for (int i = 0; i < 3; ++i) {
+        auto* rd = Add(new Radio());
+        rd->SetLabel(i == 0 ? L"按周" : (i == 1 ? L"按月" : L"按年"));
+        if (i == 1) rd->SetChecked(true);
+        Size want = rd->Measure(Size{ 160.f, 40.f }, &g.r);
+        rd->Arrange(Rect(x, y, want.w, want.h));
+        x += want.w + 24.f;
+        radios[i] = rd;
+    }
+    for (auto* r1 : radios) {
+        r1->SetOnSelect([r1, radios]() {
+            for (auto* r2 : radios) if (r2 != r1) r2->SetChecked(false);
+        });
+    }
+    y += 44.f;
+
+    // ---- Switch ----
+    auto* s5 = Section(L"Switch（点击切换，滑块带减速过渡）");
+    Layout(s5, L, y, W); y += 26.f;
+    x = L;
+    for (int i = 0; i < 3; ++i) {
+        auto* sw = Add(new Switch());
+        if (i == 1) sw->SetOn(true);
+        if (i == 2) sw->SetStateBit(ControlState::Disabled, true);
+        Size want = sw->Measure(Size{ 80.f, 40.f }, &g.r);
+        sw->Arrange(Rect(x, y, want.w, want.h));
+        x += want.w + 24.f;
+    }
+    y += 44.f;
+
+    // ---- Slider ----
+    auto* s6 = Section(L"Slider（点击定位 / 拖动 / Shift + 方向键）");
+    Layout(s6, L, y, W); y += 26.f;
+    auto* sl = Add(new Slider());
+    sl->SetRange(0.f, 100.f);
+    sl->SetValue(0.35f);
+    Layout(sl, L, y, 320.f, 24.f);
+    y += 46.f;
+
+    // ---- Rating ----
+    auto* s7 = Section(L"Rating（悬停预览，点击落定）");
+    Layout(s7, L, y, W); y += 26.f;
+    auto* rt = Add(new Rating());
+    rt->SetValue(3);
+    {
+        uint32_t on = 0, off = 0;
+        g_icons.Glyph(L"star_24_filled", &on, true);
+        g_icons.Glyph(L"star_24_regular", &off, false);
+        rt->SetGlyphs(on, off);
+    }
+    Layout(rt, L, y, 240.f, 24.f);
+    y += 46.f;
+
+    auto* foot = Add(new Text());
+    foot->SetText(L"M4 第一、二批 / 2026-12-04 —— 悬停、按下、点击、拖动、Tab 焦点、方向键");
+    foot->SetSecondary(true);
+    Layout(foot, L, g.client.h - 40.f, W);
+}
+
+void Build() {
+    g.all.clear();
+    g.owned.clear();
+    g.hot = -1;
+    g.focused = nullptr;
+    g.pressedCtrl = nullptr;
+    if (g.page == 0) BuildFoundation();
+    else BuildInput();
+}
+
 void Paint(const Rect& dirty) {
     g.dl.Reset();
     g.dl.FillRect(g.client, kBg);
@@ -242,15 +380,47 @@ void Paint(const Rect& dirty) {
     g.r.Present();
 }
 
-void Hover(int idx) {
-    if (idx == g.hot) return;
+// 命中：可交互的控件，或带悬停反馈的 Tag
+Control* HitAt(const Point& p) {
+    Control* best = nullptr;
+    for (Control* c : g.all) {
+        if (!c->Bounds().Contains(p)) continue;
+        if (c->Interactive() || dynamic_cast<Tag*>(c)) best = c;
+    }
+    return best;
+}
+
+void SetHovered(Control* c) {
     Rect damage;
-    if (g.hot >= 0 && g.hot < (int)g.all.size()) damage = g.all[g.hot]->Bounds().Inflate(4.f);
-    g.hot = idx;
-    if (idx >= 0 && idx < (int)g.all.size()) damage = damage.Union(g.all[idx]->Bounds().Inflate(4.f));
-    for (size_t i = 0; i < g.all.size(); ++i)
-        g.all[i]->SetStateBit(ControlState::Hovered, (int)i == idx);
+    for (Control* x : g.all) {
+        bool want = (x == c);
+        if (x->HasState(ControlState::Hovered) != want) {
+            x->SetStateBit(ControlState::Hovered, want);
+            damage = damage.Union(x->DamageBounds(g.r).Inflate(4.f));
+        }
+    }
     if (!damage.Empty()) Paint(damage);
+}
+
+void SetFocus(Control* c) {
+    if (g.focused == c) return;
+    Control* old = g.focused;
+    g.focused = c;
+    Rect damage;
+    if (old) { old->SetStateBit(ControlState::Focused, false); damage = damage.Union(old->DamageBounds(g.r).Inflate(4.f)); }
+    if (c) { c->SetStateBit(ControlState::Focused, true); damage = damage.Union(c->DamageBounds(g.r).Inflate(4.f)); }
+    if (!damage.Empty()) Paint(damage);
+}
+
+void MoveFocus(bool backward) {
+    std::vector<Control*> items;
+    for (Control* c : g.all) if (c->Interactive()) items.push_back(c);
+    if (items.empty()) return;
+    int cur = -1;
+    for (size_t i = 0; i < items.size(); ++i) if (items[i] == g.focused) cur = (int)i;
+    int n = (int)items.size();
+    int next = backward ? (cur <= 0 ? n - 1 : cur - 1) : ((cur + 1) % n);
+    SetFocus(items[next]);
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -262,18 +432,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             RECT rc; GetClientRect(hwnd, &rc);
             g.r.Resize((int)(rc.right - rc.left), (int)(rc.bottom - rc.top), g.r.Dpi());
             g.client = g.r.ClientRect();
+            Build();
             Paint(g.client);
         }
         return 0;
     case WM_MOUSEMOVE: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
-        int hit = -1;
-        // 只有 Tag 定义了悬停反馈，其余组件不受影响
-        for (size_t i = 0; i < g.all.size(); ++i) {
-            auto* tag = dynamic_cast<Tag*>(g.all[i]);
-            if (tag && tag->Bounds().Contains(p)) { hit = (int)i; break; }
+        SetHovered(HitAt(p));
+        // 拖动中的控件（Slider）要收到移动事件
+        if (g.pressedCtrl) {
+            g.pressedCtrl->OnPointerMove(p);
+            Paint(g.pressedCtrl->DamageBounds(g.r).Inflate(4.f));
         }
-        Hover(hit);
         if (!g.tracking) {
             TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
             TrackMouseEvent(&tme);
@@ -283,11 +453,76 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSELEAVE:
         g.tracking = false;
-        Hover(-1);
+        SetHovered(nullptr);
         return 0;
+    case WM_SETCURSOR: {
+        if (LOWORD(lp) == HTCLIENT) {
+            POINT pt;
+            GetCursorPos(&pt);
+            ScreenToClient(hwnd, &pt);
+            Control* c = HitAt(Point((float)pt.x, (float)pt.y));
+            int kind = c ? c->CursorKind() : 0;
+            LPCWSTR id = kind == 1 ? IDC_HAND : (kind == 2 ? IDC_IBEAM : IDC_ARROW);
+            SetCursor(LoadCursor(nullptr, id));
+            return TRUE;
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+    case WM_LBUTTONDOWN: {
+        Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
+        Control* hit = HitAt(p);
+        SetFocus(hit);
+        g.pressedCtrl = hit;
+        if (hit) {
+            hit->SetStateBit(ControlState::Pressed, true);
+            hit->OnPointerDown(p);
+            Rect d = hit->DamageBounds(g.r).Inflate(4.f);
+            Paint(d);
+        }
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
+        Control* pc = g.pressedCtrl;
+        g.pressedCtrl = nullptr;
+        if (pc) {
+            pc->SetStateBit(ControlState::Pressed, false);
+            pc->OnPointerUp(p);
+            if (HitAt(p) == pc) pc->OnActivate();
+            Paint(pc->DamageBounds(g.r).Inflate(6.f));
+        }
+        return 0;
+    }
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) PostQuitMessage(0);
-        if (wp == VK_F12) g.r.SavePng(L"gallery.png");
+        if (wp == VK_F12) g.r.SavePng(g.page == 0 ? L"gallery.png" : L"gallery-input.png");
+        if (wp == VK_TAB) MoveFocus(GetKeyState(VK_SHIFT) != 0);
+        if (wp == VK_RETURN || wp == VK_SPACE) {
+            if (g.focused) { g.focused->OnActivate(); Paint(g.focused->DamageBounds(g.r).Inflate(6.f)); }
+            return 0;
+        }
+        if (wp == VK_F1 || wp == VK_F2) {
+            int page = wp == VK_F1 ? 0 : 1;
+            if (page != g.page) {
+                g.page = page;
+                Build();
+                SetWindowTextW(hwnd, page == 0 ? L"XGStudio UI Pro · 基础组件"
+                                               : L"XGStudio UI Pro · 输入组件 (M4)");
+                Paint(g.client);
+            }
+            return 0;
+        }
+        // 方向键等交给焦点控件（Slider 用）
+        if (g.focused) {
+            g.focused->OnKeyDown((int)wp);
+            Paint(g.focused->DamageBounds(g.r).Inflate(4.f));
+        }
+        return 0;
+    case WM_CHAR:
+        if (g.focused && wp >= 32) {
+            g.focused->OnChar((wchar_t)wp);
+            Paint(g.focused->DamageBounds(g.r).Inflate(4.f));
+        }
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);

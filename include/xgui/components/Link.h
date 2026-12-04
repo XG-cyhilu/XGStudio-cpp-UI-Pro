@@ -1,0 +1,40 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+//
+// Link：超链接文本。悬停变浅、出现下划线，点击回调。
+
+#pragma once
+
+#include "xgui/Control.h"
+#include "xgui/Renderer.h"
+
+#include <functional>
+#include <string>
+
+namespace xgui {
+
+class Link : public Control {
+public:
+    Link();
+
+    void SetText(std::wstring t) { text_ = std::move(t); }
+    void SetOnPress(std::function<void()> cb) { onPress_ = std::move(cb); }
+
+    bool Interactive() const override { return !HasState(ControlState::Disabled); }
+    int CursorKind() const override { return 1; }
+    void OnActivate() override;
+
+    Size Measure(const Size& available, Renderer* renderer) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    void OnStyleChanged() override;
+
+private:
+    std::wstring text_;
+    TextSpec spec_;
+    std::function<void()> onPress_;
+
+    Color fg_, fgHover_, fgVisited_, fgDisabled_;
+    float underline_ = 1.f;
+};
+
+} // namespace xgui

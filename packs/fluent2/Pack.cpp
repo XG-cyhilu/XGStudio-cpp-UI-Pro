@@ -127,6 +127,135 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("spinner.stroke", 2.0, P);
     theme.SetNumber("spinner.speed", 540.0, P);
     theme.SetNumber("spinner.sweep", 270.0, P);
+
+    // ---- M4 输入组件 ----
+    // Button 基座（secondary 语义）。变体只覆盖差异，其余回落这里
+    theme.SetColor("button.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("button.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("button.bg.pressed", Color::Hex(0xFFE0E0E0), P);
+    theme.SetColor("button.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("button.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("button.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("button.stroke", Color::Hex(0xFFD1D1D1), P);
+    theme.SetColor("button.stroke.hover", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("button.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
+    theme.SetColor("button.focusRing", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("button.paddingH", 12.0, P);
+    theme.SetNumber("button.minHeight", 32.0, P);
+    theme.SetNumber("button.gap", 8.0, P);
+    theme.SetNumber("button.icon.size", 16.0, P);
+    theme.SetNumber("button.font.size", 14.0, P);
+    theme.SetNumber("button.font.weight", 400.0, P);
+    theme.SetNumber("button.font.line", 20.0, P);
+    theme.SetText("button.icon.file.regular", L"icons.ttf", P);
+    theme.SetText("button.icon.file.filled", L"icons-filled.ttf", P);
+
+    theme.SetColor("button.primary.bg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("button.primary.bg.hover", Color::Hex(0xFF115EA3), P);
+    theme.SetColor("button.primary.bg.pressed", Color::Hex(0xFF0C3B5E), P);
+    theme.SetColor("button.primary.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("button.primary.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("button.primary.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("button.primary.stroke", Color::Transparent(), P);
+    theme.SetColor("button.primary.stroke.hover", Color::Transparent(), P);
+
+    theme.SetColor("button.subtle.bg", Color::Transparent(), P);
+    theme.SetColor("button.subtle.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("button.subtle.bg.pressed", Color::Hex(0xFFE0E0E0), P);
+    theme.SetColor("button.subtle.bg.disabled", Color::Transparent(), P);
+    theme.SetColor("button.subtle.stroke", Color::Transparent(), P);
+    theme.SetColor("button.subtle.stroke.hover", Color::Transparent(), P);
+
+    theme.SetColor("button.transparent.bg", Color::Transparent(), P);
+    theme.SetColor("button.transparent.bg.hover", Color::Hex(0x0D000000), P);
+    theme.SetColor("button.transparent.bg.pressed", Color::Hex(0x1A000000), P);
+    theme.SetColor("button.transparent.bg.disabled", Color::Transparent(), P);
+    theme.SetColor("button.transparent.stroke", Color::Transparent(), P);
+    theme.SetColor("button.transparent.stroke.hover", Color::Transparent(), P);
+
+    theme.SetColor("link.fg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("link.fg.hover", Color::Hex(0xFF115EA3), P);
+    theme.SetColor("link.fg.visited", Color::Hex(0xFF6B4FA0), P);
+    theme.SetColor("link.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetNumber("link.underline", 1.0, P);
+    theme.SetNumber("link.font.size", 14.0, P);
+    theme.SetNumber("link.font.line", 20.0, P);
+
+    theme.SetColor("checkbox.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("checkbox.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("checkbox.bg.pressed", Color::Hex(0xFFEBEBEB), P);
+    theme.SetColor("checkbox.bg.checked", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("checkbox.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("checkbox.border", Color::Hex(0xFF868686), P);
+    theme.SetColor("checkbox.border.hover", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("checkbox.border.disabled", Color::Hex(0xFFD6D6D6), P);
+    theme.SetColor("checkbox.check.color", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("checkbox.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("checkbox.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetNumber("checkbox.box.size", 20.0, P);
+    theme.SetNumber("checkbox.radius", 2.0, P);
+    theme.SetNumber("checkbox.gap", 8.0, P);
+    theme.SetNumber("checkbox.font.size", 14.0, P);
+    theme.SetNumber("checkbox.font.line", 20.0, P);
+    theme.SetColor("checkbox.focusRing", Color::Hex(0xFF1B1B1B), P);
+
+    theme.SetColor("radio.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("radio.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("radio.bg.pressed", Color::Hex(0xFFEBEBEB), P);
+    theme.SetColor("radio.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("radio.border", Color::Hex(0xFF868686), P);
+    theme.SetColor("radio.border.hover", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("radio.border.disabled", Color::Hex(0xFFD6D6D6), P);
+    theme.SetColor("radio.dot", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("radio.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("radio.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetNumber("radio.size", 20.0, P);
+    theme.SetNumber("radio.dot.ratio", 0.42, P);
+    theme.SetNumber("radio.gap", 8.0, P);
+    theme.SetNumber("radio.font.size", 14.0, P);
+    theme.SetNumber("radio.font.line", 20.0, P);
+    theme.SetColor("radio.focusRing", Color::Hex(0xFF1B1B1B), P);
+
+    // Switch
+    theme.SetColor("switch.track", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("switch.track.hover", Color::Hex(0xFFE8E8E8), P);
+    theme.SetColor("switch.track.pressed", Color::Hex(0xFFDCDCDC), P);
+    theme.SetColor("switch.track.on", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("switch.track.on.hover", Color::Hex(0xFF115EA3), P);
+    theme.SetColor("switch.track.on.pressed", Color::Hex(0xFF0C3B5E), P);
+    theme.SetColor("switch.track.disabled", Color::Hex(0xFFE5E5E5), P);
+    theme.SetColor("switch.thumb", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("switch.thumb.on", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("switch.thumb.disabled", Color::Hex(0xFF9E9E9E), P);
+    theme.SetColor("switch.border", Color::Hex(0xFF868686), P);
+    theme.SetColor("switch.border.on", Color::Hex(0xFF0F6CBD), P);
+    theme.SetNumber("switch.track.width", 40.0, P);
+    theme.SetNumber("switch.track.height", 20.0, P);
+    theme.SetNumber("switch.thumb.radius", 7.0, P);
+    theme.SetNumber("switch.motion", 150.0, P);
+
+    // Slider
+    theme.SetColor("slider.track", Color::Hex(0xFFE0E0E0), P);
+    theme.SetColor("slider.track.hover", Color::Hex(0xFFD6D6D6), P);
+    theme.SetColor("slider.fill", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("slider.fill.hover", Color::Hex(0xFF115EA3), P);
+    theme.SetColor("slider.fill.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("slider.thumb", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("slider.thumb.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("slider.thumb.border", Color::Hex(0xFF868686), P);
+    theme.SetNumber("slider.track.height", 4.0, P);
+    theme.SetNumber("slider.thumb.radius", 10.0, P);
+    theme.SetNumber("slider.minWidth", 220.0, P);
+
+    // Rating
+    theme.SetColor("rating.star.on", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("rating.star.on.hover", Color::Hex(0xFF115EA3), P);
+    theme.SetColor("rating.star", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("rating.star.hover", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("rating.star.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetNumber("rating.star.size", 20.0, P);
+    theme.SetNumber("rating.gap", 6.0, P);
 }
+
 
 } // namespace xgui

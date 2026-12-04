@@ -271,3 +271,41 @@ docs/                设计文档与截图
 
 **顺带修的旧账**
 themecheck 里"160ms 的 80ms 时 level 应为 0.5"这条断言是线性的时代写的，换曲线后必然失败。改成对比 `ElevationEase().Eval(0.5)`，这样既验证曲线接线又验证时长。
+---
+
+## 18. M4 输入组件（11 个）
+
+Fluent 2 里"输入"这一族是最难做对的：它同时踩到状态机、键盘、指针、焦点、过渡动画四件事。分三批推进，每批编译 + 截图 + 自检通过才往下走。
+
+### 18.1 基类：交互接口
+`Control` 之前只有 Measure / Arrange / Paint，是个纯画图的东西。M4 补上交互虚接口，全部带默认空实现，不打断已有组件：
+
+- `Interactive()` —— 是否吃鼠标（HitAt 靠它筛）
+- `CursorKind()` —— 0 箭头 / 1 手 / 2 插入光标
+- `OnPointerDown / OnPointerUp / OnPointerMove(const Point&)`
+- `OnKeyDown(int vk)` / `OnChar(wchar_t)`
+- `OnActivate()` —— 点击或 Enter/Space 触发
+
+分两个函数是有原因的：`OnPointerUp` 要坐标（Slider、Rating 需要落点），`OnActivate` 不要坐标（按钮、开关只要"被触发了"）。
+
+### 18.2 第一批：Button / Link / Checkbox / Radio
+- **Button** 四个变体 primary / secondary / subtle / transparent。变体只写差异 token，查不到就靠 `StyleSnapshot::HasKey` 回落到 `button.*` 基座。踩过坑：变体里只写了 `primary.bg`，代码却硬读 `button.bg` → 拿不到。改成先拼 `Prefix()+"."+suffix` 再退到 `button.suffix`。
+- 焦点环统一 2px、外扩 2px，颜色 `button.focusRing`。
+- **Checkbox** 20×20 方框，勾是两段 Line（DrawList 没有 path），indeterminate 一条横线，三态循环。
+- **Radio** 20×20 圆。DrawList 只有单色 `Circle`、没有描边圆，所以圆环用"外圆画边框色 + 内圆画底色"叠出 1px，选中内点半径比 0.42。已选再点不取消（Fluent 行为），互斥由调用方负责。
+- **Link** 悬停变浅 + 下划线。
+
+### 18.3 第二批：Switch / Slider / Rating
+- **Switch** 40×20 胶囊 + r7 滑块，on/off 位置用 decelerateMid 150ms 过渡，`Tick(dt)` 驱动。切向中途改向会重置起点，不会跳。
+- **Slider** 轨道高 4、拇指 r10。`SetFromX` 把鼠标 x 归一化到 0..1，两端按拇指半径内缩所以拇指不会出界。拖动靠 `ControlState::Dragging` 位；键盘左右箭头 ±0.01、按住 Shift ±0.1。
+- **Rating** 五颗星，`IndexAt(x)` 按 `starSize+gap` 反算落在第几颗。悬停只预览不落定，`OnPointerUp` 才写值并回调。
+  - 踩坑：选中星用 Filled 字体、未选中星用 Regular 字体——两套字体码位不通用，拿 Filled 的族名去画 Regular 的码位，后两颗星直接变豆腐块。所以 Paint 里维护两个 `TextSpec`，按 on/off 选字体和码位。没配码位时回落 Unicode ★/☆ + Segoe UI Symbol。
+- demo 侧补两处事件转发：拖动时 `WM_MOUSEMOVE` 把坐标发给 `pressedCtrl`，`WM_KEYDOWN` 把方向键发给 `focused`。
+
+### 18.4 第三批（待做）：Input / Search / Spin / Field
+Input 的文本编辑、光标闪烁、IME 组合输入是独立一大块，先做只读展示和焦点框，再决定是否上真编辑。
+
+### 18.5 验收
+- `XGUIThemeCheck` / `XGUIDamageCheck` / `XGUIRenderCheck` 全绿。
+- 截图 `docs/screenshots/m4-input.png`（第一批）、`m4-toggle.png`（第一二批合页）。
+- 新增 `tools/shot.ps1`：启动示例 → 置顶 → 发 F1/F2 → CopyFromScreen，省得每次手写一坨 Win32 互操作。注意必须用 `pwsh` 跑，Windows PowerShell 5.1 会把 UTF-8 当 ANSI 读，中文注释直接把引号搞坏。

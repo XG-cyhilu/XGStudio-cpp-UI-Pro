@@ -36,7 +36,15 @@ set(XGUI_SOURCES
     src/components/Tag.cpp
     src/components/Avatar.cpp
     src/components/Skeleton.cpp
-    src/components/Spinner.cpp)
+    src/components/Spinner.cpp
+    # M4 输入组件
+    src/components/Button.cpp
+    src/components/Link.cpp
+    src/components/Checkbox.cpp
+    src/components/Radio.cpp
+    src/components/Switch.cpp
+    src/components/Slider.cpp
+    src/components/Rating.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})
