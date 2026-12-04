@@ -255,6 +255,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(L"frame.png");   // 调试：导出场景位图
+        if (wp == VK_F10) {                            // 调试：上屏自检（结果写 xgui.log）
+            g.verify = !g.verify;
+            g.r.SetVerifyPresent(g.verify);
+        }
         if (wp == VK_F8) {                             // 调试：逐帧日志
             g.dbgLog = !g.dbgLog;
             Dbg("dbgLog=%d", g.dbgLog ? 1 : 0);
