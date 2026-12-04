@@ -10,8 +10,14 @@
 namespace xgui {
 
 Text::Text() : Control("text") {
-    spec_.size = 14.f;
-    spec_.weight = 400;
+    ApplyRole();
+}
+
+void Text::ApplyRole() {
+    TypeStyle ts = TypeStyleFor(role_);
+    spec_.size = ts.size;
+    spec_.lineHeight = ts.line;
+    spec_.weight = ts.weight;
 }
 
 void Text::OnStyleChanged() {
@@ -20,9 +26,12 @@ void Text::OnStyleChanged() {
     cSecondary_ = s.ColorOf("secondary", Color::Hex(0xFF5C5C5C));
     cDisabled_ = s.ColorOf("disabled", Color::Hex(0xFFBDBDBD));
     if (fontFromToken_) {
+        TypeStyle ts = TypeStyleFor(role_);
+        std::string k = std::string("type.") + TypeRoleKey(role_);
         spec_.family = s.TextOf("font.family", spec_.family.c_str());
-        spec_.size = s.Number("font.size", spec_.size);
-        spec_.weight = (int)s.Number("font.weight", (float)spec_.weight);
+        spec_.size = s.Number((k + ".size").c_str(), ts.size);
+        spec_.lineHeight = s.Number((k + ".line").c_str(), ts.line);
+        spec_.weight = (int)s.Number((k + ".weight").c_str(), (float)ts.weight);
     }
 }
 

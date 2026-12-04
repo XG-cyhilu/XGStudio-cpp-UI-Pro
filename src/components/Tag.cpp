@@ -4,6 +4,7 @@
 #include "xgui/components/Tag.h"
 
 #include "xgui/Renderer.h"
+#include "xgui/Shapes.h"
 
 #include "Support.h"
 
@@ -48,7 +49,7 @@ void Tag::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     Color bg = sel ? bgSelected_ : (hov ? bgHover_ : bg_);
     Color fg = sel ? fgOnSelected_ : fg_;
 
-    float radius = (std::min)(radius_, rect_.h * 0.5f);
+    float radius = EffectiveRadius(radius_, rect_.w, rect_.h);
     dl.FillRound(rect_, radius, bg);
 
     float textW = rect_.w - padH_ * 2.f - (dismissible_ ? gap_ + glyphSize_ : 0.f);

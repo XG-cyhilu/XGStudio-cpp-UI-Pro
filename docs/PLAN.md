@@ -207,3 +207,33 @@ docs/                设计文档与截图
   对比度低于 3:1 / 4.5:1 会标注，禁用态不强制。
 
 示例（#0F6CBD → surface #F3F3F3）：rest #0F6CBD(4.85:1)、hover #217ACE、pressed #005DAD、selected #BADBFF、subtle #DCF3FF、onAccent #FFFFFF(5.38:1)。
+## 15. Fluent 2 规范对齐（2026-12-04）
+
+对照 D:\studu\Microsoft_Fluent2_Design_System.txt（官方规范摘录，544 行），先落地了三块公共地基。
+
+**阴影：key + ambient 双层**
+- `ShadowTypes.h` 把 ShadowLayer / ShadowSpec 从 Renderer.h 抽出，多层结构本来就支持。
+- `Elevation.h`：`Elevation(n, dark)` 与 `ElevationOnSurface(n, surface, dark)`。n 是环境阴影 blur 直径，取 2/4/8/16/28/64。
+  - key：sigma 1、dy 0、浅色 14% / 深色 28%（n >= 28 时浅色 24%）。
+  - ambient：sigma n/2、dy n/2、14%（高海拔 20%）。
+- 彩色表面走规范的 luminosity equation：`L = 0.2126R + 0.7152G + 0.0722B`（0..255），
+  key = `round(42 - 0.116L)%`，ambient = `round(34 - 0.09L)%`。白底约 12%，黑底约 42%。
+- 主题 token 从 `shadow.<tier>.sigma/dy` 换成 `shadow.<tier>.n`（card 2 / hover 16 / overlay 28 / flyout 64）。
+  旧的 sigma/dy 和 shadow.color 一并删掉——两层语义各有自己的 alpha，再叠一个外部颜色只会打架。
+
+**字体：完整 type ramp**
+- `Typography.h`：16 个角色，Caption2 10/14 … Display 68/92，Strong 只改字重。
+- 主题里写成 `type.<role>.size/.line/.weight`，Pack 直接用内建表生成，避免两处抄数字。
+- `Text::SetRole(TypeRole)`，默认 Body1；`SetSpec` 仍然可以整体接管。
+- Text 的行盒现在由 lineHeight 决定，不再是字体自然的 1.2 倍行距。
+
+**圆角：按档位 + 小尺寸自适应**
+- `Shapes.h`：`EffectiveRadius(radius, w, h)`，任一方向 < 32 DIP 时圆角收到 2 DIP（规范原文"below 32 pixels"）。
+- token 补 `radius.none/small/medium/large/xlarge/circle`，与规范的 None/Small/Medium/Large/X-Large/Circle 一一对应。
+- Badge 从胶囊改成 4 DIP 圆角矩形，圆点仍是正圆；Tag 走 EffectiveRadius（高 22 → 2 DIP）。
+
+**还没动（记着）**
+- 动效曲线：高度过渡仍是线性，规范要 ease-out / ease-in-out，线性只留给旋转（Spinner 已正确）。
+- 交互态方向：规范里通用是"越交互越深"，Windows 平台相反变浅。`DeriveAccent` 目前固定 Windows 风格，要加 platform 开关。
+- 图标只有 Regular，缺 Filled（选中态用）。
+- 材质只有 solid，acrylic / mica / smoke 等 M5 的浮层再上。

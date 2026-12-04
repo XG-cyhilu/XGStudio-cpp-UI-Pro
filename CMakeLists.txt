@@ -20,11 +20,13 @@ set(XGUI_SOURCES
     src/Paint.cpp
     src/Text.cpp
     src/Shadow.cpp
+    src/Elevation.cpp
     src/Theme.cpp
     src/Style.cpp
     src/Control.cpp
     src/IconSet.cpp
     src/Palette.cpp
+    src/Typography.cpp
     # M3 地基组件
     src/components/Text.cpp
     src/components/Icon.cpp

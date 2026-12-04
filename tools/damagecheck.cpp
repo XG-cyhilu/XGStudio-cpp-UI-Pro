@@ -7,6 +7,7 @@
 #include "xgui/Control.h"
 #include "xgui/Renderer.h"
 #include "xgui/Theme.h"
+#include "xgui/Elevation.h"
 #include "xgui/packs/Fluent2.h"
 
 #include <algorithm>
@@ -109,19 +110,12 @@ int main(int argc, char** argv) {
     s.radius = s.theme.Number("card.radius", 6.f);
     s.radiusButton = s.theme.Number("button.radius", 2.f);
 
-    const Color shadowColor = s.theme.ColorOf("shadow.color", Color::Hex(0x1A000000));
-    auto mk = [&](const char* tier, float ds, float dd) {
-        ShadowSpec spec;
-        spec.count = 1;
-        spec.layers[0].sigma = s.theme.Number(std::string("shadow.") + tier + ".sigma", ds);
-        spec.layers[0].dx = 0.f;
-        spec.layers[0].dy = s.theme.Number(std::string("shadow.") + tier + ".dy", dd);
-        spec.layers[0].color = shadowColor;
-        return spec;
+    auto mk = [&](const char* tier, float dn) {
+        return Elevation(s.theme.Number(std::string("shadow.") + tier + ".n", dn), false);
     };
-    s.shadow[0] = s.r.AddShadow(mk("rest", 2.f, 1.f));
-    s.shadow[1] = s.r.AddShadow(mk("hover", 12.f, 4.f));
-    s.shadow[2] = s.r.AddShadow(mk("overlay", 22.f, 8.f));
+    s.shadow[0] = s.r.AddShadow(mk("card", 2.f));
+    s.shadow[1] = s.r.AddShadow(mk("hover", 16.f));
+    s.shadow[2] = s.r.AddShadow(mk("overlay", 28.f));
 
     TextSpec ts; ts.size = 15.f; ts.weight = 600;
     TextSpec bs; bs.size = 13.f;

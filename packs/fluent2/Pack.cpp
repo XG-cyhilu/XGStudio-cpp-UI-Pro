@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #include "xgui/packs/Fluent2.h"
+#include "xgui/Typography.h"
+
+#include <string>
 
 namespace xgui {
 
@@ -22,18 +25,25 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("stroke.subtle", Color::Hex(0xFFE0E0E0), P);
     theme.SetColor("focus.ring", Color::Hex(0xFF0F6CBD), P);
 
-    // 圆角：默认偏小，但每一项都是可覆盖的变量
+    // 圆角档位（规范：None 0 / Small 2 / Medium 4 / Large 8 / X-Large 12 / Circle 50%）
+    theme.SetNumber("radius.none", 0.0, P);
+    theme.SetNumber("radius.small", 2.0, P);
+    theme.SetNumber("radius.medium", 4.0, P);
+    theme.SetNumber("radius.large", 8.0, P);
+    theme.SetNumber("radius.xlarge", 12.0, P);
+    theme.SetNumber("radius.circle", 999.0, P);
+
+    // 组件级圆角。按钮/输入走用户偏好 2px，卡片与浮层按规范 4 / 8
     theme.SetNumber("radius.control", 2.0, P);
     theme.SetNumber("radius.card", 4.0, P);
     theme.SetNumber("radius.overlay", 8.0, P);
     theme.SetNumber("radius.pill", 999.0, P);
 
-    // 组件级圆角
     theme.SetNumber("button.radius", 2.0, P);
     theme.SetNumber("input.radius", 2.0, P);
     theme.SetNumber("card.radius", 4.0, P);
     theme.SetNumber("dialog.radius", 8.0, P);
-    theme.SetNumber("badge.radius", 999.0, P);
+    theme.SetNumber("badge.radius", 4.0, P);
     theme.SetNumber("tag.radius", 4.0, P);
 
     theme.SetNumber("stroke.width", 1.0, P);
@@ -48,19 +58,24 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("core.font.size", 14.0, P);
     theme.SetNumber("core.font.weight", 400.0, P);
 
-    // 阴影参考值：sigma 与 offset 分开暴露，使用者可以整体重定义
-    theme.SetNumber("shadow.rest.sigma", 2.0, P);
-    theme.SetNumber("shadow.rest.dy", 1.0, P);
-    theme.SetNumber("shadow.hover.sigma", 12.0, P);
-    theme.SetNumber("shadow.hover.dy", 4.0, P);
-    theme.SetNumber("shadow.overlay.sigma", 24.0, P);
-    theme.SetNumber("shadow.overlay.dy", 8.0, P);
-    theme.SetColor("shadow.color", Color::Hex(0x1A000000), P);
+    // 阴影档位：n 是环境阴影的 blur 直径（Fluent 取 2/4/8/16/28/64）
+    // 每档由 key + ambient 两层合成，不再单独暴露 sigma/dy
+    theme.SetNumber("shadow.card.n", 2.0, P);
+    theme.SetNumber("shadow.hover.n", 16.0, P);
+    theme.SetNumber("shadow.overlay.n", 28.0, P);
+    theme.SetNumber("shadow.flyout.n", 64.0, P);
 
     // ---- M3 地基组件 ----
-    // 文本：字号/字重跟随 core.font，颜色走语义色
-    theme.SetNumber("text.font.size", 14.0, P);
-    theme.SetNumber("text.font.weight", 400.0, P);
+    // 字体阶梯：16 个角色，字重区分 regular/semibold/bold。
+    // 数值来自 Typography.h 的内建 ramp，主题里写成 token 只是为了能被 xml/代码覆盖。
+    for (int i = 0; i < (int)TypeRole::Count; ++i) {
+        TypeRole r = (TypeRole)i;
+        TypeStyle ts = TypeStyleFor(r);
+        std::string k = std::string("type.") + TypeRoleKey(r);
+        theme.SetNumber((k + ".size").c_str(), ts.size, P);
+        theme.SetNumber((k + ".line").c_str(), ts.line, P);
+        theme.SetNumber((k + ".weight").c_str(), (double)ts.weight, P);
+    }
 
     // 图标：系统自带图标字体，Win11 是 Segoe Fluent Icons，Win10 回落 MDL2
     theme.SetText("icon.font", L"Segoe Fluent Icons", P);

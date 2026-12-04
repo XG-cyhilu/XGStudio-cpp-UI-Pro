@@ -9,6 +9,7 @@
 #include "xgui/Export.h"
 #include "xgui/Types.h"
 #include "xgui/DrawList.h"
+#include "xgui/ShadowTypes.h"
 
 #include <d2d1_1.h>
 #include <d3d11.h>
@@ -32,23 +33,6 @@ struct TextSpec {
     float lineHeight = 0.f;       // DIP，0 表示用字体默认
     float letterSpacing = 0.f;    // DIP
     int align = 0;                // 0 left / 1 center / 2 right
-};
-
-// 单层阴影。多层叠加由 ShadowSpec.count 控制。
-struct ShadowLayer {
-    float sigma = 4.f;            // 高斯标准差（DIP），约等于 blur 半径的一半
-    float dx = 0.f;
-    float dy = 2.f;
-    Color color = Color::Black(0.32f);
-};
-
-struct ShadowSpec {
-    static const int kMaxLayers = 3;
-    ShadowLayer layers[kMaxLayers];
-    int count = 1;
-
-    ShadowSpec() = default;
-    explicit ShadowSpec(const ShadowLayer& one) : count(1) { layers[0] = one; }
 };
 
 class Renderer {

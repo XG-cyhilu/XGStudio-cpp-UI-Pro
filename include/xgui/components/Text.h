@@ -7,6 +7,7 @@
 
 #include "xgui/Control.h"
 #include "xgui/Renderer.h"
+#include "xgui/Typography.h"
 
 #include <string>
 
@@ -23,6 +24,10 @@ public:
     void SetSecondary(bool on) { secondary_ = on; }
     bool Secondary() const { return secondary_; }
 
+    // 字体阶梯角色。字号/行高/字重走 type.<role> token，缺省用内建 ramp。
+    void SetRole(TypeRole role) { role_ = role; fontFromToken_ = true; ApplyRole(); }
+    TypeRole Role() const { return role_; }
+
     void SetWrap(bool on) { spec_.wrap = on; }
     void SetAlign(int align) { spec_.align = align; }   // 0 left / 1 center / 2 right
     void SetMaxWidth(float w) { maxWidth_ = w; }
@@ -34,8 +39,11 @@ public:
     void OnStyleChanged() override;
 
 private:
+    void ApplyRole();
+
     std::wstring text_;
     TextSpec spec_;
+    TypeRole role_ = TypeRole::Body1;
     float maxWidth_ = 0.f;      // 0 = 不限制（wrap 时用可用宽度）
     bool secondary_ = false;
     bool fontFromToken_ = true;

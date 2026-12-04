@@ -5,6 +5,7 @@
 
 #include "xgui/Renderer.h"
 #include "xgui/Theme.h"
+#include "xgui/Elevation.h"
 #include "xgui/packs/Fluent2.h"
 
 #include <windows.h>
@@ -100,19 +101,13 @@ void ApplyThemeTokens(bool rebuildShadows) {
     g_tok.radiusButton = th.Number("button.radius", 2.f);
 
     if (!rebuildShadows) return;
-    const Color shadowColor = th.ColorOf("shadow.color", Color::Hex(0x1A000000));
-    auto mk = [&](const char* tier, float defSigma, float defDy) {
-        ShadowSpec spec;
-        spec.count = 1;
-        spec.layers[0].sigma = th.Number(std::string("shadow.") + tier + ".sigma", defSigma);
-        spec.layers[0].dx = 0.f;
-        spec.layers[0].dy = th.Number(std::string("shadow.") + tier + ".dy", defDy);
-        spec.layers[0].color = shadowColor;
-        return spec;
+    auto mk = [&](const char* tier, float defN) {
+        float n = th.Number(std::string("shadow.") + tier + ".n", defN);
+        return Elevation(n, false);
     };
-    g.sh[0] = g.r.AddShadow(mk("rest", 2.f, 1.f));
-    g.sh[1] = g.r.AddShadow(mk("hover", 12.f, 4.f));
-    g.sh[2] = g.r.AddShadow(mk("overlay", 22.f, 8.f));
+    g.sh[0] = g.r.AddShadow(mk("card", 2.f));
+    g.sh[1] = g.r.AddShadow(mk("hover", 16.f));
+    g.sh[2] = g.r.AddShadow(mk("overlay", 28.f));
 }
 
 void BuildCards() {
