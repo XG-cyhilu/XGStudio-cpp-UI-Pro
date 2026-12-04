@@ -800,6 +800,22 @@ void BuildFields() {
         dp2->Arrange(Rect(L + 190.f, y, 170.f, 32.f));
     }
     y += 48.f;
+
+    // ---- ColorPicker ----
+    auto* s8 = Section(L"ColorPicker · 点开色板，8 色相 × 5 明度加中性灰");
+    Layout(s8, L, y, W); y += 26.f;
+    {
+        auto* cp = Add(new ColorPicker());
+        cp->SetColor(Color::Hex(0xFF0F6CBD));
+        cp->Arrange(Rect(L, y, 150.f, 32.f));
+    }
+    {
+        auto* cp2 = Add(new ColorPicker());
+        cp2->SetColor(Color::Hex(0xFF107C10));
+        cp2->SetStateBit(ControlState::Disabled, true);
+        cp2->Arrange(Rect(L + 170.f, y, 150.f, 32.f));
+    }
+    y += 48.f;
 }
 
 // 第五页：选择与浮层
@@ -1043,7 +1059,7 @@ void Build() {
         L"Text / Icon / Divider / Badge / Tag / Avatar / Skeleton / Spinner",
         L"Button / Link / Checkbox / Radio / Switch / Slider / Input",
         L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton",
-        L"PasswordBox / NumberBox / AutoSuggestBox",
+        L"PasswordBox / NumberBox / AutoSuggestBox / TimePicker / DatePicker / ColorPicker",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
         L"ListView / GridView / ScrollView —— 待实现"

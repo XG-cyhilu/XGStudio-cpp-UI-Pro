@@ -127,6 +127,67 @@ private:
     std::function<void(int, int, int)> onChange_;
 };
 
+// 色板浮层：当前色预览 + 8×6 预设格，点色块即选中并关闭。
+class ColorFlyout : public Popup {
+public:
+    ColorFlyout();
+
+    void SetColor(const Color& c) { color_ = c; }
+    Color Current() const { return color_; }
+    void SetOnPick(std::function<void(const Color&)> cb) { onPick_ = std::move(cb); }
+
+    Size MeasurePopup(Renderer* r, const Rect& client) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    void OnStyleChanged() override;
+    void OnPointerDown(const Point& p) override;
+
+private:
+    void BuildPalette();
+    static Color Hsl(float h, float s, float l);
+    Rect SwatchAt(int row, int col) const;
+
+    Color color_ = Color::Hex(0xFF0F6CBD);
+    std::vector<Color> palette_;
+    Rect grid_;
+    float cell_ = 20.f, gap_ = 4.f, pad_ = 10.f, headH_ = 30.f;
+
+    Color cardBg_, cardStroke_, fg_, selRing_;
+    std::function<void(const Color&)> onPick_;
+};
+
+class ColorPicker : public Control {
+public:
+    ColorPicker();
+    ~ColorPicker() override;
+
+    void SetColor(const Color& c) { color_ = c; Invalidate(); }
+    Color Current() const { return color_; }
+    void SetOnChange(std::function<void(const Color&)> cb) { onChange_ = std::move(cb); }
+
+    Size Measure(const Size& available, Renderer* renderer) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    void OnStyleChanged() override;
+
+    bool Interactive() const override { return !HasState(ControlState::Disabled); }
+    int CursorKind() const override { return 0; }
+    void OnPointerDown(const Point& p) override;
+    void OnActivate() override;
+
+    void OpenFlyout();
+    void CloseFlyout();
+    bool FlyoutOpen() const;
+
+private:
+    Color color_ = Color::Hex(0xFF0F6CBD);
+    std::unique_ptr<ColorFlyout> flyout_;
+
+    Color bg_, bgHover_, bgPressed_, bgDisabled_, fg_, fgDisabled_, stroke_, strokeHover_, focusRing_;
+    float radius_ = 4.f, padH_ = 8.f, minH_ = 32.f, swatch_ = 20.f, gap_ = 10.f;
+    TextSpec spec_;
+
+    std::function<void(const Color&)> onChange_;
+};
+
 class TimePicker : public Control {
 public:
     TimePicker();

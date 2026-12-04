@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <cmath>
 #include <ctime>
 
 namespace xgui {
@@ -735,6 +736,207 @@ void DatePicker::OnActivate() {
 void DatePicker::OnKeyDown(int vk) {
     if (HasState(ControlState::Disabled)) return;
     if (vk == VK_RETURN || vk == VK_SPACE) OnActivate();
+}
+
+// ---------------------------------------------------------------- ColorFlyout
+
+ColorFlyout::ColorFlyout() : Popup("colorflyout") {
+    SetPlacement(0);
+    SetGap(4.f);
+    SetDismissOnEsc(true);
+    SetDismissOnOutside(true);
+    BuildPalette();
+}
+
+Color ColorFlyout::Hsl(float h, float s, float l) {
+    auto hue = [](float p, float q, float t) {
+        if (t < 0.f) t += 1.f;
+        if (t > 1.f) t -= 1.f;
+        if (t < 1.f / 6.f) return p + (q - p) * 6.f * t;
+        if (t < 1.f / 2.f) return q;
+        if (t < 2.f / 3.f) return p + (q - p) * (2.f / 3.f - t) * 6.f;
+        return p;
+    };
+    const float hh = h / 360.f;
+    if (s <= 0.f) return Color(l, l, l, 1.f);
+    const float q = l < 0.5f ? l * (1.f + s) : l + s - l * s;
+    const float p = 2.f * l - q;
+    return Color(hue(p, q, hh + 1.f / 3.f), hue(p, q, hh), hue(p, q, hh - 1.f / 3.f), 1.f);
+}
+
+void ColorFlyout::BuildPalette() {
+    palette_.clear();
+    // 5 行明度 × 8 列色相，最后一行给中性灰
+    static const float kHue[8] = { 0.f, 28.f, 45.f, 95.f, 165.f, 205.f, 255.f, 320.f };
+    static const float kLight[5] = { 0.82f, 0.66f, 0.50f, 0.36f, 0.24f };
+    for (int r = 0; r < 5; ++r)
+        for (int c = 0; c < 8; ++c) palette_.push_back(Hsl(kHue[c], 0.72f, kLight[r]));
+    static const float kGray[8] = { 0.96f, 0.88f, 0.76f, 0.62f, 0.48f, 0.34f, 0.22f, 0.10f };
+    for (int c = 0; c < 8; ++c) palette_.push_back(Color(kGray[c], kGray[c], kGray[c], 1.f));
+}
+
+void ColorFlyout::OnStyleChanged() {
+    const StyleSnapshot& s = Style();
+    cardBg_ = s.ColorOf("flyout.bg", Color::Hex(0xFFFFFFFF));
+    cardStroke_ = s.ColorOf("flyout.stroke", Color::Hex(0xFFE0E0E0));
+    fg_ = s.ColorOf("flyout.fg", Color::Hex(0xFF1B1B1B));
+    selRing_ = s.ColorOf("accent", Color::Hex(0xFF0F6CBD));
+    cell_ = s.Number("colorpicker.cell", 20.f);
+    gap_ = s.Number("colorpicker.gap", 4.f);
+    pad_ = s.Number("colorpicker.pad", 10.f);
+    headH_ = s.Number("colorpicker.head", 30.f);
+}
+
+Size ColorFlyout::MeasurePopup(Renderer*, const Rect&) {
+    const float w = pad_ * 2.f + cell_ * 8.f + gap_ * 7.f;
+    const float h = pad_ * 2.f + headH_ + 6.f + cell_ * 6.f + gap_ * 5.f;
+    return Size{ w, h };
+}
+
+Rect ColorFlyout::SwatchAt(int row, int col) const {
+    return Rect(grid_.x + (float)col * (cell_ + gap_), grid_.y + (float)row * (cell_ + gap_), cell_, cell_);
+}
+
+void ColorFlyout::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
+    if (rect_.Empty()) return;
+    PaintCard(dl, rect_, 6.f, cardBg_, cardStroke_);
+
+    grid_ = Rect(rect_.x + pad_, rect_.y + pad_ + headH_ + 6.f,
+                 cell_ * 8.f + gap_ * 7.f, cell_ * 6.f + gap_ * 5.f);
+
+    // 顶部：当前色块 + 十六进制
+    Rect sw(rect_.x + pad_, rect_.y + pad_, 44.f, headH_ - 4.f);
+    dl.FillRound(sw, 4.f, color_);
+    dl.StrokeRound(sw, 4.f, 1.f, Color::Hex(0x24000000));
+
+    wchar_t buf[16];
+    swprintf_s(buf, L"#%02X%02X%02X", (int)(color_.r * 255.f + 0.5f),
+               (int)(color_.g * 255.f + 0.5f), (int)(color_.b * 255.f + 0.5f));
+    TextSpec spec;
+    spec.family = L"Microsoft YaHei UI";
+    spec.size = 12.f;
+    uint32_t h = renderer.AddText(buf, spec, 120.f);
+    Rect b = renderer.TextBounds(h);
+    dl.Text(h, Rect(sw.R() + 10.f, detail::CenterY(sw, b.h), b.w, b.h), fg_);
+
+    for (int i = 0; i < (int)palette_.size(); ++i) {
+        const Rect r = SwatchAt(i / 8, i % 8);
+        dl.FillRound(r, 3.f, palette_[(size_t)i]);
+        const Color& c = palette_[(size_t)i];
+        const bool sel = std::fabs(c.r - color_.r) < 0.02f && std::fabs(c.g - color_.g) < 0.02f &&
+                         std::fabs(c.b - color_.b) < 0.02f;
+        dl.StrokeRound(r, 3.f, sel ? 2.f : 1.f, sel ? selRing_ : Color::Hex(0x1A000000));
+    }
+}
+
+void ColorFlyout::OnPointerDown(const Point& p) {
+    if (grid_.Empty()) return;
+    for (int i = 0; i < (int)palette_.size(); ++i) {
+        if (!SwatchAt(i / 8, i % 8).Contains(p)) continue;
+        color_ = palette_[(size_t)i];
+        if (onPick_) onPick_(color_);
+        Close();
+        return;
+    }
+}
+
+// ---------------------------------------------------------------- ColorPicker
+
+ColorPicker::ColorPicker() : Control("colorpicker") { A11y().role = "color picker"; }
+ColorPicker::~ColorPicker() = default;
+
+void ColorPicker::OnStyleChanged() {
+    const StyleSnapshot& s = Style();
+    bg_ = s.ColorOf("colorpicker.bg", Color::Hex(0xFFFFFFFF));
+    bgHover_ = s.ColorOf("colorpicker.bg.hover", Color::Hex(0xFFF5F5F5));
+    bgPressed_ = s.ColorOf("colorpicker.bg.pressed", Color::Hex(0xFFEDEDED));
+    bgDisabled_ = s.ColorOf("colorpicker.bg.disabled", Color::Hex(0xFFF0F0F0));
+    fg_ = s.ColorOf("colorpicker.fg", Color::Hex(0xFF1B1B1B));
+    fgDisabled_ = s.ColorOf("colorpicker.fg.disabled", Color::Hex(0xFFBDBDBD));
+    stroke_ = s.ColorOf("colorpicker.stroke", Color::Hex(0xFFD1D1D1));
+    strokeHover_ = s.ColorOf("colorpicker.stroke.hover", Color::Hex(0xFF9E9E9E));
+    focusRing_ = s.ColorOf("colorpicker.focus", Color::Hex(0xFF1B1B1B));
+    radius_ = s.Number("colorpicker.radius", 4.f);
+    padH_ = s.Number("colorpicker.padH", 8.f);
+    minH_ = s.Number("colorpicker.minHeight", 32.f);
+    swatch_ = s.Number("colorpicker.swatch", 20.f);
+    gap_ = s.Number("colorpicker.swatch.gap", 10.f);
+    spec_.family = L"Microsoft YaHei UI";
+    spec_.size = s.Number("colorpicker.font.size", 13.f);
+    spec_.lineHeight = s.Number("colorpicker.font.line", 18.f);
+}
+
+Size ColorPicker::Measure(const Size& available, Renderer*) {
+    const float w = padH_ * 2.f + swatch_ + gap_ + 56.f;
+    const float h = (std::min)(minH_, available.h > 0.f ? available.h : minH_);
+    return Size{ (std::min)(w, available.w), h };
+}
+
+void ColorPicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
+    if (rect_.Empty()) return;
+    const bool dis = HasState(ControlState::Disabled);
+    const bool hov = HasState(ControlState::Hovered) || HoverT() > 0.01f;
+    const bool prs = HasState(ControlState::Pressed);
+    const float r = EffectiveRadius(radius_, rect_.w, rect_.h);
+
+    Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bg_));
+    Color stroke = dis ? Color::Hex(0xFFE5E5E5) : (hov ? strokeHover_ : stroke_);
+    dl.FillRound(rect_, r, bg);
+    dl.StrokeRound(rect_, r, 1.f, stroke);
+    if (HasState(ControlState::Focused)) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
+
+    Rect sw(rect_.x + padH_, rect_.CY() - swatch_ * 0.5f, swatch_, swatch_);
+    dl.FillRound(sw, 3.f, dis ? Color(0.85f, 0.85f, 0.85f, 1.f) : color_);
+    dl.StrokeRound(sw, 3.f, 1.f, Color::Hex(0x24000000));
+
+    wchar_t buf[16];
+    const Color& c = color_;
+    swprintf_s(buf, L"#%02X%02X%02X", (int)(c.r * 255.f + 0.5f), (int)(c.g * 255.f + 0.5f),
+               (int)(c.b * 255.f + 0.5f));
+    uint32_t h = renderer.AddText(buf, spec_, rect_.R() - sw.R() - gap_ - padH_);
+    Rect b = renderer.TextBounds(h);
+    dl.Text(h, Rect(sw.R() + gap_, detail::CenterY(rect_, b.h), b.w, b.h),
+            dis ? fgDisabled_ : fg_);
+}
+
+bool ColorPicker::FlyoutOpen() const { return flyout_ && flyout_->IsOpen(); }
+
+void ColorPicker::OpenFlyout() {
+    if (!flyout_) {
+        flyout_ = std::make_unique<ColorFlyout>();
+        flyout_->SetOwner(this);
+        flyout_->SetOnPick([this](const Color& c) {
+            color_ = c;
+            if (onChange_) onChange_(c);
+            Invalidate();
+        });
+        flyout_->SetOnClosed([this] {
+            SetStateBit(ControlState::Focused, false);
+            Invalidate();
+        });
+    }
+    flyout_->SetAnchor(rect_);
+    flyout_->SetColor(color_);
+    flyout_->Open();
+    SetStateBit(ControlState::Focused, true);
+}
+
+void ColorPicker::CloseFlyout() {
+    if (flyout_) flyout_->Close();
+    SetStateBit(ControlState::Focused, false);
+}
+
+void ColorPicker::OnPointerDown(const Point& p) {
+    if (HasState(ControlState::Disabled)) return;
+    if (!HitBounds().Contains(p)) return;
+    if (FlyoutOpen()) CloseFlyout();
+    else OpenFlyout();
+}
+
+void ColorPicker::OnActivate() {
+    if (HasState(ControlState::Disabled)) return;
+    if (FlyoutOpen()) CloseFlyout();
+    else OpenFlyout();
 }
 
 } // namespace xgui

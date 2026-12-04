@@ -45,6 +45,9 @@
 | PasswordBox | `PasswordBox` | Input 的密码模式 + 明文切换 |
 | NumberBox | `NumberBox` | Input + 上下步进（替代原计划的 Spin） |
 | AutoSuggestBox | `AutoSuggestBox` | Input + 建议列表（需要浮层命中/外点关闭） |
+| TimePicker | `TimePicker` | 时/分两列滚动浮层 `TimeFlyout` |
+| DatePicker | `DatePicker` | 月历网格浮层 `CalendarFlyout`，翻月自动跨年 |
+| ColorPicker | `ColorPicker` | 8 色相 × 5 明度 + 中性灰色板 `ColorFlyout` |
 
 ## C. 选择与浮层（6，已完成）
 
