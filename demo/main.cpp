@@ -9,13 +9,17 @@
 
 #include <windows.h>
 #include <windowsx.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <string>
+
+#pragma comment(lib, "shell32.lib")
 
 using namespace xgui;
 
@@ -48,6 +52,11 @@ struct App {
     bool fullPaint = false;   // F11：每帧整屏重绘（排除脏区因素）
     bool noShadow = false;    // F9：关闭阴影（排除毛玻璃/阴影因素）
     bool dbgLog = false;      // F8：写逐帧日志
+    bool verify = false;      // F10：渲染器内部校验即将上屏的缓冲
+    int autoMs = 0;           // --autohover N：内部自己驱动悬停，不碰真实鼠标
+    int autoNext = 0;
+    int frames = 0;
+    Rect lastDamage;
 };
 
 App g;
@@ -146,6 +155,7 @@ void PaintCard(const Card& c, float level) {
 
 void Paint(const Rect& inDirty) {
     Rect dirty = g.fullPaint ? g.r.ClientRect() : inDirty;
+    g.lastDamage = dirty;
     g.dl.Reset();
     g.dl.FillRect(g.r.ClientRect(), g_tok.bg);
     for (const Card& c : g.cards) {
@@ -281,6 +291,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+    {   // --autohover N：内部自己驱动悬停，不碰真实鼠标，用来复现"脏区抖动"
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 1; argv && i + 1 < argc; ++i) {
+            if (!wcscmp(argv[i], L"--autohover")) {
+                g.autoMs = _wtoi(argv[i + 1]);
+                g.verify = true;
+                g.r.SetVerifyPresent(true);
+                g.dbgLog = true;
+            }
+        }
+        if (argv) LocalFree(argv);
+    }
+
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -328,6 +352,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         float dt = std::chrono::duration<float>(now - last).count();
         last = now;
 
+        if (g.autoMs > 0) {                 // 内部驱动悬停：每 N ms 在卡 1 与卡 6 之间切换
+            g.autoNext -= (int)(dt * 1000.f + 0.5f);
+            if (g.autoNext <= 0) {
+                g.autoNext = g.autoMs;
+                static bool flip = false;
+                flip = !flip;
+                OnHover(flip ? 0 : 5);
+            }
+            if (++g.frames > 400) PostQuitMessage(0);   // 自检跑够帧数自动收工
+        }
         if (g.anim) StepAnimation(dt);
         MsgWaitForMultipleObjects(0, nullptr, FALSE, g.anim ? 8 : 32, QS_ALLINPUT);
     }

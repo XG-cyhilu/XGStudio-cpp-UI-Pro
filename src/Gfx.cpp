@@ -208,6 +208,7 @@ bool Renderer::CreateScene() {
                                               DXGI_FORMAT_B8G8R8A8_UNORM, 0);
             if (FAILED(hr)) { XLog(L"ResizeBuffers %dx%d hr=0x%08lX", pxW_, pxH_, (unsigned long)hr); return false; }
         }
+
         for (UINT i = 0; i < backCount_; ++i) {
             HRESULT hr = swap_->GetBuffer(i, IID_PPV_ARGS(&back_[i]));
             if (FAILED(hr)) { XLog(L"GetBuffer %u hr=0x%08lX", i, (unsigned long)hr); return false; }
@@ -308,11 +309,11 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
     stats_.lastHr = (long)dc_->EndDraw();
     dc_->SetTarget(nullptr);
 
-    // 脏区登记到每个后备缓冲
+    // 脏区只作记录（绘制本身已经限量）；上屏是整帧拷贝
     if (fullDirty_) {
+        fullDirty_ = false;
         pending_.clear();
         pending_.push_back(ClientRect());
-        fullDirty_ = false;
     } else {
         pending_.push_back(clip);
     }
@@ -356,29 +357,51 @@ UINT Renderer::CurrentBufferIndex() {
 
 void Renderer::PresentInternal() {
     if (offscreen_ || !swap_) return;
-
     if (pending_.empty()) return;
 
-    // 脏区数量失控时退化成整块，避免拷贝次数无限增长
-    if (pending_.size() > 48) {
-        pending_.clear();
-        pending_.push_back(ClientRect());
-    }
-
     stats_.dirtyRects = (uint32_t)pending_.size();
-
-    // 每帧把同一批脏区写进所有后备缓冲：
-    // 不去猜交换链当前是第几块、也不再依赖 GetCurrentBackBufferIndex 的返回，
-    // 这样任何一块缓冲都只会持有最新内容，不可能出现"落后一帧"的画面。
-    for (UINT i = 0; i < backCount_; ++i) {
-        for (const Rect& r : pending_) DrawBackbuffer(i, r);
-    }
     pending_.clear();
+
+    // 合成交换链的后备缓冲不能可靠地做局部更新：实测 GetCurrentBackBufferIndex
+    // 在某些环境下恒定返回 0，且对"正在显示的那块"写入会被丢弃或延迟生效，
+    // 屏幕上就会出现"旧帧 + 局部新像素"的拼贴（抖动/闪烁）。
+    // 所以呈现统一走整帧拷贝——绘制本身仍然只画脏区，代价只有一次显存内 blit。
+    for (UINT i = 0; i < backCount_; ++i) DrawBackbuffer(i, ClientRect());
+
+    if (verifyPresent_) {
+        for (UINT i = 0; i < backCount_; ++i) VerifyBackBuffer(i);
+    }
 
     HRESULT hr = swap_->Present(1, 0);
     stats_.lastHr = (long)hr;
     if (FAILED(hr)) XLog(L"Present hr=0x%08lX", (unsigned long)hr);
     if (comp_ && compDevice_) compDevice_->Commit();
+}
+
+// 诊断：即将上屏的缓冲必须和场景位图逐像素一致，否则屏幕上就是拼贴的旧内容
+void Renderer::VerifyBackBuffer(UINT index) {
+    std::vector<uint8_t> scene, back;
+    int sw = 0, sh = 0;
+    if (!ReadPixels(&scene, &sw, &sh)) return;
+    if (!ReadBackBuffer(index, &back) || (int)back.size() != sw * sh * 4) return;
+
+    long long n = 0;
+    int l = 1 << 30, t = 1 << 30, r = -1, b = -1;
+    for (int y = 0; y < sh; ++y) {
+        for (int x = 0; x < sw; ++x) {
+            size_t o = ((size_t)y * sw + (size_t)x) * 4;
+            if (scene[o] != back[o] || scene[o + 1] != back[o + 1] ||
+                scene[o + 2] != back[o + 2]) {
+                ++n;
+                if (x < l) l = x;
+                if (x > r) r = x;
+                if (y < t) t = y;
+                if (y > b) b = y;
+            }
+        }
+    }
+    if (n) XLog(L"present-verify buffer=%u px=%lld bbox=%d,%d-%d,%d", index, n, l, t, r, b);
+    else   XLog(L"present-verify buffer=%u ok", index);
 }
 
 void Renderer::ResetFrameStats() {
@@ -419,6 +442,37 @@ bool Renderer::ReadPixels(std::vector<uint8_t>* bgra, int* outW, int* outH) {
     if (outH) *outH = h;
     return true;
 }
+bool Renderer::ReadBackBuffer(uint32_t index, std::vector<uint8_t>* bgra) {
+    if (!bgra || index >= backCount_ || !back_[index]) return false;
+
+    D3D11_TEXTURE2D_DESC sd = {};
+    back_[index]->GetDesc(&sd);
+
+    D3D11_TEXTURE2D_DESC stageDesc = sd;
+    stageDesc.Usage = D3D11_USAGE_STAGING;
+    stageDesc.BindFlags = 0;
+    stageDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    stageDesc.MiscFlags = 0;
+
+    ComPtr<ID3D11Texture2D> stage;
+    if (FAILED(d3d_->CreateTexture2D(&stageDesc, nullptr, &stage))) return false;
+    d3dCtx_->CopyResource(stage.Get(), back_[index].Get());
+    d3dCtx_->Flush();
+
+    D3D11_MAPPED_SUBRESOURCE mapped = {};
+    if (FAILED(d3dCtx_->Map(stage.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+
+    const int w = (int)sd.Width;
+    const int h = (int)sd.Height;
+    bgra->resize((size_t)w * (size_t)h * 4);
+    for (int y = 0; y < h; ++y) {
+        std::memcpy(bgra->data() + (size_t)y * (size_t)w * 4,
+                    (const uint8_t*)mapped.pData + (size_t)y * mapped.RowPitch, (size_t)w * 4);
+    }
+    d3dCtx_->Unmap(stage.Get(), 0);
+    return true;
+}
+
 bool Renderer::SavePng(const wchar_t* path) {
     if (!scene_) return false;
 

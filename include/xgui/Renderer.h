@@ -92,6 +92,11 @@ public:
     bool SavePng(const wchar_t* path);
     // 把场景位图读回 BGRA（预乘 alpha），供自检逐像素比对。
     bool ReadPixels(std::vector<uint8_t>* bgra, int* outW, int* outH);
+    // 把已经上屏的某块后备缓冲读回 BGRA，用来自检"呈现出去的内容"对不对。
+    bool ReadBackBuffer(uint32_t index, std::vector<uint8_t>* bgra);
+    UINT BackBufferCount() const { return backCount_; }
+    // 诊断开关：每次 Present 前回读即将上屏的缓冲，和场景位图比对并写 xgui.log
+    void SetVerifyPresent(bool on) { verifyPresent_ = on; }
 
     struct Stats {
         uint32_t drawCalls = 0;      // 提交的绘制命令数
@@ -166,10 +171,11 @@ private:
     std::vector<uint32_t> clipKinds_;
     uint64_t clock_ = 0;
 
-    // 每个后备缓冲各自累积“自上次写入以来”的脏区
-    // 脏区只记一份：每帧都把同一批脏区写进所有后备缓冲，任何一块都不会落后
+    // 只作统计与诊断用：自上次 Present 以来的脏区记录
     std::vector<Rect> pending_;
+    void VerifyBackBuffer(UINT index);
     bool fullDirty_ = true;
+    bool verifyPresent_ = false;   // 诊断：出图前逐像素校验即将上屏的那块缓冲
 
     Stats stats_;
 };

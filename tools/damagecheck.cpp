@@ -90,9 +90,11 @@ DiffResult Compare(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b,
 
 } // namespace
 
-int main() {
-    const int W = 1000, H = 520;
-    if (!s.r.InitOffscreen(W, H, 96.f)) {
+int main(int argc, char** argv) {
+    const float dpi = argc > 1 ? (float)atof(argv[1]) : 96.f;
+    const float kScale = dpi / 96.f;
+    const int W = (int)(1084 * kScale), H = (int)(760 * kScale);
+    if (!s.r.InitOffscreen(W, H, dpi)) {
         std::printf("FAIL  init offscreen\n");
         return 1;
     }
@@ -123,11 +125,12 @@ int main() {
 
     TextSpec ts; ts.size = 15.f; ts.weight = 600;
     TextSpec bs; bs.size = 13.f;
+    const Rect client = s.r.ClientRect();
     const float margin = 24.f, gap = 16.f, ch = 172.f;
-    const float cw = (W - margin * 2.f - gap * 2.f) / 3.f;
-    for (int i = 0; i < 6; ++i) {
+    const float cw = (client.w - margin * 2.f - gap * 2.f) / 3.f;
+    for (int i = 0; i < 12; ++i) {
         Card c;
-        c.rect = Rect(margin + (i % 3) * (cw + gap), 60.f + (i / 3) * (ch + gap), cw, ch);
+        c.rect = Rect(margin + (i % 3) * (cw + gap), 72.f + (i / 3) * (ch + gap), cw, ch);
         c.title = s.r.AddText(L"卡片 " + std::to_wstring(i + 1), ts, cw - 32.f);
         c.body = s.r.AddText(L"脏区必须覆盖阴影外扩。", bs, cw - 32.f);
         s.cards.push_back(c);
@@ -145,7 +148,7 @@ int main() {
         // 第 0 帧悬停卡 1，第 20 帧切到卡 4（跨行，脏区会变成大包围盒）
         if (f == 0 || f == 20) {
             for (Card& c : s.cards) c.target = 0.f;
-            s.cards[f == 0 ? 1 : 4].target = 1.f;
+            s.cards[f == 0 ? 1 : 5].target = 1.f;
         }
 
         Rect damage;
