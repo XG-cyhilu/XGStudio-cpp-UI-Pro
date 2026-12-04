@@ -90,6 +90,8 @@ Size Button::Measure(const Size& available, Renderer* renderer) {
         }
         w += text_.empty() ? iw : gap_ + iw;
     }
+    // 右侧还要给装饰（下拉箭头）留位置，否则内容居中会把箭头压到字上
+    w += ContentInsetRight();
     w = (std::min)(w, available.w);
     return Size{ w, (std::min)(h, available.h) };
 }
@@ -144,7 +146,8 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
         if (!text_.empty()) contentW += (std::max)(gap_, 8.f);
     }
 
-    float x = rect_.x + (rect_.w - contentW) * 0.5f;
+    float x = rect_.x + (rect_.w - contentW - ContentInsetRight()) * 0.5f;
+    if (x < rect_.x + padH_) x = rect_.x + padH_;   // 挤到放不下时贴左，别顶出边界
     if (gh) {
         dl.Text(gh, Rect(x, detail::CenterY(rect_, gb.h), iconW, gb.h), fg);
         x += iconW + (text_.empty() ? 0.f : (std::max)(gap_, 8.f));

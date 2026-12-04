@@ -65,6 +65,8 @@ struct Gallery {
     float contentW = 0.f;
     Nav* nav = nullptr;
     std::unique_ptr<Menu> menu;   // 第 4 页那个"更多操作"菜单，活过 Build
+    // 第 3 页下拉按钮共用的菜单：同时只可能开一个，一份就够
+    std::unique_ptr<Menu> popMenu;
     std::unique_ptr<ToolTip> tip; // 悬停提示（全局一个，复用它）
     Control* tipTarget = nullptr;
     // 当前的悬停控件。鼠标静止时系统偶尔会补一个假的 WM_MOUSELEAVE，
@@ -478,41 +480,97 @@ void BuildInput() {
 // 第三页：WinUI 按钮家族 + 字段家族
 void BuildButtons() {
     float L = g.contentX, W = g.contentW, y = 108.f;
-    uint32_t chevron = 0, check = 0, eye = 0;
+    uint32_t chevron = 0, check = 0, undo = 0, redo = 0, gear = 0, sort = 0, filter = 0, download = 0;
     if (g_hasIcons) {
         g_icons.Glyph(L"chevron_down_24_regular", &chevron);
         g_icons.Glyph(L"checkmark_24_regular", &check);
-        g_icons.Glyph(L"eye_24_regular", &eye);
+        g_icons.Glyph(L"arrow_undo_24_regular", &undo);
+        g_icons.Glyph(L"arrow_redo_24_regular", &redo);
+        g_icons.Glyph(L"settings_24_regular", &gear);
+        g_icons.Glyph(L"arrow_sort_24_regular", &sort);
+        g_icons.Glyph(L"filter_24_regular", &filter);
+        g_icons.Glyph(L"arrow_download_24_regular", &download);
     }
 
+    // 下拉菜单整页共用一份：同一时刻只可能开一个，跟着 Gallery 活过 Build
+    g.popMenu = std::make_unique<Menu>();
+    g.popMenu->AttachTheme(&g.theme);
+    g.popMenu->SetCheckGlyph(check);
+    g.popMenu->AddItem(L"按名称排序", sort);
+    g.popMenu->AddItem(L"按修改时间排序");
+    g.popMenu->AddToggle(L"包含子文件夹", true, 0);
+    g.popMenu->AddSeparator();
+    g.popMenu->AddItem(L"导出为 CSV…", download);
+    g.popMenu->SetMinWidth(200.f);
+    g.popMenu->SetOnPick([](size_t i) { OutputDebugStringW((L"menu " + std::to_wstring(i) + L"\n").c_str()); });
+
+    auto openMenu = [](Control* anchor) {
+        if (g.popMenu->IsOpen()) { g.popMenu->Close(); return; }
+        g.popMenu->SetAnchor(anchor->Bounds());
+        g.popMenu->Open();
+    };
+    // 量完顺手摆好，返回宽度好让下一个接着排
+    auto place = [](Control* c, float px, float py, float cap) {
+        Size w = c->Measure(Size{ cap, 40.f }, &g.r);
+        c->Arrange(Rect(px, py, w.w, w.h));
+        return w.w;
+    };
+
     // ---- ToggleButton ----
-    auto* s1 = Section(L"ToggleButton / RepeatButton");
+    auto* s1 = Section(L"ToggleButton · 点击切换 on/off，选中走浅主色底 + 主色描边");
     Layout(s1, L, y, W); y += 26.f;
     float x = L;
     {
         auto* tb = Add(new ToggleButton());
         tb->SetText(L"切换");
-        Size w = tb->Measure(Size{ 200.f, 40.f }, &g.r);
-        tb->Arrange(Rect(x, y, w.w, w.h));
-        x += w.w + 12.f;
+        x += place(tb, x, y, 200.f) + 12.f;
 
-        auto* tb2 = Add(new ToggleButton());
-        tb2->SetText(L"已选中");
-        tb2->SetToggled(true);
-        w = tb2->Measure(Size{ 200.f, 40.f }, &g.r);
-        tb2->Arrange(Rect(x, y, w.w, w.h));
-        x += w.w + 12.f;
+        auto* tbOn = Add(new ToggleButton());
+        tbOn->SetText(L"已选中");
+        tbOn->SetToggled(true);
+        x += place(tbOn, x, y, 200.f) + 12.f;
 
-        auto* tb3 = Add(new ToggleButton());
-        tb3->SetText(L"禁用");
-        tb3->SetToggled(true);
-        tb3->SetStateBit(ControlState::Disabled, true);
-        w = tb3->Measure(Size{ 200.f, 40.f }, &g.r);
-        tb3->Arrange(Rect(x, y, w.w, w.h));
-        x += w.w + 24.f;
+        auto* tbDis = Add(new ToggleButton());
+        tbDis->SetText(L"禁用");
+        tbDis->SetStateBit(ControlState::Disabled, true);
+        x += place(tbDis, x, y, 200.f) + 12.f;
 
+        auto* tbDisOn = Add(new ToggleButton());
+        tbDisOn->SetText(L"禁用已选");
+        tbDisOn->SetToggled(true);
+        tbDisOn->SetStateBit(ControlState::Disabled, true);
+        place(tbDisOn, x, y, 200.f);
+    }
+    y += 32.f + 10.f;
+    x = L;
+    {
+        auto* tbIcon = Add(new ToggleButton());
+        tbIcon->SetGlyph(check);
+        tbIcon->SetText(L"同步");
+        tbIcon->SetToggled(true);
+        x += place(tbIcon, x, y, 240.f) + 12.f;
+
+        // 纯图标：直接给 32×32，内容自然居中
+        auto* tbSquare = Add(new ToggleButton());
+        tbSquare->SetGlyph(gear);
+        Size sq = tbSquare->Measure(Size{ 200.f, 40.f }, &g.r);
+        tbSquare->Arrange(Rect(x, y, 32.f, sq.h));
+        SetTip(tbSquare, L"纯图标 ToggleButton");
+        x += 32.f + 12.f;
+
+        auto* tbLong = Add(new ToggleButton());
+        tbLong->SetText(L"点我看选中动画");
+        tbLong->SetToggled(true);
+        place(tbLong, x, y, 260.f);
+    }
+    y += 32.f + 24.f;
+
+    // ---- RepeatButton ----
+    auto* s2 = Section(L"RepeatButton · 按住 600ms 后每 60ms 连发，适合 +/- 计数");
+    Layout(s2, L, y, W); y += 26.f;
+    {
         auto* rb = Add(new RepeatButton());
-        rb->SetText(L"按住 +10");
+        rb->SetText(L"按住 +10  →  0");
         rb->SetOnPress([rb]() {
             static int n = 0;
             n += 10;
@@ -521,69 +579,121 @@ void BuildButtons() {
             rb->SetText(buf);
             rb->Invalidate();
         });
-        w = rb->Measure(Size{ 200.f, 40.f }, &g.r);
-        rb->Arrange(Rect(x, y, w.w, w.h));
+        place(rb, L, y, 260.f);
     }
-    y += 46.f;
+    y += 32.f + 24.f;
 
-    // ---- DropDownButton / SplitButton ----
-    auto* s2 = Section(L"DropDownButton / SplitButton / ToggleSplitButton");
-    Layout(s2, L, y, W); y += 26.f;
+    // ---- DropDownButton ----
+    auto* s3 = Section(L"DropDownButton · 箭头贴右侧，点开直接弹菜单");
+    Layout(s3, L, y, W); y += 26.f;
     x = L;
     {
         auto* dd = Add(new DropDownButton());
         dd->SetText(L"排序方式");
         dd->SetArrowGlyph(chevron);
-        Size w = dd->Measure(Size{ 200.f, 40.f }, &g.r);
-        dd->Arrange(Rect(x, y, w.w, w.h));
-        x += w.w + 12.f;
+        dd->SetOnPress([openMenu, dd] { openMenu(dd); });
+        x += place(dd, x, y, 220.f) + 12.f;
 
+        auto* ddIcon = Add(new DropDownButton());
+        ddIcon->SetGlyph(filter);
+        ddIcon->SetText(L"筛选");
+        ddIcon->SetArrowGlyph(chevron);
+        ddIcon->SetOnPress([openMenu, ddIcon] { openMenu(ddIcon); });
+        x += place(ddIcon, x, y, 220.f) + 12.f;
+
+        auto* ddDis = Add(new DropDownButton());
+        ddDis->SetText(L"禁用");
+        ddDis->SetArrowGlyph(chevron);
+        ddDis->SetStateBit(ControlState::Disabled, true);
+        place(ddDis, x, y, 220.f);
+    }
+    y += 32.f + 24.f;
+
+    // ---- SplitButton ----
+    auto* s4 = Section(L"SplitButton · 主段执行、下拉段弹菜单，两段各自响应悬停");
+    Layout(s4, L, y, W); y += 26.f;
+    x = L;
+    {
         auto* sp = Add(new SplitButton());
         sp->SetText(L"拆分按钮");
         sp->SetArrowGlyph(chevron);
         sp->SetOnPress([] { OutputDebugStringW(L"split main\n"); });
-        sp->SetOnDrop([] { OutputDebugStringW(L"split drop\n"); });
-        w = sp->Measure(Size{ 240.f, 40.f }, &g.r);
-        sp->Arrange(Rect(x, y, w.w, w.h));
-        x += w.w + 12.f;
+        sp->SetOnDrop([openMenu, sp] { openMenu(sp); });
+        x += place(sp, x, y, 260.f) + 12.f;
 
-        auto* ts = Add(new ToggleSplitButton());
-        ts->SetText(L"可切换");
-        ts->SetArrowGlyph(chevron);
-        ts->SetCheckGlyph(check);
-        w = ts->Measure(Size{ 240.f, 40.f }, &g.r);
-        ts->Arrange(Rect(x, y, w.w, w.h));
+        auto* spIcon = Add(new SplitButton());
+        spIcon->SetGlyph(download);
+        spIcon->SetText(L"导出");
+        spIcon->SetArrowGlyph(chevron);
+        spIcon->SetOnPress([] { OutputDebugStringW(L"split export\n"); });
+        spIcon->SetOnDrop([openMenu, spIcon] { openMenu(spIcon); });
+        x += place(spIcon, x, y, 260.f) + 12.f;
+
+        auto* spDis = Add(new SplitButton());
+        spDis->SetText(L"禁用");
+        spDis->SetArrowGlyph(chevron);
+        spDis->SetStateBit(ControlState::Disabled, true);
+        place(spDis, x, y, 260.f);
     }
-    y += 56.f;
+    y += 32.f + 24.f;
 
-    // ---- 选中态差异 ----
-    auto* s3 = Section(L"选中态与禁用态");
-    Layout(s3, L, y, W); y += 26.f;
+    // ---- ToggleSplitButton ----
+    auto* s5 = Section(L"ToggleSplitButton · 下拉段切换选中，图标在「✓ / ⌄」之间互换");
+    Layout(s5, L, y, W); y += 26.f;
     x = L;
     {
-        Size w;
-        auto* a = Add(new ToggleButton());
-        a->SetText(L"选中态");
-        a->SetToggled(true);
-        w = a->Measure(Size{ 200.f, 40.f }, &g.r);
-        a->Arrange(Rect(x, y, w.w, w.h));
-        x += w.w + 12.f;
+        auto* ts = Add(new ToggleSplitButton());
+        ts->SetText(L"自动保存");
+        ts->SetArrowGlyph(chevron);
+        ts->SetCheckGlyph(check);
+        x += place(ts, x, y, 280.f) + 12.f;
 
-        auto* b = Add(new ToggleButton());
-        b->SetText(L"禁用");
-        b->SetStateBit(ControlState::Disabled, true);
-        w = b->Measure(Size{ 200.f, 40.f }, &g.r);
-        b->Arrange(Rect(x, y, w.w, w.h));
-        x += w.w + 12.f;
-
-        auto* c2 = Add(new DropDownButton());
-        c2->SetText(L"禁用");
-        c2->SetArrowGlyph(chevron);
-        c2->SetStateBit(ControlState::Disabled, true);
-        w = c2->Measure(Size{ 200.f, 40.f }, &g.r);
-        c2->Arrange(Rect(x, y, w.w, w.h));
+        auto* tsOn = Add(new ToggleSplitButton());
+        tsOn->SetText(L"自动保存（已开）");
+        tsOn->SetArrowGlyph(chevron);
+        tsOn->SetCheckGlyph(check);
+        tsOn->SetToggled(true);
+        place(tsOn, x, y, 300.f);
     }
-    y += 56.f;
+    y += 32.f + 24.f;
+
+    // ---- 变体 ----
+    auto* s6 = Section(L"变体 · Primary / Secondary / Subtle / Transparent");
+    Layout(s6, L, y, W); y += 26.f;
+    x = L;
+    {
+        const struct { const char* v; const wchar_t* t; } kV[] = {
+            { "primary", L"主按钮" }, { "secondary", L"次按钮" },
+            { "subtle", L"轻按钮" }, { "transparent", L"透明按钮" },
+        };
+        for (const auto& it : kV) {
+            auto* b = Add(new Button());
+            b->SetText(it.t);
+            b->SetVariant(it.v);
+            x += place(b, x, y, 200.f) + 12.f;
+        }
+    }
+    y += 32.f + 24.f;
+
+    // ---- 纯图标按钮 ----
+    auto* s7 = Section(L"纯图标按钮 · 32×32 方形，图标居中");
+    Layout(s7, L, y, W); y += 26.f;
+    x = L;
+    {
+        const struct { uint32_t cp; const wchar_t* tip; } kIco[] = {
+            { undo, L"撤销" }, { redo, L"重做" }, { gear, L"设置" }, { filter, L"筛选" },
+        };
+        for (const auto& it : kIco) {
+            auto* b = Add(new Button());
+            b->SetGlyph(it.cp);
+            b->SetVariant("subtle");
+            Size w = b->Measure(Size{ 200.f, 40.f }, &g.r);
+            b->Arrange(Rect(x, y, 32.f, w.h));
+            SetTip(b, it.tip);
+            x += 32.f + 8.f;
+        }
+    }
+    y += 32.f + 8.f;
 }
 
 // 第四页：字段家族

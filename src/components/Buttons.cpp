@@ -59,13 +59,30 @@ void ToggleButton::OnStyleChanged() {
     bgPressedChecked_ = s.ColorOf("button.checked.bg.pressed", Color::Hex(0x3B0F6CBD));
     fgChecked_ = s.ColorOf("button.checked.fg", Color::Hex(0xFF0F6CBD));
     strokeChecked_ = s.ColorOf("button.checked.stroke", Color::Hex(0xFF0F6CBD));
-    if (Toggled()) {
-        bgRest_ = bgRestChecked_;
-        bgHover_ = bgHoverChecked_;
-        bgPressed_ = bgPressedChecked_;
-        fg_ = fgChecked_;
-        stroke_ = strokeChecked_;
+}
+
+void ToggleButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
+    if (!Toggled()) {
+        Button::Paint(renderer, dl, style);
+        return;
     }
+    // 临时把配色换成选中态再走基类绘制。切完立刻换回来，
+    // 免得下一次没选中时还留着蓝底。
+    const Color br = bgRest_, bh = bgHover_, bp = bgPressed_;
+    const Color f = fg_, st = stroke_, sth = strokeHover_;
+    bgRest_ = bgRestChecked_;
+    bgHover_ = bgHoverChecked_;
+    bgPressed_ = bgPressedChecked_;
+    fg_ = fgChecked_;
+    stroke_ = strokeChecked_;
+    strokeHover_ = strokeChecked_;
+    Button::Paint(renderer, dl, style);
+    bgRest_ = br;
+    bgHover_ = bh;
+    bgPressed_ = bp;
+    fg_ = f;
+    stroke_ = st;
+    strokeHover_ = sth;
 }
 
 // ---------------------------------------------------------------- RepeatButton
@@ -128,9 +145,9 @@ void DropDownButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot
     std::wstring ch(1, (wchar_t)arrow_);
     uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
     Rect b = renderer.TextBounds(h);
-    // 贴右边，留 padH
-    float x = rect_.R() - padH_ - arrowSize_;
-    dl.Text(h, Rect(x, detail::CenterY(rect_, b.h), arrowSize_, b.h),
+    // 贴右边，留 padH（按实测字宽右对齐，避免字体 advance 比设计框窄导致偏右）
+    float x = rect_.R() - padH_ - b.w;
+    dl.Text(h, Rect(x, detail::CenterY(rect_, b.h), b.w, b.h),
             dis ? fgDisabled_ : fg_);
 }
 
@@ -153,6 +170,16 @@ Color SplitButton::DropBg(bool hov, bool prs) const {
 void SplitButton::OnPointerDown(const Point& p) {
     if (HasState(ControlState::Disabled)) return;
     downInDrop_ = DropRect().Contains(p);
+    hoverDrop_ = downInDrop_;
+}
+
+void SplitButton::OnPointerMove(const Point& p) {
+    if (HasState(ControlState::Disabled)) return;
+    const bool inDrop = DropRect().Contains(p);
+    if (inDrop != hoverDrop_) {
+        hoverDrop_ = inDrop;
+        Invalidate();
+    }
 }
 
 void SplitButton::OnActivate() {
@@ -213,15 +240,29 @@ void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
     bool prs = HasState(ControlState::Pressed);
     bool foc = HasState(ControlState::Focused) && FocusVisible();
 
+    // 两段各自响应：指针压在下拉段时主段不该跟着亮
+    const bool hovDrop = hov && hoverDrop_;
+    const bool hovMain = hov && !hoverDrop_;
+    const bool prsDrop = prs && downInDrop_;
+    const bool prsMain = prs && !downInDrop_;
+
     Color fg = dis ? fgDisabled_ : fg_;
     Color stroke = dis ? Color::Hex(0xFFE5E5E5) : ((hov || prs) ? strokeHover_ : stroke_);
     float r = EffectiveRadius(radius_, rect_.w, rect_.h);
 
     // 整块底（圆角），再单独盖下拉段，避免接缝处出现直角
-    Color mainBg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bgRest_));
+    Color mainBg = dis ? bgDisabled_ : (prsMain ? bgPressed_ : (hovMain ? bgHover_ : bgRest_));
     dl.FillRound(rect_, r, mainBg);
     Rect dr = DropRect();
-    Color dbg = dis ? bgDisabled_ : DropBg(hov, prs);
+    Color dbg = dis ? bgDisabled_ : DropBg(hovDrop || prsDrop, prsDrop);
+    // 下拉段是叠在整块底上的第二层，半透明色会被叠两次（比主段深一档），
+    // 先把它压平到主段底色再画
+    if (dbg.a < 0.999f && mainBg.a >= 0.999f) {
+        const float a = dbg.a;
+        dbg = Color(dbg.r * a + mainBg.r * (1.f - a),
+                    dbg.g * a + mainBg.g * (1.f - a),
+                    dbg.b * a + mainBg.b * (1.f - a), 1.f);
+    }
     if (dbg.a > 0.f) {
         // 右段：右侧圆角、左侧直角，用矩形 + 右侧圆角矩形叠
         float rr = (std::min)(r * 2.f, dr.w);
@@ -229,9 +270,9 @@ void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
         dl.FillRound(Rect(dr.R() - rr, dr.y, rr, dr.h), r, dbg);
     }
     if (stroke.a > 0.f) dl.StrokeRound(rect_, r, 1.f, stroke);
-    // 分隔线：从上下各留 1/4 的位置拉一条
+    // 分隔线：1px 落在 X.5 上才实，落在整数坐标会被摊成两条半透明的边
     if (stroke.a > 0.f) {
-        dl.FillRect(Rect(dr.x, rect_.y + 6.f, 1.f, rect_.h - 12.f), stroke);
+        dl.FillRect(Rect(dr.x - 0.5f, rect_.y + 6.f, 1.f, rect_.h - 12.f), stroke);
     }
     if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
 
@@ -292,9 +333,11 @@ ToggleSplitButton::ToggleSplitButton() : SplitButton() {
 
 Color ToggleSplitButton::DropBg(bool hov, bool prs) const {
     if (Toggled()) {
-        Color base = Color::Hex(0x190F6CBD);
-        return prs ? base.Mix(Color::Hex(0x0F6CBD), 0.35f)
-                   : (hov ? base.Mix(Color::Hex(0x0F6CBD), 0.22f) : base);
+        // 选中静态态下拉段和主段本就同底，返回全透明让它别叠第二层（叠了会深一档）；
+        // hover / press 才回头叠一层半透明做反馈
+        if (prs) return Color::Hex(0x2E0F6CBD);
+        if (hov) return Color::Hex(0x1C0F6CBD);
+        return Color(0.f, 0.f, 0.f, 0.f);
     }
     return SplitButton::DropBg(hov, prs);
 }
@@ -311,7 +354,27 @@ void ToggleSplitButton::OnActivate() {
 }
 
 void ToggleSplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
-    PaintParts(renderer, dl);
+    // 选中时整块走浅主色底 + 主色描边（下拉段由 DropBg 另外处理）
+    if (Toggled()) {
+        const Color br = bgRest_, bh = bgHover_, bp = bgPressed_;
+        const Color f = fg_, st = stroke_, sth = strokeHover_;
+        bgRest_ = Color::Hex(0x190F6CBD);
+        bgHover_ = Color::Hex(0x290F6CBD);
+        bgPressed_ = Color::Hex(0x3B0F6CBD);
+        fg_ = Color::Hex(0xFF0F6CBD);
+        stroke_ = Color::Hex(0xFF0F6CBD);
+        strokeHover_ = stroke_;
+        PaintParts(renderer, dl);
+        bgRest_ = br;
+        bgHover_ = bh;
+        bgPressed_ = bp;
+        fg_ = f;
+        stroke_ = st;
+        strokeHover_ = sth;
+    } else {
+        PaintParts(renderer, dl);
+    }
+
     // 选中时下拉段显示勾，否则显示箭头
     uint32_t cp = Toggled() && check_ ? check_ : arrow_;
     if (!cp) return;

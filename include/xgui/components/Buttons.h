@@ -21,6 +21,9 @@ public:
     void SetOnToggle(std::function<void(bool)> cb) { onToggle_ = std::move(cb); }
     void OnActivate() override;
     void OnStyleChanged() override;
+    // 选中态配色在这里现切。放到 OnStyleChanged 里只对构建那一刻有效，
+    // 运行时点一下 OnStyleChanged 根本不会再跑，颜色就一直停在旧的那套。
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
 
 private:
     std::function<void(bool)> onToggle_;
@@ -54,10 +57,14 @@ public:
     void OnStyleChanged() override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
 
+protected:
+    // 箭头是画在内容之外的，得先把这块宽度从居中里扣掉
+    float ContentInsetRight() const override { return arrow_ ? (arrowSize_ + arrowGap_) : 0.f; }
+
 private:
     uint32_t arrow_ = 0;
     float arrowSize_ = 12.f;
-    float arrowGap_ = 8.f;
+    float arrowGap_ = 6.f;
 };
 
 // 主段 + 下拉段。两段各自命中、各自回调。
@@ -73,6 +80,7 @@ public:
     bool Interactive() const override { return !HasState(ControlState::Disabled); }
     int CursorKind() const override { return 1; }
     void OnPointerDown(const Point& p) override;
+    void OnPointerMove(const Point& p) override;
     void OnActivate() override;
 
     Size Measure(const Size& available, Renderer* renderer) override;
@@ -90,6 +98,8 @@ protected:
     TextSpec spec_;
     std::function<void()> onPress_, onDrop_;
     bool downInDrop_ = false;
+    // 指针此刻停在下拉段还是主段：两段各自变色，不能整块一起亮
+    bool hoverDrop_ = false;
 
     Color bgRest_, bgHover_, bgPressed_, bgDisabled_;
     Color bgDropRest_, bgDropHover_, bgDropPressed_;
