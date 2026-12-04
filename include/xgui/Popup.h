@@ -79,9 +79,9 @@ protected:
     void PaintCard(DrawList& dl, const Rect& r, float radius, const Color& bg,
                    const Color& stroke) const;
 
-    float shadowSpread_ = 11.f;
-    float shadowAlpha_ = 0.13f;
-    float shadowOffset_ = 3.f;
+    float shadowSpread_ = 15.f;
+    float shadowAlpha_ = 0.17f;
+    float shadowOffset_ = 4.f;
 
     Rect anchor_;
     int placement_ = 0;

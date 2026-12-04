@@ -65,18 +65,21 @@ void Popup::PlaceTo(const Rect& client, const Size& want) {
 
 void Popup::PaintCard(DrawList& dl, const Rect& r, float radius, const Color& bg,
                       const Color& stroke) const {
-    // 外淡内浓：i 越大越靠外。中心部分最后被卡片自己盖掉，只留边缘的柔光。
-    // 8 层、步长按 t^1.4 分布，边缘才不会出现台阶。
-    const int kLayers = 8;
+    // 分层近似高斯投影。这里有两条硬约束：
+    //  1) 8 位 alpha 的量化步长是 1/255≈0.004。单层 alpha 低于这个量级会被直接舍入成 0，
+    //     层数堆再多也等于没画（之前 24 层就是这么消失的）。
+    //  2) 层与层之间的 grow 步进要小于 1.5px，否则边缘会看出同心台阶。
+    // 于是取 12 层 × 每层 ~5/255，环带累计约 18%，既够浓又够匀。
+    const int kLayers = 12;
     for (int i = kLayers; i >= 1; --i) {
-        float t = (float)i / (float)kLayers;
-        float grow = shadowSpread_ * std::pow(t, 1.4f);
-        float a = shadowAlpha_ * std::pow(1.f - t, 1.2f) + 0.006f;
+        float t = (float)i / (float)kLayers;                     // 1 = 最外圈
+        float grow = shadowSpread_ * std::pow(t, 1.35f);
+        float a = (shadowAlpha_ / 9.f) * (0.55f + 0.45f * t);
         dl.FillRound(Rect(r.x - grow, r.y - grow + shadowOffset_, r.w + grow * 2.f, r.h + grow * 2.f),
-                     radius + grow, Color::Black(a));
+                     radius + grow * 0.85f, Color::Black(a));
     }
     dl.FillRound(r, radius, bg);
-    if (stroke.a > 0.f) dl.StrokeRound(r.Inflate(-0.5f), radius, 1.f, stroke);
+    if (stroke.a > 0.f) dl.StrokeRound(r, radius, 1.f, stroke);
 }
 
 bool Popup::Open() {

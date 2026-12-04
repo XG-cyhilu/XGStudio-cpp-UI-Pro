@@ -62,11 +62,25 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
         case Op::StrokeRound: {
             ID2D1SolidColorBrush* b = Brush(k.color);
             if (!b) break;
-            float rx = std::min(k.f[4], k.f[2] * 0.5f);
-            float ry = std::min(k.f[4], k.f[3] * 0.5f);
-            dc_->DrawRoundedRectangle(
-                D2D1::RoundedRect(D2D1::RectF(k.f[0], k.f[1], k.f[0] + k.f[2], k.f[1] + k.f[3]), rx, ry),
-                b, k.f[5] > 0.f ? k.f[5] : 1.f);
+            float sw = k.f[5] > 0.f ? k.f[5] : 1.f;
+            float sc = Scale() > 0.f ? Scale() : 1.f;
+
+            // 描边吸到设备像素中心：奇数宽（1px）的边界要落在 X.5，偶数宽落在 X.0。
+            // 不做这步的话 1 DIP 线会跨两个像素各 50%，整条边糊成 2px 灰带——
+            // 这条是全局观感的地基，所有控件都吃。
+            float swDev = std::round(sw * sc);
+            bool oddPx = std::fmod(swDev, 2.f) > 0.5f;
+            auto snap = [&](float v) {
+                float d = v * sc;
+                return (oddPx ? (std::floor(d) + 0.5f) : std::round(d)) / sc;
+            };
+            float l = snap(k.f[0]);
+            float t = snap(k.f[1]);
+            float r = snap(k.f[0] + k.f[2]);
+            float bb = snap(k.f[1] + k.f[3]);
+            float rx = std::min(k.f[4], (r - l) * 0.5f);
+            float ry = std::min(k.f[4], (bb - t) * 0.5f);
+            dc_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l, t, r, bb), rx, ry), b, sw);
             break;
         }
         case Op::Shadow: {

@@ -74,6 +74,7 @@ struct Gallery {
     std::unique_ptr<Dialog> dialog;
     std::vector<int> hiddenBars;   // 被关掉的 MessageBar 下标（重建页面时跳过）
     bool needRebuild = false;      // 回调里不能直接 Build，控件正在执行自己的代码
+    int pendingPage = -1;          // 延迟重建时要切的页（-1 = 不换页）
 };
 
 Gallery g;
@@ -122,158 +123,202 @@ float Layout(Control* c, float x, float y, float availW, float fixedH = -1.f) {
 void BuildFoundation() {
     float L = g.contentX, W = g.contentW, y = 108.f;
 
-    // ---- Text ----
-    auto* s1 = Section(L"Text");
-    Layout(s1, L, y, W); y += 18.f;
+    // ---- Text：Fluent 2 字号阶梯，右侧标规格 ----
+    {
+        auto* s1 = Section(L"Text · 字号阶梯（Type Ramp）");
+        Layout(s1, L, y, W); y += 20.f;
 
-    auto* t1 = Add(new Text());
-    t1->SetText(L"正文 14 / Regular —— The quick brown fox 跳到懒狗身上");
-    Layout(t1, L, y, W); y += 26.f;
+        struct Ramp { TypeRole role; const wchar_t* sample; const wchar_t* spec; };
+        const Ramp ramps[] = {
+            { TypeRole::Caption1, L"Caption 说明文字，用于辅助信息与标签。", L"12 / 400" },
+            { TypeRole::Body1, L"Body 正文，The quick brown fox 跳到懒狗身上。", L"14 / 400" },
+            { TypeRole::Subtitle1, L"Subtitle 小标题", L"20 / 600" },
+            { TypeRole::Title2, L"Title 标题", L"28 / 600" },
+        };
+        for (const Ramp& r : ramps) {
+            auto* t = Add(new Text());
+            t->SetRole(r.role);
+            t->SetText(r.sample);
+            float h = Layout(t, L, y, W - 96.f);
 
-    auto* t2 = Add(new Text());
-    t2->SetText(L"次要文本 14 / Secondary");
-    t2->SetSecondary(true);
-    Layout(t2, L, y, W); y += 24.f;
-
-    auto* t3 = Add(new Text());
-    t3->SetText(L"禁用文本 14 / Disabled");
-    t3->SetStateBit(ControlState::Disabled, true);
-    Layout(t3, L, y, W); y += 30.f;
+            auto* spec = Add(new Text());
+            spec->SetRole(TypeRole::Caption1);
+            spec->SetSecondary(true);
+            spec->SetText(r.spec);
+            spec->SetAlign(2);
+            Layout(spec, L + W - 88.f, y + 3.f, 88.f, 16.f);
+            y += h;
+        }
+        y += 4.f;
+    }
 
     // ---- Icon ----
-    auto* s2 = Section(L"Icon（Fluent 官方图标：Regular / Filled 两套）");
-    Layout(s2, L, y, W); y += 24.f;
+    {
+        y += 8.f;
+        auto* s2 = Section(L"Icon · 官方图标，Regular / Filled 两套 + 四档尺寸");
+        Layout(s2, L, y, W); y += 22.f;
 
-    const wchar_t* iconNames[] = { L"add_24_regular", L"dismiss_24_regular", L"search_24_regular",
-                                   L"delete_24_regular", L"settings_24_regular",
-                                   L"star_24_regular" };
-    for (bool filled : { false, true }) {
-        float x = L;
-        for (const wchar_t* name : iconNames) {
-            uint32_t cp = 0xE710;
-            g_icons.Glyph(name, &cp, filled);
-            auto* ic = Add(new Icon());
-            ic->SetGlyph(cp);
-            ic->SetFilled(filled);
-            Size want = ic->Measure(Size{ 40.f, 40.f }, &g.r);
-            ic->Arrange(Rect(x, y, want.w, want.h));
-            x += want.w + 16.f;
+        const wchar_t* iconNames[] = {
+            L"add_24_regular", L"dismiss_24_regular", L"search_24_regular",
+            L"settings_24_regular", L"star_24_regular", L"delete_24_regular",
+            L"heart_24_regular", L"share_24_regular",
+        };
+        for (bool filled : { false, true }) {
+            float ix = L;
+            for (const wchar_t* name : iconNames) {
+                // filled 表里的名字是 *_filled；直接拿 *_regular 去查会命中 Regular 码位，
+                // 再用 Filled 字体画出来就是另一个图标——之前那排乱掉的图标就是这么来的。
+                std::wstring key(name);
+                if (filled) {
+                    size_t at = key.rfind(L"_regular");
+                    if (at != std::wstring::npos) key = key.substr(0, at) + L"_filled";
+                }
+                uint32_t cp = 0;
+                if (!g_icons.Glyph(key, &cp, filled) && !g_icons.Glyph(name, &cp, false)) continue;
+                auto* ic = Add(new Icon());
+                ic->SetGlyph(cp);
+                ic->SetSize(20.f);
+                ic->SetFilled(filled);
+                ic->Arrange(Rect(ix, y, 20.f, 20.f));
+                ix += 20.f + 18.f;
+            }
+            y += 22.f;
         }
-        if (!filled) {
-            for (float px : { 16.f, 20.f, 24.f }) {
-                uint32_t cp = 0xE721;
-                g_icons.Glyph(L"search_24_regular", &cp);
+
+        {
+            float ix = L;
+            for (float px : { 16.f, 20.f, 24.f, 32.f }) {
+                uint32_t cp = 0;
+                if (!g_icons.Glyph(L"star_24_regular", &cp)) continue;
                 auto* ic = Add(new Icon());
                 ic->SetGlyph(cp);
                 ic->SetSize(px);
-                Size want = ic->Measure(Size{ 40.f, 40.f }, &g.r);
-                ic->Arrange(Rect(x, y + (24.f - want.h), want.w, want.h));
-                x += want.w + 16.f;
+                ic->Arrange(Rect(ix, y + (32.f - px), px, px));
+                ix += 32.f + 28.f;      // 固定步长，不同尺寸才排得齐
             }
+            y += 28.f;
         }
-        y += 40.f;
     }
-    float x = L;
 
     // ---- Badge ----
-    auto* s3 = Section(L"Badge");
-    Layout(s3, L, y, W); y += 22.f;
+    {
+        y += 8.f;
+        auto* s3 = Section(L"Badge · 圆点 / 数字 / 文本");
+        Layout(s3, L, y, W); y += 22.f;
 
-    x = L;
-    auto* b0 = Add(new Badge());
-    Layout(b0, x, y, 40.f); x += b0->Bounds().w + 12.f;
-    for (const wchar_t* c : { L"3", L"99+", L"New" }) {
-        auto* b = Add(new Badge());
-        b->SetContent(c);
-        Layout(b, x, y, 80.f);
-        x += b->Bounds().w + 12.f;
+        const float rowH = 20.f;
+        float x = L;
+        auto* b0 = Add(new Badge());
+        b0->Arrange(Rect(x, y + 2.f, 8.f, 8.f));
+        x += 8.f + 14.f;
+
+        for (const wchar_t* c : { L"3", L"99+", L"New" }) {
+            auto* b = Add(new Badge());
+            b->SetContent(c);
+            Size want = b->Measure(Size{ 80.f, 40.f }, &g.r);
+            b->Arrange(Rect(x, y + (rowH - want.h) * 0.5f, want.w, want.h));
+            x += want.w + 12.f;
+        }
+        y += rowH + 8.f;
     }
-    y += 30.f;
 
     // ---- Tag ----
-    auto* s4 = Section(L"Tag（鼠标悬停看底色，选中走 Selected 位）");
-    Layout(s4, L, y, W); y += 22.f;
+    {
+        y += 8.f;
+        auto* s4 = Section(L"Tag · 常态 / 可关闭 / 选中 / 禁用");
+        Layout(s4, L, y, W); y += 22.f;
 
-    x = L;
-    auto* tag1 = Add(new Tag());
-    tag1->SetText(L"设计");
-    Layout(tag1, x, y, 200.f); x += tag1->Bounds().w + 10.f;
-
-    auto* tag2 = Add(new Tag());
-    tag2->SetText(L"可关闭");
-    tag2->SetDismissible(true);
-    Layout(tag2, x, y, 200.f); x += tag2->Bounds().w + 10.f;
-
-    auto* tag3 = Add(new Tag());
-    tag3->SetText(L"已选中");
-    tag3->SetStateBit(ControlState::Selected, true);
-    Layout(tag3, x, y, 200.f); x += tag3->Bounds().w + 10.f;
-
-    auto* tag4 = Add(new Tag());
-    tag4->SetText(L"长一点的标签");
-    tag4->SetDismissible(true);
-    Layout(tag4, x, y, 200.f);
-    y += 34.f;
+        float x = L;
+        const wchar_t* labels[] = { L"设计", L"可关闭", L"已选中", L"禁用" };
+        for (int i = 0; i < 4; ++i) {
+            auto* tag = Add(new Tag());
+            tag->SetText(labels[i]);
+            if (i == 1) tag->SetDismissible(true);
+            if (i == 2) tag->SetStateBit(ControlState::Selected, true);
+            if (i == 3) tag->SetStateBit(ControlState::Disabled, true);
+            Size want = tag->Measure(Size{ 200.f, 40.f }, &g.r);
+            tag->Arrange(Rect(x, y, want.w, want.h));
+            x += want.w + 10.f;
+        }
+        y += 24.f + 8.f;
+    }
 
     // ---- Divider ----
-    auto* s5 = Section(L"Divider");
-    Layout(s5, L, y, W); y += 20.f;
-    auto* d1 = Add(new Divider());
-    Layout(d1, L, y, W); y += 16.f;
-    auto* d2 = Add(new Divider());
-    d2->SetOrientation(Orientation::Vertical);
-    d2->Arrange(Rect(L + 200.f, y, 1.f, 28.f));
-    auto* dtext = Add(new Text());
-    dtext->SetText(L"竖分割线旁边的说明文字");
-    dtext->SetSecondary(true);
-    Layout(dtext, L + 216.f, y, 400.f, 28.f);
-    y += 36.f;
+    {
+        y += 8.f;
+        auto* s5 = Section(L"Divider · 横线分组，竖线切分同一行内容");
+        Layout(s5, L, y, W); y += 22.f;
+
+        auto* d1 = Add(new Divider());
+        d1->Arrange(Rect(L, y, W, 1.f));
+        y += 10.f;
+
+        auto* d2 = Add(new Divider());
+        d2->SetOrientation(Orientation::Vertical);
+        d2->Arrange(Rect(L + 168.f, y, 1.f, 20.f));
+        auto* dtext = Add(new Text());
+        dtext->SetText(L"竖分割线右侧的说明文字");
+        dtext->SetSecondary(true);
+        Layout(dtext, L + 184.f, y - 1.f, 360.f, 22.f);
+        y += 20.f + 8.f;
+    }
 
     // ---- Avatar ----
-    auto* s6 = Section(L"Avatar（缩写位；位图头像等 DrawList 支持位图再补）");
-    Layout(s6, L, y, W); y += 22.f;
+    {
+        y += 8.f;
+        auto* s6 = Section(L"Avatar · 40 / 32 / 24 三档，圆形与方形，底色可指定");
+        Layout(s6, L, y, W); y += 22.f;
 
-    x = L;
-    const wchar_t* names[] = { L"XG", L"CY", L"UI", L"Pro" };
-    for (int i = 0; i < 4; ++i) {
-        auto* av = Add(new Avatar());
-        av->SetInitials(names[i]);
-        if (i == 1) av->SetCircle(false);
-        if (i == 2) av->SetColor(Color::Hex(0xFF7A3E9D));
-        Size want = av->Measure(Size{ 64.f, 64.f }, &g.r);
-        float size = i == 3 ? 28.f : want.w;
-        av->Arrange(Rect(x, y + (32.f - size), size, size));
-        x += size + 12.f;
+        float x = L;
+        struct Av { const wchar_t* txt; float size; bool circle; uint32_t color; };
+        const Av avs[] = {
+            { L"XG", 40.f, true, 0 },
+            { L"CY", 32.f, true, 0 },
+            { L"UI", 32.f, false, 0 },
+            { L"PR", 24.f, true, 0xFF7A3E9D },
+        };
+        for (const Av& a : avs) {
+            auto* av = Add(new Avatar());
+            av->SetInitials(a.txt);
+            av->SetCircle(a.circle);
+            if (a.color) av->SetColor(Color::Hex(a.color));
+            av->Arrange(Rect(x, y + (40.f - a.size), a.size, a.size));
+            x += a.size + 12.f;
+        }
+        y += 38.f;
     }
-    y += 44.f;
 
     // ---- Skeleton ----
-    auto* s7 = Section(L"Skeleton（呼吸）");
-    Layout(s7, L, y, W); y += 22.f;
-    auto* sk1 = Add(new Skeleton());
-    sk1->SetHeight(14.f);
-    Layout(sk1, L, y, W * 0.55f); y += 22.f;
-    auto* sk2 = Add(new Skeleton());
-    sk2->SetHeight(14.f);
-    Layout(sk2, L, y, W * 0.35f); y += 22.f;
-    auto* sk3 = Add(new Skeleton());
-    sk3->SetHeight(14.f);
-    sk3->SetShimmer(false);
-    Layout(sk3, L, y, W * 0.7f); y += 30.f;
+    {
+        y += 8.f;
+        auto* s7 = Section(L"Skeleton · 呼吸态，宽度按行内容给");
+        Layout(s7, L, y, W); y += 22.f;
+
+        const float widths[] = { 0.62f, 0.46f, 0.31f };
+        for (float k : widths) {
+            auto* sk = Add(new Skeleton());
+            sk->SetHeight(12.f);
+            sk->Arrange(Rect(L, y, W * k, 12.f));
+            y += 10.f + 5.f;
+        }
+        y += 4.f;
+    }
 
     // ---- Spinner ----
-    auto* s8 = Section(L"Spinner");
-    Layout(s8, L, y, W); y += 22.f;
-    x = L;
-    for (float px : { 16.f, 20.f, 28.f }) {
-        auto* sp = Add(new Spinner());
-        sp->SetSize(px);
-        Size want = sp->Measure(Size{ 48.f, 48.f }, &g.r);
-        sp->Arrange(Rect(x, y, want.w, want.h));
-        x += 48.f;
-    }
-    y += 44.f;
+    {
+        y += 8.f;
+        auto* s8 = Section(L"Spinner · 16 / 24 / 32 三档");
+        Layout(s8, L, y, W); y += 22.f;
 
+        float x = L;
+        for (float px : { 16.f, 24.f, 32.f }) {
+            auto* sp = Add(new Spinner());
+            sp->SetSize(px);
+            sp->Arrange(Rect(x, y, px, px));
+            x += px + 24.f;
+        }
+        y += 30.f;
+    }
 }
 
 void BuildInput() {
@@ -767,17 +812,18 @@ void BuildHeader(const wchar_t* title, const wchar_t* sub) {
 
 void Build() {
     PopupHost::Instance().Attach(&g.r, g.client);
-    g.all.clear();
-    g.owned.clear();
-    g.hot = -1;
-    g.focused = nullptr;
-    g.pressedCtrl = nullptr;
-    // 浮层要早于控件析构，否则 owner 指针悬空
+    // 顺序不能换：浮层的 owner 往往就是下面即将析构的控件，
+    // 先把栈清空再销毁控件，否则 PopupHost 里留着野指针。
     if (g.menu) { g.menu->Close(); g.menu.reset(); }
     if (g.popover) { g.popover->Close(); g.popover.reset(); }
     if (g.dialog) { g.dialog->Close(); g.dialog.reset(); }
     if (g.tip) { g.tip->Close(); }
     PopupHost::Instance().CloseAll();
+    g.all.clear();
+    g.owned.clear();
+    g.hot = -1;
+    g.focused = nullptr;
+    g.pressedCtrl = nullptr;
     g.tipTarget = nullptr;
     g.tipWait = 0.f;
     g.tips.clear();
@@ -807,9 +853,11 @@ void Build() {
         if (g.page >= kCount) g.page = kCount - 1;
         nav->SetSelected(g.page);
         nav->SetOnSelect([](int i) {
+            // 千万别在这里直接 Build()：nav 正在自己的 OnActivate 里跑，
+            // Build() 会把它连同自己一起析构，返回时踩的就是已释放内存。
             g.page = i;
-            Build();
-            Paint(g.client);
+            g.pendingPage = i;
+            g.needRebuild = true;
         });
         nav->Arrange(Rect(0.f, 0.f, 220.f, g.client.h));
         g.nav = nav;
@@ -1089,9 +1137,33 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
 } // namespace
 
+// 崩溃现场落地：Release 挂掉只会剩一个 0xc0000005 偏移量，对不到自己写的哪一行。
+// 日志写在 exe 旁边，记模块 RVA 和栈回溯。
+static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* ep) {
+    wchar_t path[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, path, MAX_PATH);
+    std::wstring log = std::wstring(path) + L".crash.log";
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, log.c_str(), L"a, ccs=UTF-8") == 0 && f) {
+        auto base = (uintptr_t)GetModuleHandleW(nullptr);
+        auto addr = (uintptr_t)ep->ExceptionRecord->ExceptionAddress;
+        fwprintf(f, L"\n=== code=0x%08X  rva=0x%llX\n",
+                 (unsigned)ep->ExceptionRecord->ExceptionCode,
+                 (unsigned long long)(addr - base));
+        void* frames[48] = {};
+        USHORT n = CaptureStackBackTrace(0, 48, frames, nullptr);
+        for (USHORT i = 0; i < n; ++i)
+            fwprintf(f, L"  #%02u rva=0x%llX\n", i,
+                     (unsigned long long)((uintptr_t)frames[i] - base));
+        fclose(f);
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    SetUnhandledExceptionFilter(CrashFilter);
 
     WNDCLASSEXW wc = {};
     wc.cbSize = sizeof(wc);
@@ -1151,6 +1223,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
 
         if (g.needRebuild) {
             g.needRebuild = false;
+            if (g.pendingPage >= 0) {
+                g.hiddenBars.clear();
+                g.pendingPage = -1;
+            }
             Build();
             Paint(g.client);
         }

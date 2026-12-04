@@ -124,7 +124,7 @@ void Dialog::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     Rect cr = CloseRect();
     if (!cr.Empty()) {
         dl.FillRound(cr, btnRadius_, hotClose_ ? closeBgHover_ : closeBg_);
-        dl.StrokeRound(cr.Inflate(-0.5f), btnRadius_, 1.f, closeStroke_);
+        dl.StrokeRound(cr, btnRadius_, 1.f, closeStroke_);
         uint32_t h = renderer.AddText(closeText_, btnSpec_, cr.w);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(cr.x + (cr.w - b.w) * 0.5f, cr.y + (cr.h - b.h) * 0.5f, b.w + 1.f, b.h),

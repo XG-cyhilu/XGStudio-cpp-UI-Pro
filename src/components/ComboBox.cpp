@@ -102,7 +102,7 @@ void ComboBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
     Color st = dis ? stroke_ : (hov || prs ? strokeHover_ : stroke_);
 
     dl.FillRound(rect_, radius_, bg);
-    dl.StrokeRound(rect_.Inflate(-0.5f), radius_, 1.f, st);
+    dl.StrokeRound(rect_, radius_, 1.f, st);
 
     // 焦点环：只在键盘进来时画（Fluent 的输入模态规则）
     if (HasState(ControlState::Focused) && FocusVisible() && !dis) {
