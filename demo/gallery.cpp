@@ -325,8 +325,8 @@ void BuildInput() {
     float L = g.contentX, W = g.contentW, y = 108.f;
 
     // ---- Button ----
-    auto* s1 = Section(L"Button（primary / secondary / subtle / transparent，点击触发 OnPress）");
-    Layout(s1, L, y, W); y += 26.f;
+    auto* s1 = Section(L"Button · primary / secondary / subtle / transparent + 图标 + 禁用");
+    Layout(s1, L, y, W); y += 24.f;
 
     float x = L;
     struct BtnSpec { const char* variant; const wchar_t* label; bool icon; bool disabled; };
@@ -337,30 +337,41 @@ void BuildInput() {
                               BtnSpec{ "primary", L"保存", true, false },
                               BtnSpec{ "secondary", L"禁用", false, true } }) {
         auto* btn = Add(new Button());
-        if (b.variant != std::string("")) btn->SetVariant(b.variant);
+        btn->SetVariant(b.variant);
         btn->SetText(b.label);
         if (b.icon) {
             uint32_t cp = 0;
-            g_icons.Glyph(L"save_24_regular", &cp);
-            if (cp) btn->SetGlyph(cp);
+            if (g_icons.Glyph(L"checkmark_24_regular", &cp)) btn->SetGlyph(cp);
         }
         if (b.disabled) btn->SetStateBit(ControlState::Disabled, true);
         Size want = btn->Measure(Size{ 300.f, 60.f }, &g.r);
-        btn->Arrange(Rect(x, y, want.w, want.h));
+        btn->Arrange(Rect(x, y, want.w, 32.f));
         x += want.w + 10.f;
     }
-    y += 52.f;
+    y += 32.f + 14.f;
 
     // ---- Link ----
-    auto* s2 = Section(L"Link（悬停出现下划线）");
+    auto* s2 = Section(L"Link · 常态 / 禁用，悬停出现下划线");
     Layout(s2, L, y, W); y += 24.f;
-    auto* link = Add(new Link());
-    link->SetText(L"查看完整文档");
-    Layout(link, L, y, 240.f); y += 30.f;
+    {
+        float lx = L;
+        auto* link = Add(new Link());
+        link->SetText(L"查看完整文档");
+        Size w1 = link->Measure(Size{ 240.f, 40.f }, &g.r);
+        link->Arrange(Rect(lx, y, w1.w, w1.h));
+        lx += w1.w + 24.f;
+
+        auto* link2 = Add(new Link());
+        link2->SetText(L"这个不可点");
+        link2->SetStateBit(ControlState::Disabled, true);
+        Size w2 = link2->Measure(Size{ 240.f, 40.f }, &g.r);
+        link2->Arrange(Rect(lx, y, w2.w, w2.h));
+    }
+    y += 22.f + 14.f;
 
     // ---- Checkbox ----
-    auto* s3 = Section(L"Checkbox（未选 / 已选 / 半选 / 禁用）");
-    Layout(s3, L, y, W); y += 26.f;
+    auto* s3 = Section(L"Checkbox · 未选 / 已选 / 半选 / 禁用");
+    Layout(s3, L, y, W); y += 24.f;
     x = L;
     for (int i = 0; i < 4; ++i) {
         auto* cb = Add(new Checkbox());
@@ -369,14 +380,14 @@ void BuildInput() {
         if (i == 2) cb->SetIndeterminate(true);
         if (i == 3) cb->SetStateBit(ControlState::Disabled, true);
         Size want = cb->Measure(Size{ 200.f, 40.f }, &g.r);
-        cb->Arrange(Rect(x, y, want.w, want.h));
+        cb->Arrange(Rect(x, y, want.w, 20.f));
         x += want.w + 28.f;
     }
-    y += 44.f;
+    y += 20.f + 14.f;
 
     // ---- Radio ----
-    auto* s4 = Section(L"Radio（同组互斥，点击已选不取消）");
-    Layout(s4, L, y, W); y += 26.f;
+    auto* s4 = Section(L"Radio · 同组互斥，点击已选不取消");
+    Layout(s4, L, y, W); y += 24.f;
     x = L;
     Radio* radios[3] = {};
     for (int i = 0; i < 3; ++i) {
@@ -384,7 +395,7 @@ void BuildInput() {
         rd->SetLabel(i == 0 ? L"按周" : (i == 1 ? L"按月" : L"按年"));
         if (i == 1) rd->SetChecked(true);
         Size want = rd->Measure(Size{ 160.f, 40.f }, &g.r);
-        rd->Arrange(Rect(x, y, want.w, want.h));
+        rd->Arrange(Rect(x, y, want.w, 20.f));
         x += want.w + 24.f;
         radios[i] = rd;
     }
@@ -393,60 +404,97 @@ void BuildInput() {
             for (auto* r2 : radios) if (r2 != r1) r2->SetChecked(false);
         });
     }
-    y += 44.f;
+    {
+        auto* rd = Add(new Radio());
+        rd->SetLabel(L"禁用");
+        rd->SetChecked(true);
+        rd->SetStateBit(ControlState::Disabled, true);
+        Size want = rd->Measure(Size{ 160.f, 40.f }, &g.r);
+        rd->Arrange(Rect(x, y, want.w, 20.f));
+    }
+    y += 20.f + 14.f;
 
     // ---- Switch ----
-    auto* s5 = Section(L"Switch（点击切换，滑块带减速过渡）");
-    Layout(s5, L, y, W); y += 26.f;
+    auto* s5 = Section(L"Switch · 关 / 开 / 禁用，滑块减速过渡");
+    Layout(s5, L, y, W); y += 24.f;
     x = L;
     for (int i = 0; i < 3; ++i) {
         auto* sw = Add(new Switch());
         if (i == 1) sw->SetOn(true);
         if (i == 2) sw->SetStateBit(ControlState::Disabled, true);
         Size want = sw->Measure(Size{ 80.f, 40.f }, &g.r);
-        sw->Arrange(Rect(x, y, want.w, want.h));
+        sw->Arrange(Rect(x, y, want.w, 20.f));
         x += want.w + 24.f;
     }
-    y += 44.f;
+    y += 20.f + 14.f;
 
     // ---- Slider ----
-    auto* s6 = Section(L"Slider（点击定位 / 拖动 / Shift + 方向键）");
-    Layout(s6, L, y, W); y += 26.f;
-    auto* sl = Add(new Slider());
-    sl->SetRange(0.f, 100.f);
-    sl->SetValue(0.35f);
-    Layout(sl, L, y, 320.f, 24.f);
-    y += 46.f;
+    auto* s6 = Section(L"Slider · 点击定位 / 拖动 / Shift + 方向键");
+    Layout(s6, L, y, W); y += 24.f;
+    {
+        auto* sl = Add(new Slider());
+        sl->SetRange(0.f, 100.f);
+        sl->SetValue(0.35f);
+        sl->Arrange(Rect(L, y, 420.f, 32.f));
+
+        auto* val = Add(new Text());
+        val->SetSecondary(true);
+        val->Arrange(Rect(L + 440.f, y + 6.f, 48.f, 20.f));
+        auto showVal = [val](float v01) {
+            wchar_t buf[32];
+            swprintf_s(buf, L"%d", (int)(v01 * 100.f + 0.5f));
+            val->SetText(buf);
+            val->Invalidate();
+        };
+        showVal(sl->Value());
+        sl->SetOnChange([showVal](float v01) { showVal(v01); });
+    }
+    y += 32.f + 12.f;
 
     // ---- Rating ----
-    auto* s7 = Section(L"Rating（悬停预览，点击落定）");
-    Layout(s7, L, y, W); y += 26.f;
-    auto* rt = Add(new Rating());
-    rt->SetValue(3);
+    auto* s7 = Section(L"Rating · 悬停预览，点击落定");
+    Layout(s7, L, y, W); y += 24.f;
     {
         uint32_t on = 0, off = 0;
-        g_icons.Glyph(L"star_24_filled", &on, true);
-        g_icons.Glyph(L"star_24_regular", &off, false);
-        rt->SetGlyphs(on, off);
+        g_icons.Glyph(L"star_24_filled", &on);
+        g_icons.Glyph(L"star_24_regular", &off);
+
+        float rx = L;
+        for (int v = 3; v <= 5; v += 2) {
+            auto* rt = Add(new Rating());
+            rt->SetValue(v);
+            rt->SetGlyphs(on, off);
+            rt->Arrange(Rect(rx, y, 140.f, 24.f));
+            rx += 152.f;
+        }
+        auto* ro = Add(new Rating());
+        ro->SetValue(4);
+        ro->SetGlyphs(on, off);
+        ro->SetStateBit(ControlState::Disabled, true);
+        ro->Arrange(Rect(rx, y, 140.f, 24.f));
     }
-    Layout(rt, L, y, 240.f, 24.f);
-    y += 46.f;
+    y += 24.f + 14.f;
 
     // ---- Input ----
-    auto* s8 = Section(L"Input（可输入 / 选区 / Ctrl+A·C·X·V / 双击选词 / IME 组字）");
-    Layout(s8, L, y, W); y += 26.f;
-    auto* in1 = Add(new Input());
-    in1->SetPlaceholder(L"点这里，然后随便打点字…");
-    in1->SetText(L"\u4E2D\u6587 AB \u4F60\u597D");
-    Layout(in1, L, y, 340.f, 32.f);
-    y += 44.f;
-    auto* in2 = Add(new Input());
-    in2->SetPlaceholder(L"这个禁用");
-    in2->SetStateBit(ControlState::Disabled, true);
-    Layout(in2, L, y, 340.f, 32.f);
-    y += 44.f;
+    auto* s8 = Section(L"Input · 占位 / 已有文本 / 禁用；支持选区、Ctrl+A·C·X·V、双击选词、IME 组字");
+    Layout(s8, L, y, W); y += 24.f;
+    {
+        auto* in0 = Add(new Input());
+        in0->SetPlaceholder(L"点这里，然后随便打点字…");
+        in0->Arrange(Rect(L, y, 480.f, 32.f));
+        y += 32.f + 10.f;
 
+        auto* in1 = Add(new Input());
+        in1->SetText(L"中文 AB 你好，光标可以移动");
+        in1->Arrange(Rect(L, y, 480.f, 32.f));
+        y += 32.f + 10.f;
 
+        auto* in2 = Add(new Input());
+        in2->SetPlaceholder(L"这个禁用");
+        in2->SetStateBit(ControlState::Disabled, true);
+        in2->Arrange(Rect(L, y, 480.f, 32.f));
+        y += 32.f;
+    }
 }
 
 // 第三页：WinUI 按钮家族 + 字段家族

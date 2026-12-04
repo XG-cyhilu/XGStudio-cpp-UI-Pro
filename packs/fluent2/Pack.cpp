@@ -142,7 +142,7 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("button.focusRing", Color::Hex(0xFF1B1B1B), P);
     theme.SetNumber("button.paddingH", 12.0, P);
     theme.SetNumber("button.minHeight", 32.0, P);
-    theme.SetNumber("button.gap", 8.0, P);
+    theme.SetNumber("button.gap", 10.0, P);
     theme.SetNumber("button.icon.size", 16.0, P);
     theme.SetNumber("button.font.size", 14.0, P);
     theme.SetNumber("button.font.weight", 400.0, P);
@@ -224,7 +224,7 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("switch.track.on.hover", Color::Hex(0xFF115EA3), P);
     theme.SetColor("switch.track.on.pressed", Color::Hex(0xFF0C3B5E), P);
     theme.SetColor("switch.track.disabled", Color::Hex(0xFFE5E5E5), P);
-    theme.SetColor("switch.thumb", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("switch.thumb", Color::Hex(0xFF5C5C5C), P);
     theme.SetColor("switch.thumb.on", Color::Hex(0xFFFFFFFF), P);
     theme.SetColor("switch.thumb.disabled", Color::Hex(0xFF9E9E9E), P);
     theme.SetColor("switch.border", Color::Hex(0xFF868686), P);

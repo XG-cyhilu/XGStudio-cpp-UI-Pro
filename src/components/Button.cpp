@@ -74,8 +74,21 @@ Size Button::Measure(const Size& available, Renderer* renderer) {
         }
     }
     if (glyph_) {
-        if (!text_.empty()) w += gap_ + iconSize_;
-        else w += iconSize_;
+        // 图标实际字形宽度常常大于 iconSize_（字体 advance 比设计框宽），
+        // 按 iconSize_ 推进会让图标压到文字上，这里一律取实测值。
+        float iw = iconSize_;
+        if (renderer) {
+            TextSpec g;
+            const std::wstring& reg = renderer->FamilyOfFile(iconFileRegular_);
+            const std::wstring& fill = renderer->FamilyOfFile(iconFileFilled_);
+            g.family = glyphFilled_ ? (fill.empty() ? reg : fill) : (reg.empty() ? fill : reg);
+            if (g.family.empty()) g.family = detail::PickIconFont(*renderer, L"");
+            g.size = iconSize_;
+            std::wstring ch(1, (wchar_t)glyph_);
+            uint32_t gh = renderer->AddText(ch, g, iconSize_ * 2.f);
+            iw = (std::max)(iw, renderer->TextBounds(gh).w);
+        }
+        w += text_.empty() ? iw : gap_ + iw;
     }
     w = (std::min)(w, available.w);
     return Size{ w, (std::min)(h, available.h) };
@@ -101,7 +114,7 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     // 焦点环：贴边外扩 2，Fluent 是双环，这里先用单环顶住
     if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
 
-    // 内容（图标 + 文本）整体居中
+    // 内容（图标 + 文本）整体居中；图标宽取实测，避免和文字打架
     float contentW = 0.f;
     Rect tb;
     uint32_t th = 0;
@@ -110,11 +123,10 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
         tb = renderer.TextBounds(th);
         contentW += tb.w;
     }
-    float iconW = glyph_ ? iconSize_ : 0.f;
-    if (glyph_ && !text_.empty()) contentW += gap_ + iconW;
-    else contentW += iconW;
 
-    float x = rect_.x + (rect_.w - contentW) * 0.5f;
+    uint32_t gh = 0;
+    Rect gb;
+    float iconW = 0.f;
     if (glyph_) {
         TextSpec g;
         const std::wstring& reg = renderer.FamilyOfFile(iconFileRegular_);
@@ -124,10 +136,17 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
         g.size = iconSize_;
         g.align = 1;
         std::wstring ch(1, (wchar_t)glyph_);
-        uint32_t gh = renderer.AddText(ch, g, iconSize_ * 2.f);
-        Rect gb = renderer.TextBounds(gh);
-        dl.Text(gh, Rect(x, detail::CenterY(rect_, gb.h), iconSize_, gb.h), fg);
-        x += iconW + (text_.empty() ? 0.f : gap_);
+        gh = renderer.AddText(ch, g, iconSize_ * 2.f);
+        gb = renderer.TextBounds(gh);
+        iconW = (std::max)(iconSize_, gb.w);
+        contentW += iconW;
+        if (!text_.empty()) contentW += (std::max)(gap_, 8.f);
+    }
+
+    float x = rect_.x + (rect_.w - contentW) * 0.5f;
+    if (gh) {
+        dl.Text(gh, Rect(x, detail::CenterY(rect_, gb.h), iconW, gb.h), fg);
+        x += iconW + (text_.empty() ? 0.f : (std::max)(gap_, 8.f));
     }
     if (th) dl.Text(th, Rect(x, detail::CenterY(rect_, tb.h), tb.w + 1.f, tb.h), fg);
 }
