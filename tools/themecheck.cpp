@@ -31,7 +31,7 @@ class Probe : public Control {
 public:
     Probe() : Control("Button") {}
 
-    Size Measure(const Size& available) override {
+    Size Measure(const Size& available, Renderer*) override {
         return Size{ available.w < 100.f ? available.w : 100.f, 32.f };
     }
     void Paint(Renderer&, DrawList&, const StyleSnapshot&) override {}

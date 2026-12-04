@@ -101,9 +101,13 @@ public:
     void SettleAnimation();
 
     // ---- 布局 ----
-    virtual Size Measure(const Size& available) = 0;
+    // renderer 允许为空（纯几何组件用不上），文本类组件要靠它量字。
+    virtual Size Measure(const Size& available, Renderer* renderer) = 0;
     virtual void Arrange(const Rect& r) { rect_ = r; }
     const Rect& Bounds() const { return rect_; }
+
+    // 非高度类动画（骨架屏呼吸、Spinner 旋转）：返回 true 表示这一帧需要重绘。
+    virtual bool Tick(float dt) { (void)dt; return false; }
 
     // 脏区：默认就是布局矩形。带阴影的控件必须重写，加上 Renderer::ShadowPad。
     virtual Rect DamageBounds(const Renderer& renderer) const;

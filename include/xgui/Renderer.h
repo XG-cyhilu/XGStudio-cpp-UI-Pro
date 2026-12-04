@@ -75,6 +75,12 @@ public:
 
     // ---- 资源注册（每帧可反复调用，命中返回同一句柄）----
     uint32_t AddText(const std::wstring& text, const TextSpec& spec, float maxWidth = 1e6f);
+    // 系统里有没有这个字体族（图标字体按平台回落时要用）
+    bool HasFontFamily(const wchar_t* family) const;
+    // 把 TTF/OTF 挂成一个私有字体集合（不装进系统）。图标字体走这条路，跨系统版本一致。
+    bool LoadFontFile(const std::wstring& path);
+    // 私有字体集合里的族名（加载成功后由字体本身给出）
+    const std::wstring& LoadedFontFamily() const { return privateFamily_; }
     uint32_t AddShadow(const ShadowSpec& spec);
     // 该阴影规格需要外扩多少才能画全（3σ + 偏移 + 余量）。脏区必须用上它。
     float ShadowPad(uint32_t spec) const;
@@ -161,6 +167,9 @@ private:
 
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
+    // 私有字体集合：图标字体不依赖系统装没装
+    Microsoft::WRL::ComPtr<IDWriteFontCollection> privateColl_;
+    std::wstring privateFamily_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_;
     std::vector<std::wstring> textKeys_;
     std::unordered_map<std::wstring, uint32_t> textIds_;

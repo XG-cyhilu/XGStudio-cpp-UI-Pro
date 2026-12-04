@@ -56,6 +56,59 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("shadow.overlay.sigma", 24.0, P);
     theme.SetNumber("shadow.overlay.dy", 8.0, P);
     theme.SetColor("shadow.color", Color::Hex(0x1A000000), P);
+
+    // ---- M3 地基组件 ----
+    // 文本：字号/字重跟随 core.font，颜色走语义色
+    theme.SetNumber("text.font.size", 14.0, P);
+    theme.SetNumber("text.font.weight", 400.0, P);
+
+    // 图标：系统自带图标字体，Win11 是 Segoe Fluent Icons，Win10 回落 MDL2
+    theme.SetText("icon.font", L"Segoe Fluent Icons", P);
+    theme.SetNumber("icon.size", 16.0, P);
+    theme.SetColor("icon.color", Color::Hex(0xFF1B1B1B), P);
+
+    theme.SetColor("divider.color", Color::Hex(0xFFE0E0E0), P);
+    theme.SetNumber("divider.thickness", 1.0, P);
+    theme.SetNumber("divider.inset", 0.0, P);
+
+    theme.SetColor("badge.bg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("badge.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetNumber("badge.minHeight", 16.0, P);
+    theme.SetNumber("badge.paddingH", 5.0, P);
+    theme.SetNumber("badge.dotSize", 8.0, P);
+    theme.SetNumber("badge.font.size", 11.0, P);
+    theme.SetNumber("badge.font.weight", 600.0, P);
+
+    theme.SetColor("tag.bg", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("tag.bg.hover", Color::Hex(0xFFE6E6E6), P);
+    theme.SetColor("tag.bg.selected", Color::Hex(0xFFE0EBF5), P);
+    theme.SetColor("tag.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("tag.fg.selected", Color::Hex(0xFF0F548C), P);
+    theme.SetNumber("tag.paddingH", 6.0, P);
+    theme.SetNumber("tag.gap", 4.0, P);
+    theme.SetNumber("tag.glyph.size", 10.0, P);
+    theme.SetNumber("tag.font.size", 12.0, P);
+
+    theme.SetColor("avatar.bg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("avatar.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetNumber("avatar.size", 32.0, P);
+    theme.SetNumber("avatar.radius", 4.0, P);
+    theme.SetNumber("avatar.font.size", 14.0, P);
+    theme.SetNumber("avatar.font.weight", 600.0, P);
+
+    theme.SetColor("skeleton.bg", Color::Hex(0xFFE6E6E6), P);
+    theme.SetNumber("skeleton.height", 16.0, P);
+    theme.SetNumber("skeleton.radius", 4.0, P);
+    theme.SetNumber("skeleton.minAlpha", 0.35, P);
+    theme.SetNumber("skeleton.maxAlpha", 0.85, P);
+    theme.SetNumber("skeleton.speed", 1.1, P);
+
+    theme.SetColor("spinner.color", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("spinner.track", Color::Hex(0x16000000), P);
+    theme.SetNumber("spinner.size", 20.0, P);
+    theme.SetNumber("spinner.stroke", 2.0, P);
+    theme.SetNumber("spinner.speed", 540.0, P);
+    theme.SetNumber("spinner.sweep", 270.0, P);
 }
 
 } // namespace xgui

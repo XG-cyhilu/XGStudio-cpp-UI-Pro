@@ -150,7 +150,6 @@ docs/                设计文档与截图
    - 反面教训：不要为了"省一次 blit"去猜缓冲轮转（`presentCount % backCount` 之类），猜错就是把整个窗口闪起来。
 
 ## 11. 开放问题
-
 - 弹层/Drawer 的 z 栈编号规则（与高度分层统一）。
 - MD3 ripple 需要侵入组件内部生命周期，是否单独给 pack 开钩子。
 - 图标：图标字体 vs 矢量；两套字形光学对齐参数。
@@ -164,3 +163,34 @@ docs/                设计文档与截图
 - `include/xgui/packs/Fluent2.h` + `packs/fluent2/Pack.cpp` — 预设包全部以 `Origin::Preset` 写入，可整包不链接。
 - `tools/themecheck.cpp` — 35 项断言：级联优先级、xml 覆盖预设、代码压制 xml 并告警、坏 token 不影响其它 token、热重载、快照命名空间回退、高度过渡时序、空主题可运行。
 - `tools/damagecheck.cpp`：逐帧验证"局部重绘 == 整帧重绘"逐像素一致（40 帧动画 0 差异），另量化悬停阴影对邻卡的影响（右邻 149px、最大灰度差 1，肉眼不可见）。\n- demo 诊断开关：F8 逐帧日志、F9 关阴影、F11 整屏重绘、F12 导出场景位图。\n- demo 已接入：`theme.xml` 放 exe 旁即生效，F5 热重载。`docs/screenshots/theme-radius6.png` 与 `theme-radius12.png` 是同一份 xml 把 `card.radius` 从 6 改成 12 后的对照。
+
+## 13. M3 已落地（2026-12-04）：八件地基组件
+
+组件（`include/xgui/components/*.h`，实现 `src/components/*.cpp`，每个组件一个编译单元）：
+
+| 组件 | 关键点 | 主要 token |
+| --- | --- | --- |
+| Text | 语义色 primary/secondary/disabled；可换行、可对齐；测量靠 `Renderer::AddText` | `text.font.size/weight`、`text.primary/secondary/disabled` |
+| Icon | 走 **Fluent 官方图标字体**（私有集合），不依赖系统字体；缺字体才回落 Segoe MDL2 / UI Symbol | `icon.font/size/color` |
+| Divider | 水平/垂直、粗细、缩进 | `divider.color/thickness/inset` |
+| Badge | 空内容退化成圆点；计数徽标自适应宽度 | `badge.bg/fg/minHeight/paddingH/dotSize/font.*` |
+| Tag | rest / hover / selected 三档底色，可带关闭字形 | `tag.bg`、`tag.bg.hover/selected`、`tag.fg(.selected)`、`tag.paddingH/gap/glyph.size` |
+| Avatar | 圆/圆角方；缩写位；可单独指定底色 | `avatar.size/radius/bg/fg/font.*` |
+| Skeleton | 呼吸用亮度脉动近似（不需要渐变笔刷），`Tick` 返回脏标记 | `skeleton.bg/height/radius/minAlpha/maxAlpha/speed` |
+| Spinner | 折线拼弧，零路径几何缓存；`Tick` 推进角度 | `spinner.color/track/size/stroke/speed/sweep` |
+
+基础设施随 M3 一起补的：
+
+- `Control::Measure(const Size&, Renderer*)` —— 文本类组件必须能拿渲染器量字；`Control::Tick(float)` —— 非高度类动画（骨架呼吸、Spinner 旋转）的统一入口。
+- `Renderer::HasFontFamily` / `LoadFontFile` / `LoadedFontFamily` —— 用 `IDWriteFactory5` + `IDWriteFontSetBuilder` 把 TTF 挂成私有字体集合（不装系统）；`CreateTextFormat` 的第二个参数传私有集合即可。
+- `IconSet`（`include/xgui/IconSet.h`）—— 读 `FluentSystemIcons-Regular.json` 的 name→codepoint 扁平表，`Glyph("add_24_regular")` 直接取码位。
+- demo 目标 `XGUIGallery`（`demo/gallery.cpp`）：八件组件同屏验收，Spinner/Skeleton 会动，Tag 可悬停。exe 旁放 `icons.ttf` + `icons.json` 即启用官方图标字体。
+- 预设包新增全部 M3 token（都是 `Origin::Preset`，可被 xml / 代码覆盖）。
+- 截图：`docs/screenshots/m3-components.png`。
+
+踩坑：
+
+1. **缺字体时 DWrite 画的是豆腐块，宽度不为 0**，靠"量出来宽度是 0 就回落"永远不触发 —— 必须查系统字体表（`FindFamilyName`）。Win10 LTSC 没有 `Segoe Fluent Icons`，只有 `Segoe MDL2 Assets`。
+2. `IDWriteFontSetBuilder` 只有 `AddFontFaceReference`；路径版 `AddFontFile(const WCHAR*)` 在 **`IDWriteFontSetBuilder2`** 上；`IDWriteFontSetBuilder1::AddFontFile` 收的是 `IDWriteFontFile*`。要路径加载就得先 `CreateFontFileReference` 再塞给 builder1。
+3. 私有字体族名必须从字体本身读（`GetFamilyNames`），不能自己编，否则 `CreateTextFormat` 找不到。
+

@@ -6,8 +6,53 @@
 #include "xgui/Renderer.h"
 
 #include <dwrite_1.h>
+#include <dwrite_3.h>
 
 namespace xgui {
+
+bool Renderer::LoadFontFile(const std::wstring& path) {
+    if (!dwrite_) return false;
+
+    Microsoft::WRL::ComPtr<IDWriteFactory5> f5;
+    if (FAILED(dwrite_.As(&f5)) || !f5) return false;
+
+    Microsoft::WRL::ComPtr<IDWriteFontSetBuilder1> builder;
+    if (FAILED(f5->CreateFontSetBuilder(&builder)) || !builder) return false;
+
+    // builder1 只吃 IDWriteFontFile*，路径版在 builder2 上，这里自己开文件引用
+    Microsoft::WRL::ComPtr<IDWriteFontFile> file;
+    if (FAILED(f5->CreateFontFileReference(path.c_str(), nullptr, &file))) return false;
+    if (FAILED(builder->AddFontFile(file.Get())) || !builder) return false;
+
+    Microsoft::WRL::ComPtr<IDWriteFontSet> set;
+    if (FAILED(builder->CreateFontSet(&set)) || !set) return false;
+
+    Microsoft::WRL::ComPtr<IDWriteFontCollection1> coll1;
+    if (FAILED(f5->CreateFontCollectionFromFontSet(set.Get(), &coll1)) || !coll1) return false;
+
+    // 族名由字体自己给，不猜
+    std::wstring family;
+    Microsoft::WRL::ComPtr<IDWriteFontFamily> fam;
+    if (SUCCEEDED(coll1->GetFontFamily(0, &fam)) && fam) {
+        Microsoft::WRL::ComPtr<IDWriteLocalizedStrings> names;
+        if (SUCCEEDED(fam->GetFamilyNames(&names)) && names) {
+            UINT32 index = 0, len = 0;
+            BOOL exists = FALSE;
+            names->FindLocaleName(L"en-us", &index, &exists);
+            if (!exists) index = 0;
+            if (SUCCEEDED(names->GetStringLength(index, &len)) && len < 128) {
+                wchar_t buf[128] = {};
+                if (SUCCEEDED(names->GetString(index, buf, len + 1))) family = buf;
+            }
+        }
+    }
+    if (family.empty()) return false;
+
+    privateColl_ = coll1;
+    privateFamily_ = family;
+    formats_.clear();   // 族名可能撞上系统字体，缓存必须重来
+    return true;
+}
 
 namespace {
 
@@ -26,8 +71,13 @@ IDWriteTextFormat* Renderer::Format(const TextSpec& spec) {
     auto it = formats_.find(key);
     if (it != formats_.end()) return it->second.Get();
 
+    // 私有字体集合命中时才传它，其余走系统集合
+    IDWriteFontCollection* coll = nullptr;
+    if (privateColl_ && !privateFamily_.empty() && spec.family == privateFamily_)
+        coll = privateColl_.Get();
+
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
-    if (FAILED(dwrite_->CreateTextFormat(spec.family.c_str(), nullptr,
+    if (FAILED(dwrite_->CreateTextFormat(spec.family.c_str(), coll,
                                          (DWRITE_FONT_WEIGHT)spec.weight,
                                          DWRITE_FONT_STYLE_NORMAL,
                                          DWRITE_FONT_STRETCH_NORMAL,
@@ -90,6 +140,17 @@ uint32_t Renderer::AddText(const std::wstring& text, const TextSpec& spec, float
     layouts_[key] = layout;
     textIds_[key] = id;
     return id;
+}
+
+bool Renderer::HasFontFamily(const wchar_t* family) const {
+    if (!dwrite_ || !family) return false;
+    IDWriteFontCollection* collection = nullptr;
+    if (FAILED(dwrite_->GetSystemFontCollection(&collection, FALSE)) || !collection) return false;
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    collection->FindFamilyName(family, &index, &exists);
+    collection->Release();
+    return exists != FALSE;
 }
 
 Rect Renderer::TextBounds(uint32_t handle) const {

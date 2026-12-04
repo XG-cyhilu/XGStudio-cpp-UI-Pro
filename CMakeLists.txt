@@ -22,7 +22,17 @@ set(XGUI_SOURCES
     src/Shadow.cpp
     src/Theme.cpp
     src/Style.cpp
-    src/Control.cpp)
+    src/Control.cpp
+    src/IconSet.cpp
+    # M3 地基组件
+    src/components/Text.cpp
+    src/components/Icon.cpp
+    src/components/Divider.cpp
+    src/components/Badge.cpp
+    src/components/Tag.cpp
+    src/components/Avatar.cpp
+    src/components/Skeleton.cpp
+    src/components/Spinner.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})
@@ -67,6 +77,12 @@ if (XGUI_BUILD_DEMO)
     target_link_libraries(XGUIDemo PRIVATE XGUI::xgui XGUI::fluent2)
     target_compile_definitions(XGUIDemo PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(XGUIDemo PRIVATE /utf-8 /W3 /permissive-)
+
+    # 组件画廊：M3 地基组件的可视化验收页
+    add_executable(XGUIGallery WIN32 demo/gallery.cpp)
+    target_link_libraries(XGUIGallery PRIVATE XGUI::xgui XGUI::fluent2)
+    target_compile_definitions(XGUIGallery PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_options(XGUIGallery PRIVATE /utf-8 /W3 /permissive-)
 
     # 离屏渲染自检：不创建窗口，画一帧输出 PNG
     add_executable(XGUIRenderCheck tools/rendercheck.cpp)

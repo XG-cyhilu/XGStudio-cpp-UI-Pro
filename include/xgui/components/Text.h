@@ -1,0 +1,45 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+//
+// Text：一段文字。字号/字重/颜色全部来自 token，调用点只给内容。
+
+#pragma once
+
+#include "xgui/Control.h"
+#include "xgui/Renderer.h"
+
+#include <string>
+
+namespace xgui {
+
+class Text : public Control {
+public:
+    Text();
+
+    void SetText(std::wstring t) { text_ = std::move(t); }
+    const std::wstring& Content() const { return text_; }
+
+    // 语义色：primary / secondary / disabled（disabled 由状态位触发）
+    void SetSecondary(bool on) { secondary_ = on; }
+    bool Secondary() const { return secondary_; }
+
+    void SetWrap(bool on) { spec_.wrap = on; }
+    void SetAlign(int align) { spec_.align = align; }   // 0 left / 1 center / 2 right
+    void SetMaxWidth(float w) { maxWidth_ = w; }
+    void SetSpec(const TextSpec& s) { spec_ = s; fontFromToken_ = false; }
+    TextSpec& Spec() { return spec_; }
+
+    Size Measure(const Size& available, Renderer* renderer) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    void OnStyleChanged() override;
+
+private:
+    std::wstring text_;
+    TextSpec spec_;
+    float maxWidth_ = 0.f;      // 0 = 不限制（wrap 时用可用宽度）
+    bool secondary_ = false;
+    bool fontFromToken_ = true;
+    Color cPrimary_, cSecondary_, cDisabled_;
+};
+
+} // namespace xgui
