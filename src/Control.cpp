@@ -86,11 +86,13 @@ void Control::SetState(uint32_t bits) {
 
     // 悬停/按下都走连续量，绘制端 Blend，别在状态切换处硬切颜色。
     // 禁用时两个都归零，否则移出禁用控件还会残留半格 hover 底色。
+    // 曲线用 Fluent 2 的 curveDecelerateMid：入口极快、收尾极缓，102/255 之前的
+    // 变化肉眼几乎看不出，正好补上"硬切"到"淡入"之间的观感差。
     const bool dis = (state_ & (uint32_t)ControlState::Disabled) != 0;
     const bool hov = !dis && (state_ & (uint32_t)ControlState::Hovered) != 0;
     const bool prs = !dis && (state_ & (uint32_t)ControlState::Pressed) != 0;
-    hoverM_.Set(hov ? 1.f : 0.f, hoverMs_ / 1000.f, curves::decelerateMin);
-    pressM_.Set(prs ? 1.f : 0.f, pressMs_ / 1000.f, curves::decelerateMin);
+    hoverM_.Set(hov ? 1.f : 0.f, hoverMs_ / 1000.f, curves::decelerateMid);
+    pressM_.Set(prs ? 1.f : 0.f, pressMs_ / 1000.f, curves::decelerateMid);
 
     RecomputeTarget();
     Invalidate();

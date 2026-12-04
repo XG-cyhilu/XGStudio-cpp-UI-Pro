@@ -194,8 +194,9 @@ private:
     // 悬停/按下淡入淡出
     Motion hoverM_;
     Motion pressM_;
-    float hoverMs_ = 100.f;
-    float pressMs_ = 60.f;
+    // 150ms 才看得出"淡"，100ms 基本等于硬切；按下比悬停略短，手感才跟手
+    float hoverMs_ = 150.f;
+    float pressMs_ = 90.f;
     A11yInfo a11y_;
     Control* parent_ = nullptr;
     std::vector<Control*> children_;

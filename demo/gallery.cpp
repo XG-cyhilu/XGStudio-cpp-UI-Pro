@@ -68,6 +68,9 @@ struct Gallery {
     std::unique_ptr<Menu> menu;   // 第 4 页那个"更多操作"菜单，活过 Build
     std::unique_ptr<ToolTip> tip; // 悬停提示（全局一个，复用它）
     Control* tipTarget = nullptr;
+    // 当前的悬停控件。鼠标静止时系统偶尔会补一个假的 WM_MOUSELEAVE，
+    // 光靠消息维护 hover 会"自己掉色"，主循环每帧拿真实光标位置再校正一次。
+    Control* hoverCtrl = nullptr;
     float tipWait = 0.f;
     std::vector<std::pair<Control*, std::wstring>> tips;
     std::unique_ptr<Popover> popover;
@@ -873,6 +876,7 @@ void Build() {
     g.focused = nullptr;
     g.pressedCtrl = nullptr;
     g.tipTarget = nullptr;
+    g.hoverCtrl = nullptr;
     g.tipWait = 0.f;
     g.tips.clear();
     g.contentX = 240.f;
@@ -956,6 +960,7 @@ Control* HitAt(const Point& p) {
 }
 
 void SetHovered(Control* c) {
+    g.hoverCtrl = c;
     Rect damage;
     for (Control* x : g.all) {
         bool want = (x == c);
@@ -1287,6 +1292,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         auto now = std::chrono::steady_clock::now();
         float dt = std::chrono::duration<float>(now - last).count();
         last = now;
+
+        // 用真实光标位置校正悬停状态。鼠标不动的时候收不到 WM_MOUSEMOVE，
+        // 而系统可能补发一个假的 WM_MOUSELEAVE，光靠消息会让 hover 半路掉色。
+        {
+            POINT cur;
+            if (GetCursorPos(&cur) && ScreenToClient(hwnd, &cur)) {
+                Control* live = HitAt(Point((float)cur.x, (float)cur.y));
+                if (live != g.hoverCtrl) SetHovered(live);
+            }
+        }
 
         // 悬停 700ms 才出提示；鼠标一动（tipTarget 变了）上面已经把它收了
         if (g.tipTarget && PopupHost::Instance().Empty() && !(g.tip && g.tip->IsOpen())) {

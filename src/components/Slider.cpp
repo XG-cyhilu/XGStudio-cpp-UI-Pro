@@ -5,10 +5,20 @@
 
 namespace xgui {
 
-Slider::Slider() : Control("slider") {}
+Slider::Slider() : Control("slider") { thumbPos_.Jump(value_); }
 
 void Slider::SetValue(float v01) {
     value_ = Clampf(v01, 0.f, 1.f);
+}
+
+bool Slider::Tick(float dt) {
+    // 真的开始拖了就把弹簧钉在手上，任何滞后都会被当成"不跟手"
+    if (followPointer_) {
+        thumbPos_.Jump(value_);
+        return false;
+    }
+    thumbPos_.SetTarget(value_);
+    return thumbPos_.Tick(dt);
 }
 
 void Slider::OnStyleChanged() {
@@ -52,18 +62,22 @@ void Slider::SetFromX(float x) {
 }
 
 void Slider::OnPointerDown(const Point& p) {
+    followPointer_ = false;   // 先让弹簧把拇指弹过去
     SetStateBit(ControlState::Dragging, true);
     SetFromX(p.x);
 }
 
 void Slider::OnPointerMove(const Point& p) {
-    if (HasState(ControlState::Dragging)) SetFromX(p.x);
+    if (!HasState(ControlState::Dragging)) return;
+    followPointer_ = true;    // 开始拖了，立刻锁死跟随
+    SetFromX(p.x);
 }
 
 void Slider::OnPointerUp(const Point& p) {
     // 指针抬起时可能已经越界，补最后一跳，保证松手位置就是落点
     if (HasState(ControlState::Dragging)) SetFromX(p.x);
     SetStateBit(ControlState::Dragging, false);
+    followPointer_ = false;
 }
 
 void Slider::OnKeyDown(int vk) {
@@ -92,10 +106,12 @@ void Slider::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     float r = t.h * 0.5f;
 
     dl.FillRound(t, r, tc);
-    float fillW = t.w * value_;
+    // 填充与拇指都跟弹簧位置走：点击轨道/按方向键时是滑过去，不是瞬移
+    const float tv = thumbPos_.Value();
+    float fillW = t.w * tv;
     if (fillW > 0.f) dl.FillRound(Rect(t.x, t.y, fillW, t.h), r, fc);
 
-    float cx = t.x + t.w * value_;
+    float cx = t.x + t.w * tv;
     float rad = thumbR_ - 1.f;
     dl.Circle(Point(cx, t.CY()), rad + 1.f, dis ? Color::Hex(0xFFD6D6D6) : thumbBorder_);
     dl.Circle(Point(cx, t.CY()), rad, dis ? Color::Hex(0xFFF0F0F0) : thumb_.Mix(thumbHover_, hovT));

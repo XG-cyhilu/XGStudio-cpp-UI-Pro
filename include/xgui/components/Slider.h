@@ -36,6 +36,7 @@ public:
     Size Measure(const Size& available, Renderer* renderer) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
+    bool Tick(float dt) override;
 
 private:
     void SetFromX(float x);
@@ -44,6 +45,12 @@ private:
     float value_ = 0.5f;
     float min_ = 0.f, max_ = 100.f;
     std::function<void(float)> onChange_;
+
+    // 拇指位置用弹簧追 value_：点击轨道、按方向键是有回弹的滑过去；
+    // 拖动时直接 Jump，一点延迟都不能有（迟滞会被当成"不跟手"）。
+    Spring thumbPos_;
+    // 已经开始拖了才锁死跟随：单纯点一下轨道时让弹簧把它弹过去更好看
+    bool followPointer_ = false;
 
     Color track_, trackHover_, fill_, fillHover_, fillDisabled_, thumb_, thumbBorder_, thumbHover_;
     float trackH_ = 4.f;

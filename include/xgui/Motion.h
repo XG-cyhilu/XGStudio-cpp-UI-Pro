@@ -9,6 +9,8 @@
 #include "xgui/Easing.h"
 #include "xgui/Types.h"
 
+#include <cmath>
+
 namespace xgui {
 
 // Fluent 2 motion token 的时长（毫秒）。
@@ -80,5 +82,45 @@ inline Color Blend(Color rest, Color hover, Color press, float hoverT, float pre
     Color c = rest.Mix(hover, Clampf(hoverT, 0.f, 1.f));
     return c.Mix(press, Clampf(pressT, 0.f, 1.f));
 }
+
+// 弹簧。跟 Motion 的区别：目标变了不会重头计时，而是带着当前速度继续追，
+// 中途改向也不会顿一下，还能过冲。滑块、拖拽这类"跟手"的东西用它。
+struct Spring {
+    float value = 0.f;
+    float target = 0.f;
+    float velocity = 0.f;
+    float stiffness = 220.f;   // 越大越快
+    float damping = 24.f;      // 临界值约 2*sqrt(stiffness)，略小一点才有一点回弹
+
+    void Jump(float v) {
+        value = target = v;
+        velocity = 0.f;
+    }
+    float Value() const { return value; }
+    void SetTarget(float t) { target = t; }
+
+    // 返回这一帧是否还在动
+    bool Tick(float dt) {
+        if (dt <= 0.f) return false;
+        const float eps = 0.0004f;
+        if (std::fabs(value - target) < eps && std::fabs(velocity) < eps) {
+            const bool snap = (value != target);
+            value = target;
+            velocity = 0.f;
+            return snap;
+        }
+        // 半隐式欧拉。dt 一大就发散，按 4ms 切子步兜住。
+        int steps = (int)std::ceil(dt / 0.004f);
+        if (steps < 1) steps = 1;
+        if (steps > 16) steps = 16;
+        const float h = dt / (float)steps;
+        for (int i = 0; i < steps; ++i) {
+            const float a = -stiffness * (value - target) - damping * velocity;
+            velocity += a * h;
+            value += velocity * h;
+        }
+        return true;
+    }
+};
 
 } // namespace xgui
