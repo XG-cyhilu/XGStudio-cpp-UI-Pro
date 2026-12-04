@@ -76,6 +76,8 @@ public:
     // ---- 资源注册（每帧可反复调用，命中返回同一句柄）----
     uint32_t AddText(const std::wstring& text, const TextSpec& spec, float maxWidth = 1e6f);
     uint32_t AddShadow(const ShadowSpec& spec);
+    // 该阴影规格需要外扩多少才能画全（3σ + 偏移 + 余量）。脏区必须用上它。
+    float ShadowPad(uint32_t spec) const;
     Rect TextBounds(uint32_t handle) const;
 
     // ---- 帧 ----
@@ -144,7 +146,7 @@ private:
     Microsoft::WRL::ComPtr<IDCompositionVisual> compVisual_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> scene_;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> sceneTex_;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> back_[2];
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> back_[2];
     Microsoft::WRL::ComPtr<ID2D1Effect> shadowFx_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeSrc_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeDst_;

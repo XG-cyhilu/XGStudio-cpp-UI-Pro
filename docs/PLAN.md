@@ -1,0 +1,153 @@
+# XGStudio-cpp-UI-Pro 设计文档（PLAN）
+
+> 这份文档就是项目的"记忆"。上下文丢了就靠它恢复：所有已拍板的决策、接口约定、当前进度和已知坑都在这里。
+
+## 1. 定位
+
+XGStudio-cpp-UI 的升级版。Direct2D 1.1（`ID2D1DeviceContext` + D3D11 + DXGI）自绘控件库，两套设计语言（Microsoft Fluent 2 / Google MD3）共用一个核心。
+
+不改的三条底线：
+
+1. **核心零默认**：库本体不内置任何设计值，只提供机制。Fluent2 / MD3 是平级的可选预设包，删掉它们核心仍可编译运行。
+2. **全部由使用者调节**：颜色、圆角、高度、阴影、动效、字体……都能改，且能在运行时改。
+3. **性能与美观优先**：脏区 + 持久 layer 是硬指标，不允许为了简单退化成全量重绘。
+
+## 2. 组件清单（47 个）
+
+Accordion · Avatar · Avatar group · Badge · Breadcrumb · Button · Card · Carousel · Checkbox · Combobox · Dialog · Divider · Drawer · Dropdown · Field · Fluent provider · Icon · Image · Info label · Input · Label · Link · List · Menu · Message bar · Nav · Persona · Popover · Progress bar · Radio group · Rating · Searchbox · Select · Skeleton · Slider · Spin button · Spinner · Switch · Tablist · Tag · Tag picker · Text · Textarea · Toast · Toolbar · Tooltip · Tree
+
+依赖顺序排期（不按字母序）：
+
+1. 地基：Fluent provider、Text、Icon、Divider、Skeleton、Spinner、Badge、Tag、Avatar、Avatar group、Image
+2. 输入：Label、Field、Info label、Input、Textarea、Searchbox、Checkbox、Radio group、Switch、Slider、Spin button、Rating、Button、Link
+3. 选择器/弹层：Select、Combobox、Dropdown、Menu、Popover、Tooltip、Tag picker、Toast、Message bar
+4. 结构与导航：Card、Accordion、Tablist、List、Tree、Breadcrumb、Nav、Toolbar、Progress bar
+5. 重型：Dialog、Drawer、Carousel
+
+## 3. "高度"（elevation）的定义
+
+**不是枚举，是浮点数 + 使用者定义的阴影规格。**
+
+```cpp
+struct ShadowLayer { float sigma; float dx, dy; Color color; };
+struct ShadowSpec  { ShadowLayer layers[3]; int count; };
+```
+
+- 悬停加高、按下减高、阴影偏移、层数，全部由使用者决定，库不预设 `hover +1 / press -1`。
+- 库只负责"我现在 hover 了"，把状态暴露出去；"状态→高度"是使用者写的策略。
+- 策略支持**按组件名合并覆盖**：`Set("Button", policy)`、`Set("Button/primary", policy)`，精确名 > 组件名 > 全局默认。
+- 投影同时承载：阴影 + 表面着色（MD3 tint）+ 描边，两者都能关掉。
+
+## 4. 配置级联（预设 < xml < cpp）
+
+```
+Origin::Preset = 0  <  Origin::Xml = 1  <  Origin::Code = 2
+```
+
+- 同一 token 多次写入按 Origin 优先级取值，同源内后写覆盖先写。
+- Code 层写过某 token，Xml 对该 token 的修改被永久压制，且**必须告警**（"已由代码声明，xml 值被忽略"）。
+- 类型校验失败丢弃该值、保留上一个有效值，不能让一行 xml 崩掉整片 UI。
+- 解析结果**快照化**：控件在样式失效时生成不可变 resolved style，绘制只读快照，不在帧里查表/比字符串。
+- xml 支持热重载：重建快照 → 整树标脏。
+- token 带包名空间：`fluent2.radius.control`、`md3.shape.corner`、`core.motion.*`。不做"通用语义名硬映射"，那会变成第三种语言。
+
+## 5. 两套设计语言
+
+- 目录上 `core/` 与 `packs/fluent2`、`packs/md3` 平级，可同时链接、运行时可切换、同进程开两个窗口各用一套。
+- 核心头文件不允许 include 任何 pack，不允许出现任何一方的常量。
+- "md3 / fluent2 完全分家、只共用渲染器"是兜底方案，默认不用。
+- 差异维度进 token：颜色角色、状态层（MD3 8/10/10/16%）、动效曲线与时长、字体、图标字体（FluentSystemIcons / Material Symbols）、组件变体（MD3 五态按钮）。
+
+## 6. 渲染器（Gfx）
+
+### 6.1 设备与呈现
+
+- D3D11 硬件设备（WARP 兜底），`ID2D1Device` + `ID2D1DeviceContext`，一个 D2D device 服务多个窗口。
+- 合成交换链（`CreateSwapChainForComposition`、`PREMULTIPLIED`、FLIP_SEQUENTIAL、双缓冲）+ DirectComposition；普通 `CreateSwapChainForHwnd` 作为兜底路径。
+- 呈现不走 D2D：场景纹理 → `CopySubresourceRegion` 脏区拷进后备缓冲。原因：合成交换链后备缓冲用 `CreateBitmapFromDxgiSurface` 会返回 `E_INVALIDARG`。
+
+### 6.2 帧模型（性能命门）
+
+1. 一块**跨帧保留的场景位图**（`D2D1_BITMAP_OPTIONS_TARGET`，背后是自有 D3D 纹理，便于截图回读）。
+2. 每帧只重绘脏区（含阴影外扩、动画区域）。
+3. 每个后备缓冲各自累积"自上次写入以来"的脏区；呈现时只拷自己那一份，然后清空。
+4. **阴影必须在 `BeginDraw` 之前预烘焙**：烘焙要切渲染目标，在 BeginDraw 里切会 `D2DERR_WRONG_STATE`，整帧后续命令全丢。
+
+### 6.3 命令层（封装）
+
+控件和设计语言只写 POD 命令，拿不到设备上下文：
+
+```cpp
+struct Cmd { Op op; uint32_t a, b; float f[8]; Color color; };
+```
+
+- 命令存句柄（文本/阴影/几何），不存 `std::wstring`、不存 COM 指针。
+- 每帧复用同一块命令内存，稳态零堆分配。
+- 文本、画笔、圆角裁剪几何、effect 实例全部缓存，绝不在帧循环里 `CreateEffect`。
+- 阴影按 `(规格, 圆角, 尺寸)` 烘焙缓存，LRU 上限 96；动画只缩放绘制，不重烘。
+
+### 6.4 性能契约（CI 门槛）
+
+- 稳态（无动画无输入）：单帧 CPU ≤ 1ms，堆分配 0。
+- 悬停动画：帧预算 8.3ms（120Hz 余量）。
+- 阴影缓存命中率 ≥ 95%；冷启动烘焙 ≤ 50ms。
+- 固定压测场景：500 卡网格、万节点 Tree、长列表滚动 + 弹层。
+- 空闲 GPU 占用 0（没动画就不 present）。
+
+## 7. 布局 / 输入 / 无障碍
+
+- 自研约束式布局（Stack + 约束 + DirectWrite 测量），47 个组件共用。
+- 命中测试用几何 `FillContainsPoint` + 命中扩展（2~4px），阴影不参与命中。
+- 焦点顺序显式注册，不靠坐标推算。
+- 无障碍：**元数据进核心**（role/name/value/state/父子/矩形），UIA 服务端后置；Toast/Message bar 预留 live region，Dialog/Drawer 预留 modality。
+
+## 8. 目录结构（目标）
+
+```
+include/xgui/        公开头：Types, DrawList, Renderer, Theme, Layout, Control…
+src/                 DrawList/Gfx/Paint/Text/Shadow + 后续 TokenStore/Layout/Controls
+packs/fluent2/       预设包（独立编译单元）
+packs/md3/
+demo/                演示程序
+tools/               自检（离屏渲染、token 对比度、布局检查）
+docs/                设计文档与截图
+```
+
+## 9. 里程碑
+
+- **M1 渲染器内核**（完成）：设备/交换链/DComp、场景位图、每缓冲脏区、D3D 部分拷贝、命令层、文本/阴影缓存、画笔与裁剪栈、离屏 PNG 自检。
+- **M2 Token 与控件基类**（进行中）：TokenStore 三级级联、xml 解析与热重载、设计语言包接口、Control 基类（样式快照/状态机/无障碍元数据/布局约束）。
+- **M3 地基组件**：Text/Icon/Divider/Badge/Tag/Avatar/Skeleton/Spinner。
+- **M4 输入组件**：Button/Link/Input/Checkbox/Radio/Switch/Slider/Rating/Spin/Search/Field。
+- **M5 弹层与选择器**：Popover/Tooltip/Menu/Dropdown/Select/Combobox/Toast/Message bar/Tag picker。
+- **M6 结构导航**：Card/Accordion/Tablist/List/Tree/Breadcrumb/Nav/Toolbar/Progress。
+- **M7 重型**：Dialog/Drawer/Carousel。
+- **M8 收尾**：UIA、性能压测、两套预设打磨、示例应用。
+
+## 10. 决策记录（含踩过的坑）
+
+| 问题 | 结论 |
+| --- | --- |
+| 脏区 + layer 保留？ | 必须保留，性能测试硬指标 |
+| DirectComposition？ | 从第一天就用，per-pixel alpha / 无 resize 闪白 / DWM 合成 |
+| 阴影默认策略 | 预烘焙 + 动画缩放近似，量化档位作为可选精度模式 |
+| 渲染器对外 | 封装成 DrawList，语言包只写命令 |
+| 无障碍 | 元数据进核心，UIA 后置 |
+| 状态→高度覆盖粒度 | 按组件名合并覆盖（`Button`、`Button/primary`） |
+
+已踩：
+
+1. `WNDCLASSEXW` 忘写 `cbSize` → `RegisterClassEx` 失败 → 进程 exit 1，窗口不出现。
+2. 合成交换链后备缓冲 `CreateBitmapFromDxgiSurface` → `E_INVALIDARG`（0x80070057）。改走 D3D 拷贝。
+3. 阴影懒烘焙在 `BeginDraw` 内切目标 → `D2DERR_WRONG_STATE`（0x88990001），后续命令全丢。改成绘制前预扫描。
+4. `Rect::Intersects` 的 `!(a||b||c||d)` 写法在 MSVC 19.44 下结果与手算不一致（实测 method=0 / manual=1）。已换成 `x < o.x+o.w && …` 标准写法。**其它同类取反写法要复查。**
+5. 脏区必须包含**阴影外扩**（约 3σ + |offset| + 2），否则抬升/回落会残留幽灵阴影，看起来像旁边的卡片也在浮。
+6. `GetCurrentBackBufferIndex` 在 `IDXGISwapChain3`（dxgi1_4.h），不在 2 上。
+7. `GetWindowRect` 截图会把 Windows 隐形调整边框（约 8px）算进去，画面边缘那圈"残影"是桌面，不是渲染 bug。
+
+## 11. 开放问题
+
+- 弹层/Drawer 的 z 栈编号规则（与高度分层统一）。
+- MD3 ripple 需要侵入组件内部生命周期，是否单独给 pack 开钩子。
+- 图标：图标字体 vs 矢量；两套字形光学对齐参数。
+- 文本批处理：同 format 的 layout 合并提交，目标把整帧 1.9ms 再砍一半。

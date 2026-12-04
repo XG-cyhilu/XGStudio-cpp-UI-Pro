@@ -10,8 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstdio>
-#include <vector>
+#include <cmath>
 
 using namespace xgui;
 
@@ -25,8 +24,8 @@ const Color kAccent = Color::Hex(0xFF0F6CBD);
 const Color kBorder = Color::Hex(0xFFE4E4E4);
 
 struct Card {
-    Rect rect;
-    float level = 0.f;       // 当前高度 0..2
+    Rect rect;           // 布局矩形（不随高度变化）
+    float level = 0.f;   // 当前高度，范围由使用者定义
     float target = 0.f;
     uint32_t title = 0;
     uint32_t body = 0;
@@ -40,7 +39,7 @@ struct App {
     int hot = -1;
     float dpi = 96.f;
     bool anim = false;
-    std::wstring title = L"XGStudio UI Pro";
+    bool tracking = false;
 };
 
 App g;
@@ -59,10 +58,8 @@ void BuildCards() {
     int count = 12;
     for (int i = 0; i < count; ++i) {
         int col = i % cols, row = i / cols;
-        float x = margin + col * (cw + gap);
-        float y = 72.f + row * (ch + gap);
         Card c;
-        c.rect = Rect(x, y, cw, ch);
+        c.rect = Rect(margin + col * (cw + gap), 72.f + row * (ch + gap), cw, ch);
         c.title = g.r.AddText(L"卡片 " + std::to_wstring(i + 1), ts, cw - 32.f);
         c.body = g.r.AddText(L"高度由使用者定义，悬停 +1、按下 -1。", bs, cw - 32.f);
         g.cards.push_back(c);
@@ -70,11 +67,11 @@ void BuildCards() {
 }
 
 void PaintCard(const Card& c, float level) {
-    float lift = level * 6.f;                    // 抬升位移
+    float lift = level * 6.f;
     Rect rc = c.rect;
     rc.y -= lift;
     uint32_t sid = g.sh[level <= 0.5f ? 0 : (level <= 1.5f ? 1 : 2)];
-    g.dl.Shadow(rc, 6.f, sid, 1.f);
+    g.dl.Shadow(rc, 6.f, sid);          // 阴影必须先于本体绘制
     g.dl.FillRound(rc, 6.f, kSurface);
     g.dl.Text(c.title, Rect(rc.x + 16.f, rc.y + 16.f, rc.w - 32.f, 22.f), kText);
     g.dl.Text(c.body, Rect(rc.x + 16.f, rc.y + 44.f, rc.w - 32.f, 60.f), kTextSecondary);
@@ -84,9 +81,7 @@ void PaintCard(const Card& c, float level) {
 
 void Paint(const Rect& dirty) {
     g.dl.Reset();
-    const Rect client = g.r.ClientRect();
-    g.dl.FillRect(client, kBg);
-
+    g.dl.FillRect(g.r.ClientRect(), kBg);
     for (const Card& c : g.cards) {
         if (!c.rect.Intersects(dirty)) continue;
         PaintCard(c, c.level);
@@ -95,28 +90,40 @@ void Paint(const Rect& dirty) {
     g.r.Present();
 }
 
-Rect DamageAll() { return g.r.ClientRect(); }
-
-void Relayout() {
-    g.r.InvalidateAll();
-    BuildCards();
-    g.dl.Reset();
-    Paint(DamageAll());
-}
+// 阴影外扩 + 抬升位移，脏区必须算进去，否则回落时会残留幽灵阴影
+float DamagePad() { return g.r.ShadowPad(g.sh[2]) + 8.f; }
+Rect DamageOf(const Card& c) { return c.rect.Inflate(DamagePad()); }
 
 void OnHover(int idx) {
     if (idx == g.hot) return;
     Rect damage;
-    if (g.hot >= 0) damage = g.cards[g.hot].rect.Inflate(24.f);
+    if (g.hot >= 0) damage = DamageOf(g.cards[g.hot]);
     g.hot = idx;
     for (Card& c : g.cards) c.target = 0.f;
     if (idx >= 0) {
         g.cards[idx].target = 1.f;
-        damage = damage.Union(g.cards[idx].rect.Inflate(24.f));
+        damage = damage.Union(DamageOf(g.cards[idx]));
     }
     g.anim = true;
     Paint(damage);
-    g.r.Present();
+}
+
+void StepAnimation(float dt) {
+    bool moving = false;
+    Rect damage;
+    for (Card& c : g.cards) {
+        float diff = c.target - c.level;
+        if (std::abs(diff) < 1e-3f) {
+            c.level = c.target;
+            continue;
+        }
+        float step = dt / 0.16f;    // 160ms 过渡
+        c.level += (diff > 0.f ? 1.f : -1.f) * (std::min)(step, std::abs(diff));
+        damage = damage.Union(DamageOf(c));
+        moving = true;
+    }
+    if (moving) Paint(damage);
+    g.anim = moving;
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -124,12 +131,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND:
         return 1;
     case WM_SIZE:
-        if (wp != SIZE_MINIMIZED) {
+        if (wp != SIZE_MINIMIZED && g.r.Ready()) {
             RECT rc; GetClientRect(hwnd, &rc);
             g.r.Resize((int)(rc.right - rc.left), (int)(rc.bottom - rc.top), g.dpi);
-            BuildCards();
             g.r.InvalidateAll();
-            Paint(DamageAll());
+            BuildCards();
+            Paint(g.r.ClientRect());
         }
         return 0;
     case WM_DPICHANGED: {
@@ -137,10 +144,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         RECT* sug = (RECT*)lp;
         SetWindowPos(hwnd, nullptr, sug->left, sug->top, sug->right - sug->left,
                      sug->bottom - sug->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        RECT rc; GetClientRect(hwnd, &rc);
-        g.r.Resize((int)(rc.right - rc.left), (int)(rc.bottom - rc.top), g.dpi);
-        BuildCards();
-        Paint(DamageAll());
+        if (g.r.Ready()) {
+            RECT rc; GetClientRect(hwnd, &rc);
+            g.r.Resize((int)(rc.right - rc.left), (int)(rc.bottom - rc.top), g.dpi);
+            g.r.InvalidateAll();
+            BuildCards();
+            Paint(g.r.ClientRect());
+        }
         return 0;
     }
     case WM_MOUSEMOVE: {
@@ -149,12 +159,22 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         Point dp(p.x / scale, p.y / scale);
         int hit = -1;
         for (size_t i = 0; i < g.cards.size(); ++i)
-            if (g.cards[i].rect.Contains(dp)) hit = (int)i;
-        if (hit != g.hot) OnHover(hit);
+            if (g.cards[i].rect.Contains(dp)) { hit = (int)i; break; }
+        OnHover(hit);
+        if (!g.tracking) {
+            TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
+            TrackMouseEvent(&tme);
+            g.tracking = true;
+        }
         return 0;
     }
+    case WM_MOUSELEAVE:
+        g.tracking = false;
+        OnHover(-1);
+        return 0;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) PostQuitMessage(0);
+        if (wp == VK_F12) g.r.SavePng(L"frame.png");   // 调试：导出场景位图
         return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
@@ -170,6 +190,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     WNDCLASSEXW wc = {};
+    wc.cbSize = sizeof(wc);
     wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = WndProc;
     wc.hInstance = inst;
@@ -183,11 +204,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     if (!hwnd) return 1;
 
     if (!g.r.InitWindow(hwnd, true)) {
-        MessageBoxW(hwnd, L"渲染器初始化失败（需要 D3D11 / DirectComposition）", L"XGStudio", MB_ICONERROR);
+        MessageBoxW(hwnd, L"渲染器初始化失败（详细原因见 xgui.log）", L"XGStudio", MB_ICONERROR);
         return 2;
     }
     g.dpi = g.r.Dpi();
 
+    ShadowSpec s0;
+    s0.count = 1;
+    s0.layers[0] = { 2.f, 0.f, 1.f, Color::Black(0.08f) };
     ShadowSpec s1;
     s1.count = 1;
     s1.layers[0] = { 4.f, 0.f, 1.f, Color::Black(0.12f) };
@@ -195,15 +219,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     s2.count = 2;
     s2.layers[0] = { 6.f, 0.f, 2.f, Color::Black(0.16f) };
     s2.layers[1] = { 22.f, 0.f, 8.f, Color::Black(0.12f) };
-    ShadowSpec s0;
-    s0.count = 1;
-    s0.layers[0] = { 2.f, 0.f, 1.f, Color::Black(0.08f) };
     g.sh[0] = g.r.AddShadow(s0);
     g.sh[1] = g.r.AddShadow(s1);
     g.sh[2] = g.r.AddShadow(s2);
 
     BuildCards();
-    Paint(DamageAll());
+    Paint(g.r.ClientRect());
     ShowWindow(hwnd, SW_SHOW);
 
     auto last = std::chrono::steady_clock::now();
@@ -221,28 +242,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         float dt = std::chrono::duration<float>(now - last).count();
         last = now;
 
-        if (g.anim) {
-            bool moving = false;
-            Rect damage;
-            for (Card& c : g.cards) {
-                if (c.level == c.target) continue;
-                float step = dt / 0.16f;   // 160ms 过渡
-                float old = c.level;
-                c.level += (c.target > c.level ? 1.f : -1.f) * std::min(step, std::abs(c.target - c.level));
-                c.level = Clampf(c.level, 0.f, 2.f);
-                if (c.level != old) {
-                    damage = damage.Union(c.rect.Inflate(32.f));
-                    moving = true;
-                }
-            }
-            if (moving) Paint(damage);
-            g.anim = moving;
-        }
-
-        if (!g.anim)
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
-        else
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 8, QS_ALLINPUT);
+        if (g.anim) StepAnimation(dt);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, g.anim ? 8 : 32, QS_ALLINPUT);
     }
 
     CoUninitialize();

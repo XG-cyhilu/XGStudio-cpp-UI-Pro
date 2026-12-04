@@ -59,7 +59,7 @@ struct Rect {
     }
 
     bool Intersects(const Rect& o) const {
-        return !(o.x >= x + w || o.x + o.w <= x || o.y >= y + h || o.y + h <= y);
+        return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h;
     }
 
     Rect Intersect(const Rect& o) const {

@@ -9,6 +9,9 @@
 #include <wincodec.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdarg>
 #include <chrono>
 #include <cstring>
 
@@ -20,6 +23,17 @@ using Microsoft::WRL::ComPtr;
 namespace xgui {
 
 namespace {
+
+// 初始化阶段的失败原因必须能查：直接落盘，不进 GUI
+void XLog(const wchar_t* fmt, ...) {
+    wchar_t buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vswprintf_s(buf, fmt, ap);
+    va_end(ap);
+    FILE* f = _wfopen(L"xgui.log", L"a, ccs=UTF-8");
+    if (f) { fwprintf(f, L"%s\n", buf); fclose(f); }
+}
 
 const D2D1_PIXEL_FORMAT kPixelFormatBGRA =
     D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
@@ -54,12 +68,16 @@ bool Renderer::CreateDevices() {
             hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
                                    D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, _countof(levels),
                                    D3D11_SDK_VERSION, &d3d_, nullptr, &d3dCtx_);
-            if (FAILED(hr)) return false;
+            if (FAILED(hr)) {
+                XLog(L"d3d11 create failed (hw+warp) hr=0x%08lX", (unsigned long)hr);
+                return false;
+            }
+            XLog(L"d3d11 fell back to WARP");
         }
     }
 
     d3d_.As(&dxgiDevice_);
-    if (!dxgiDevice_) return false;
+    if (!dxgiDevice_) { XLog(L"qi IDXGIDevice failed"); return false; }
     {
         Microsoft::WRL::ComPtr<IDXGIDevice1> d1;
         if (SUCCEEDED(dxgiDevice_.As(&d1)) && d1) d1->SetMaximumFrameLatency(1);
@@ -69,16 +87,23 @@ bool Renderer::CreateDevices() {
 #ifdef _DEBUG
     opt.debugLevel = D2D1_DEBUG_LEVEL_INFORMATION;
 #endif
-    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory1),
-                                 &opt, (void**)d2dFactory_.GetAddressOf())))
+    HRESULT hrFactory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                                          __uuidof(ID2D1Factory1), &opt,
+                                          (void**)d2dFactory_.GetAddressOf());
+    if (FAILED(hrFactory)) {
+        XLog(L"d2d1 factory hr=0x%08lX", (unsigned long)hrFactory);
         return false;
+    }
 
-    if (FAILED(d2dFactory_->CreateDevice(dxgiDevice_.Get(), &d2dDevice_))) return false;
-    if (FAILED(d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &dc_))) return false;
+    HRESULT hrDev = d2dFactory_->CreateDevice(dxgiDevice_.Get(), &d2dDevice_);
+    if (FAILED(hrDev)) { XLog(L"d2d create device hr=0x%08lX", (unsigned long)hrDev); return false; }
 
-    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                   (IUnknown**)dwrite_.GetAddressOf())))
-        return false;
+    HRESULT hrCtx = d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &dc_);
+    if (FAILED(hrCtx)) { XLog(L"d2d create context hr=0x%08lX", (unsigned long)hrCtx); return false; }
+
+    HRESULT hrDw = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                       (IUnknown**)dwrite_.GetAddressOf());
+    if (FAILED(hrDw)) { XLog(L"dwrite hr=0x%08lX", (unsigned long)hrDw); return false; }
 
     // 阴影效果实例常驻，绝不进帧循环
     if (SUCCEEDED(dc_->CreateEffect(CLSID_D2D1Shadow, &shadowFx_)) && shadowFx_) {
@@ -93,17 +118,28 @@ bool Renderer::InitWindow(HWND hwnd, bool useComp) {
     offscreen_ = false;
     if (!CreateDevices()) return false;
 
-    UINT w = 0, h = 0;
     RECT rc;
     GetClientRect(hwnd, &rc);
-    w = (UINT)(rc.right - rc.left);
-    h = (UINT)(rc.bottom - rc.top);
+    int cw = (int)(rc.right - rc.left);
+    int chh = (int)(rc.bottom - rc.top);
     float dpi = 96.f;
     if (hwnd) dpi = (float)GetDpiForWindow(hwnd);
     if (dpi <= 0.f) dpi = 96.f;
 
-    if (!CreateSwapchain()) return false;
-    if (!RecreateSize((int)w, (int)h, dpi)) return false;
+    // 先把尺寸/DPI 落定，交换链一次建到正确尺寸，避免 1x1 再 ResizeBuffers
+    pxW_ = cw > 0 ? cw : 1;
+    pxH_ = chh > 0 ? chh : 1;
+    dpi_ = dpi;
+
+    if (!CreateSwapchain()) {
+        XLog(L"CreateSwapchain failed (comp=%d, %dx%d)", comp_ ? 1 : 0, pxW_, pxH_);
+        return false;
+    }
+    if (!CreateScene()) {
+        XLog(L"CreateScene failed (%dx%d dpi=%.0f)", pxW_, pxH_, dpi_);
+        return false;
+    }
+    fullDirty_ = true;
     return true;
 }
 
@@ -118,8 +154,13 @@ bool Renderer::CreateSwapchain() {
     ComPtr<IDXGIFactory2> factory;
     ComPtr<IDXGIAdapter> adapter;
     dxgiDevice_->GetAdapter(&adapter);
-    if (FAILED(adapter->GetParent(__uuidof(IDXGIFactory2), (void**)factory.GetAddressOf())))
+    HRESULT hr = adapter ? adapter->GetParent(__uuidof(IDXGIFactory2),
+                                              (void**)factory.GetAddressOf())
+                         : E_FAIL;
+    if (FAILED(hr) || !factory) {
+        XLog(L"dxgi factory hr=0x%08lX", (unsigned long)hr);
         return false;
+    }
 
     DXGI_SWAP_CHAIN_DESC1 desc = {};
     desc.Width = (UINT)pxW_ > 0 ? (UINT)pxW_ : 1;
@@ -132,21 +173,23 @@ bool Renderer::CreateSwapchain() {
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
     desc.AlphaMode = comp_ ? DXGI_ALPHA_MODE_PREMULTIPLIED : DXGI_ALPHA_MODE_IGNORE;
 
-    HRESULT hr;
+    HRESULT hr2;
     if (comp_) {
-        hr = factory->CreateSwapChainForComposition(d3d_.Get(), &desc, nullptr, &swap_);
-        if (FAILED(hr)) return false;
-        if (FAILED(DCompositionCreateDevice(dxgiDevice_.Get(), __uuidof(IDCompositionDevice),
-                                            (void**)compDevice_.GetAddressOf())))
-            return false;
-        if (FAILED(compDevice_->CreateTargetForHwnd(hwnd_, TRUE, &compTarget_))) return false;
-        if (FAILED(compDevice_->CreateVisual(&compVisual_))) return false;
+        hr2 = factory->CreateSwapChainForComposition(d3d_.Get(), &desc, nullptr, &swap_);
+        if (FAILED(hr2)) { XLog(L"CreateSwapChainForComposition hr=0x%08lX", (unsigned long)hr2); return false; }
+        hr2 = DCompositionCreateDevice(dxgiDevice_.Get(), __uuidof(IDCompositionDevice),
+                                      (void**)compDevice_.GetAddressOf());
+        if (FAILED(hr2)) { XLog(L"DCompositionCreateDevice hr=0x%08lX", (unsigned long)hr2); return false; }
+        hr2 = compDevice_->CreateTargetForHwnd(hwnd_, TRUE, &compTarget_);
+        if (FAILED(hr2)) { XLog(L"CreateTargetForHwnd hr=0x%08lX", (unsigned long)hr2); return false; }
+        hr2 = compDevice_->CreateVisual(&compVisual_);
+        if (FAILED(hr2)) { XLog(L"CreateVisual hr=0x%08lX", (unsigned long)hr2); return false; }
         compVisual_->SetContent(swap_.Get());
         compTarget_->SetRoot(compVisual_.Get());
         compDevice_->Commit();
     } else {
-        hr = factory->CreateSwapChainForHwnd(d3d_.Get(), hwnd_, &desc, nullptr, nullptr, &swap_);
-        if (FAILED(hr)) return false;
+        hr2 = factory->CreateSwapChainForHwnd(d3d_.Get(), hwnd_, &desc, nullptr, nullptr, &swap_);
+        if (FAILED(hr2)) { XLog(L"CreateSwapChainForHwnd hr=0x%08lX", (unsigned long)hr2); return false; }
     }
     return true;
 }
@@ -158,16 +201,16 @@ bool Renderer::CreateScene() {
     back_[1].Reset();
 
     if (swap_) {
-        if (FAILED(swap_->ResizeBuffers(backCount_, (UINT)pxW_, (UINT)pxH_,
-                                        DXGI_FORMAT_B8G8R8A8_UNORM, 0)))
-            return false;
+        DXGI_SWAP_CHAIN_DESC1 cur = {};
+        swap_->GetDesc1(&cur);
+        if ((int)cur.Width != pxW_ || (int)cur.Height != pxH_) {
+            HRESULT hr = swap_->ResizeBuffers(backCount_, (UINT)pxW_, (UINT)pxH_,
+                                              DXGI_FORMAT_B8G8R8A8_UNORM, 0);
+            if (FAILED(hr)) { XLog(L"ResizeBuffers %dx%d hr=0x%08lX", pxW_, pxH_, (unsigned long)hr); return false; }
+        }
         for (UINT i = 0; i < backCount_; ++i) {
-            ComPtr<IDXGISurface> surface;
-            if (FAILED(swap_->GetBuffer(i, IID_PPV_ARGS(&surface)))) return false;
-            D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
-                D2D1_BITMAP_OPTIONS_TARGET, kPixelFormatBGRA, dpi_, dpi_);
-            if (FAILED(dc_->CreateBitmapFromDxgiSurface(surface.Get(), &props, &back_[i])))
-                return false;
+            HRESULT hr = swap_->GetBuffer(i, IID_PPV_ARGS(&back_[i]));
+            if (FAILED(hr)) { XLog(L"GetBuffer %u hr=0x%08lX", i, (unsigned long)hr); return false; }
         }
     }
 
@@ -281,18 +324,25 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
 }
 
 void Renderer::DrawBackbuffer(const Rect& dipRect) {
-    if (dipRect.Empty()) return;
+    // 脏区从场景纹理直接拷到后备缓冲：不进 D2D，per-pixel alpha 原样保留
+    if (dipRect.Empty() || !sceneTex_ || !swap_) return;
     UINT idx = CurrentBufferIndex();
     if (idx >= backCount_ || !back_[idx]) idx = 0;
 
-    dc_->SetTarget(back_[idx].Get());
-    dc_->BeginDraw();
-    dc_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-    dc_->DrawBitmap(scene_.Get(), dipRect.D2D(), 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                    dipRect.D2D());
-    dc_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-    dc_->EndDraw();
-    dc_->SetTarget(nullptr);
+    float scale = Scale();
+    int l = (int)std::floor(dipRect.x * scale);
+    int t = (int)std::floor(dipRect.y * scale);
+    int r = (int)std::ceil(dipRect.R() * scale);
+    int b = (int)std::ceil(dipRect.B() * scale);
+    l = (std::max)(0, l); t = (std::max)(0, t);
+    r = (std::min)(pxW_, r); b = (std::min)(pxH_, b);
+    if (r <= l || b <= t) return;
+
+    D3D11_BOX box = {};
+    box.left = (UINT)l; box.top = (UINT)t; box.front = 0;
+    box.right = (UINT)r; box.bottom = (UINT)b; box.back = 1;
+    d3dCtx_->CopySubresourceRegion(back_[idx].Get(), 0, (UINT)l, (UINT)t, 0,
+                                   sceneTex_.Get(), 0, &box);
 }
 
 void Renderer::Present() {

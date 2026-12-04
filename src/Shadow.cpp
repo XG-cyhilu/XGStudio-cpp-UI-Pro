@@ -40,6 +40,18 @@ uint32_t Renderer::AddShadow(const ShadowSpec& spec) {
     return id;
 }
 
+float Renderer::ShadowPad(uint32_t specId) const {
+    if (specId >= shadowSpecs_.size()) return 0.f;
+    const ShadowSpec& spec = shadowSpecs_[specId];
+    float maxSigma = 0.f, maxOff = 0.f;
+    for (int i = 0; i < spec.count; ++i) {
+        maxSigma = (std::max)(maxSigma, spec.layers[i].sigma);
+        maxOff = (std::max)(maxOff, (std::max)(std::abs(spec.layers[i].dx),
+                                               std::abs(spec.layers[i].dy)));
+    }
+    return maxSigma * 3.f + maxOff + 2.f;
+}
+
 const Renderer::ShadowEntry* Renderer::GetShadow(uint32_t specId, float radius, float w, float h) {
     if (specId >= shadowSpecs_.size() || w <= 0.f || h <= 0.f) return nullptr;
     uint64_t key = ShadowKey(specId, radius, w, h);
