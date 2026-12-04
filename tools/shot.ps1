@@ -36,7 +36,7 @@ if ($h -eq 0) { $p.Kill(); throw "窗口没起来" }
 Start-Sleep -Milliseconds 600
 
 if ($Key -ne "none") {
-    $vk = @{ "F1" = 0x70; "F2" = 0x71; "F3" = 0x72 }[$Key]
+    $vk = @{ "F1" = 0x70; "F2" = 0x71; "F3" = 0x72; "F4" = 0x73; "F5" = 0x74; "F6" = 0x75; "F7" = 0x76 }[$Key]
     [ShotW]::PostMessage($h, 0x0100, [IntPtr]$vk, [IntPtr]0) | Out-Null
     [ShotW]::PostMessage($h, 0x0101, [IntPtr]$vk, [IntPtr]0) | Out-Null
     Start-Sleep -Milliseconds 900

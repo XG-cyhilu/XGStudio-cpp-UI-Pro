@@ -49,6 +49,10 @@ ComboBox（下拉列表）、MenuFlyout（`Menu`）、Flyout/Popup（`Popover`�
 
 Expander（`Accordion`）、BreadcrumbBar、PagerControl、PipsPager、SelectorBar、TabView、NavigationView、TreeView。
 
+其中 `Nav`（2026-12-04 已做）不是 WinUI 的 NavigationView，而是给画廊自己用的左导航条：
+竖排条目 + 选中项浅蓝底 + 3px accent 竖条，宽度由宿主给死。NavigationView 的折叠、Top/Bottom 模式、
+Settings 入口仍然按 C/D 批排期。
+
 ## E. 列表与滚动（3）
 
 ListView、GridView（共用 `List` 的虚拟化）、ScrollView（滚动容器 + 滚动条）。

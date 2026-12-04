@@ -331,6 +331,23 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("suggest.fg", Color::Hex(0xFF1B1B1B), P);
     theme.SetNumber("suggest.item.height", 32.0, P);
     theme.SetNumber("suggest.gap", 4.0, P);
+
+    theme.SetColor("nav.bg", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("nav.item.hover", Color::Hex(0x0F000000), P);
+    theme.SetColor("nav.item.selected", Color::Hex(0x140F6CBD), P);
+    theme.SetColor("nav.item.fg", Color::Hex(0xFF424242), P);
+    theme.SetColor("nav.item.fg.selected", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("nav.accent", Color::Hex(0xFF0F6CBD), P);
+    theme.SetNumber("nav.padX", 8.0, P);
+    theme.SetNumber("nav.padY", 8.0, P);
+    theme.SetNumber("nav.item.height", 36.0, P);
+    theme.SetNumber("nav.radius", 4.0, P);
+    theme.SetNumber("nav.bar.width", 3.0, P);
+    theme.SetNumber("nav.bar.inset", 6.0, P);
+    theme.SetNumber("nav.icon.size", 16.0, P);
+    theme.SetNumber("nav.gap", 10.0, P);
+    theme.SetNumber("nav.font.size", 14.0, P);
+    theme.SetNumber("nav.font.line", 20.0, P);
 }
 
 

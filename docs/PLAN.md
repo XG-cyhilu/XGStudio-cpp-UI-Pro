@@ -340,3 +340,44 @@ PasswordBox / NumberBox / AutoSuggestBox。
 
 `Start-Process` 不给 `-WorkingDirectory` 时子进程继承调用方的 CWD，图标字体是按相对路径 `icons.ttf` 加载的，
 结果就是"图标全空、`fam` 也为空"。截图脚本已固定到 exe 目录。
+
+## 20. 画廊导航（M4-c）
+
+控件越堆越多，单页滚动已经没法逐项验收了。按 WinUI Gallery 的做法，左边一条导航，右边一页一类。
+
+### 20.1 Nav 组件
+
+`include/xgui/components/Nav.h` / `src/components/Nav.cpp`。竖排条目，行为极简：
+`AddItem(text, glyph)` 加一行、`SetSelected(i)` 设定选中、`SetOnSelect(cb)` 回调、`IndexAt(p)` 命中。
+
+- 选中行：浅蓝底（`nav.item.selected`）+ 左侧 3px accent 竖条（`nav.bar`），竖条上下各留 6px
+- hover 行走 `nav.item.hover`
+- 尺寸全部走 token：`nav.padX / padY / item.height / radius / bar.width / bar.inset / icon.size / gap`
+- 宽度由宿主 `Arrange` 给死（画廊里是 220），高度撑满客户区
+
+### 20.2 页面划分
+
+| page | 页名 | 内容 | 快捷键 |
+|---|---|---|---|
+| 0 | 基础组件 | Text / Icon / Divider / Badge / Tag / Avatar / Skeleton / Spinner | F1 |
+| 1 | 输入组件 | Button / Link / Checkbox / Radio / Switch / Slider / Rating / Input | F2 |
+| 2 | 按钮家族 | ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton | F3 |
+| 3 | 字段家族 | PasswordBox / NumberBox / AutoSuggestBox | F4 |
+| 4 | 选择与浮层 | 占位（ComboBox / Menu / Popover / Tooltip / MessageBar / Dialog） | F5 |
+| 5 | 结构与导航 | 占位（Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView） | F6 |
+| 6 | 列表与滚动 | 占位（ListView / GridView / ScrollView） | F7 |
+
+页标题和副标题由 `BuildHeader(title, sub)` 统一画：22px / 600 标题放在 y=36，12px 次要副标题在 y=72，
+正文从 y=108 起。内容区 x 从 `g.contentX = 240` 起，宽 `g.contentW = client.w - contentX - 32`。
+
+### 20.3 顺带的改动
+
+- `WndProc` 的 F 键改成 F1..F7 一位一页（`VK_F1 + page`），不再写三目链
+- `WM_MOUSEMOVE` 先给命中控件喂 `OnPointerMove`，再给 pressed 控件喂。Nav 的 hover 高亮靠这个
+- `tools/shot.ps1` 的 `-Key` 表补齐 F4..F7，否则截不到后四页
+- 页脚（foot）去掉了：页标题+副标题已经把"这页是什么"说清楚了，脚注只会和控件打架
+- 窗口标题从 `· M3` 改成 `· 组件画廊`
+
+### 20.4 还没做
+
+页面之间可以切换了，但内容区还不能滚。输入页在 800 高下刚好铺满，再多两个控件就得靠 ScrollView（E 批）。

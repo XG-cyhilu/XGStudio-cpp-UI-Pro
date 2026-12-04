@@ -27,6 +27,7 @@
 #include "xgui/components/Input.h"
 #include "xgui/components/Buttons.h"
 #include "xgui/components/Fields.h"
+#include "xgui/components/Nav.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -50,10 +51,13 @@ struct Gallery {
     int hot = -1;
     bool tracking = false;
     Rect client;
-    int page = 0;                 // 0 基础组件 / 1 输入组件
+    int page = 0;                 // 对应左导航的条目
     Control* focused = nullptr;   // 键盘焦点
     Control* pressedCtrl = nullptr;
     Rect dirtyAcc;                // 控件自报脏区的累加，消息循环末尾统一重绘
+    float contentX = 240.f;       // 内容区左边距（导航宽 220 + 间隔）
+    float contentW = 0.f;
+    Nav* nav = nullptr;
 };
 
 Gallery g;
@@ -90,7 +94,7 @@ float Layout(Control* c, float x, float y, float availW, float fixedH = -1.f) {
 }
 
 void BuildFoundation() {
-    float L = 40.f, W = g.client.w - 80.f, y = 36.f;
+    float L = g.contentX, W = g.contentW, y = 108.f;
 
     // ---- Text ----
     auto* s1 = Section(L"Text");
@@ -244,14 +248,10 @@ void BuildFoundation() {
     }
     y += 44.f;
 
-    auto* foot = Add(new Text());
-    foot->SetText(L"M3 / 2026-12-04 —— 一切数值来自 token：预设 < XML < 代码声明");
-    foot->SetSecondary(true);
-    Layout(foot, L, g.client.h - 40.f, W);
 }
 
 void BuildInput() {
-    float L = 40.f, W = g.client.w - 80.f, y = 36.f;
+    float L = g.contentX, W = g.contentW, y = 108.f;
 
     // ---- Button ----
     auto* s1 = Section(L"Button（primary / secondary / subtle / transparent，点击触发 OnPress）");
@@ -375,15 +375,12 @@ void BuildInput() {
     Layout(in2, L, y, 340.f, 32.f);
     y += 44.f;
 
-    auto* foot = Add(new Text());
-    foot->SetText(L"M4 第一、二批 / 2026-12-04 —— 悬停、按下、点击、拖动、Tab 焦点、方向键");
-    foot->SetSecondary(true);
-    Layout(foot, L, g.client.h - 40.f, W);
+
 }
 
 // 第三页：WinUI 按钮家族 + 字段家族
 void BuildButtons() {
-    float L = 40.f, W = g.client.w - 80.f, y = 34.f;
+    float L = g.contentX, W = g.contentW, y = 108.f;
     uint32_t chevron = 0, check = 0, eye = 0;
     if (g_hasIcons) {
         g_icons.Glyph(L"chevron_down_24_regular", &chevron);
@@ -460,7 +457,69 @@ void BuildButtons() {
         w = ts->Measure(Size{ 240.f, 40.f }, &g.r);
         ts->Arrange(Rect(x, y, w.w, w.h));
     }
-    y += 48.f;
+    y += 56.f;
+
+    // ---- 选中态差异 ----
+    auto* s3 = Section(L"选中态与禁用态");
+    Layout(s3, L, y, W); y += 26.f;
+    x = L;
+    {
+        Size w;
+        auto* a = Add(new ToggleButton());
+        a->SetText(L"选中态");
+        a->SetToggled(true);
+        w = a->Measure(Size{ 200.f, 40.f }, &g.r);
+        a->Arrange(Rect(x, y, w.w, w.h));
+        x += w.w + 12.f;
+
+        auto* b = Add(new ToggleButton());
+        b->SetText(L"禁用");
+        b->SetStateBit(ControlState::Disabled, true);
+        w = b->Measure(Size{ 200.f, 40.f }, &g.r);
+        b->Arrange(Rect(x, y, w.w, w.h));
+        x += w.w + 12.f;
+
+        auto* c2 = Add(new DropDownButton());
+        c2->SetText(L"禁用");
+        c2->SetArrowGlyph(chevron);
+        c2->SetStateBit(ControlState::Disabled, true);
+        w = c2->Measure(Size{ 200.f, 40.f }, &g.r);
+        c2->Arrange(Rect(x, y, w.w, w.h));
+    }
+    y += 56.f;
+
+    // ---- 说明 ----
+    auto* s4 = Section(L"对照 WinUI 的差异");
+    Layout(s4, L, y, W); y += 28.f;
+    {
+        auto* t = Add(new Text());
+        t->SetText(L"ToggleButton —— 多了 IsChecked 三态语义，视觉沿用 Button 的 checked 一套 token。");
+        t->SetSecondary(true);
+        Layout(t, L, y, W); y += 24.f;
+
+        auto* t2 = Add(new Text());
+        t2->SetText(L"RepeatButton —— 按住 600ms 后每 60ms 连发一次回调，等价于 WinUI 的 Delay/Interval。");
+        t2->SetSecondary(true);
+        Layout(t2, L, y, W); y += 24.f;
+
+        auto* t3 = Add(new Text());
+        t3->SetText(L"DropDownButton / SplitButton —— 下拉面板（MenuFlyout）还在 C 批，现在只调 OnDrop 回调。");
+        t3->SetSecondary(true);
+        Layout(t3, L, y, W); y += 24.f;
+
+        auto* t4 = Add(new Text());
+        t4->SetText(L"ToggleSplitButton —— 左段切换选中，右段弹菜单；勾和箭头在同一位置互换。");
+        t4->SetSecondary(true);
+        Layout(t4, L, y, W); y += 24.f;
+    }
+
+}
+
+// 第四页：字段家族
+void BuildFields() {
+    float L = g.contentX, W = g.contentW, y = 108.f;
+    uint32_t eye = 0;
+    if (g_hasIcons) g_icons.Glyph(L"eye_24_regular", &eye);
 
     // ---- PasswordBox / NumberBox ----
     auto* s3 = Section(L"PasswordBox / NumberBox");
@@ -473,15 +532,29 @@ void BuildButtons() {
         Layout(pw, L, y, 260.f, 32.f);
     }
     {
+        auto* pw2 = Add(new PasswordBox());
+        pw2->SetPlaceholder(L"还没填的密码");
+        pw2->SetEyeGlyphs(eye, eye);
+        Layout(pw2, L + 280.f, y, 260.f, 32.f);
+    }
+    y += 44.f;
+    {
         auto* nb = Add(new NumberBox());
         nb->SetRange(0, 100);
         nb->SetValue(42);
-        Layout(nb, L + 280.f, y, 160.f, 32.f);
+        Layout(nb, L, y, 160.f, 32.f);
     }
-    y += 44.f;
+    {
+        auto* nb2 = Add(new NumberBox());
+        nb2->SetRange(0, 100);
+        nb2->SetValue(0);
+        Layout(nb2, L + 180.f, y, 160.f, 32.f);
+    }
+    y += 48.f;
 
     // ---- AutoSuggestBox ----
-    auto* s4 = Section(L"AutoSuggestBox（输入出建议，↑↓ 选择，回车落定，点外面收起）");    Layout(s4, L, y, W); y += 26.f;
+    auto* s4 = Section(L"AutoSuggestBox（输入出建议，↑↓ 选择，回车落定，点外面收起）");
+    Layout(s4, L, y, W); y += 26.f;
     {
         auto* as = Add(new AutoSuggestBox());
         as->SetPlaceholder(L"搜索组件…");
@@ -490,12 +563,46 @@ void BuildButtons() {
         as->SetOnSubmitItem([](const std::wstring& v) { OutputDebugStringW(v.c_str()); });
         Layout(as, L, y, 340.f, 32.f);
     }
-    y += 44.f;
+    y += 48.f;
 
-    auto* foot = Add(new Text());
-    foot->SetText(L"按钮家族 + 字段家族 / 2026-12-04 —— 对齐 WinUI Gallery 的 Samples");
-    foot->SetSecondary(true);
-    Layout(foot, L, g.client.h - 40.f, W);
+    // ---- 说明 ----
+    auto* s5 = Section(L"说明");
+    Layout(s5, L, y, W); y += 28.f;
+    {
+        auto* t = Add(new Text());
+        t->SetText(L"PasswordBox —— 眼睛按钮切换明文；眼睛图标用 Regular，选中时换成同码位。");
+        t->SetSecondary(true);
+        Layout(t, L, y, W); y += 24.f;
+
+        auto* t2 = Add(new Text());
+        t2->SetText(L"NumberBox —— 只吃数字字符，上下按钮按步进加减，越界自动夹紧到 Min/Max。");
+        t2->SetSecondary(true);
+        Layout(t2, L, y, W); y += 24.f;
+
+        auto* t3 = Add(new Text());
+        t3->SetText(L"AutoSuggestBox —— 建议面板内联绘制，不占系统浮层；点外面就收。");
+        t3->SetSecondary(true);
+        Layout(t3, L, y, W); y += 24.f;
+    }
+
+}
+
+void Paint(const Rect& dirty);
+
+void BuildHeader(const wchar_t* title, const wchar_t* sub) {
+    auto* t = Add(new Text());
+    t->SetText(title);
+    TextSpec s = t->Spec();
+    s.size = 22.f;
+    s.weight = 600;
+    s.lineHeight = 28.f;
+    t->SetSpec(s);
+    Layout(t, g.contentX, 36.f, g.contentW);
+
+    auto* d = Add(new Text());
+    d->SetText(sub);
+    d->SetSecondary(true);
+    Layout(d, g.contentX, 72.f, g.contentW);
 }
 
 void Build() {
@@ -504,9 +611,62 @@ void Build() {
     g.hot = -1;
     g.focused = nullptr;
     g.pressedCtrl = nullptr;
-    if (g.page == 0) BuildFoundation();
-    else if (g.page == 1) BuildInput();
-    else BuildButtons();
+    g.contentX = 240.f;
+    g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
+
+    // 左导航：条目顺序就是页码顺序，不要动，F1..F7 也靠它
+    {
+        struct ItemDef { const wchar_t* name; const wchar_t* icon; };
+        static const ItemDef kItems[] = {
+            { L"基础组件", L"text_description_24_regular" },
+            { L"输入组件", L"options_24_regular" },
+            { L"按钮家族", L"grid_24_regular" },
+            { L"字段家族", L"apps_list_24_regular" },
+            { L"选择与浮层", L"layer_24_regular" },
+            { L"结构与导航", L"list_24_regular" },
+            { L"列表与滚动", L"data_trending_24_regular" },
+        };
+        const int kCount = (int)(sizeof(kItems) / sizeof(kItems[0]));
+
+        auto* nav = Add(new Nav());
+        for (int i = 0; i < kCount; ++i) {
+            uint32_t cp = 0;
+            if (g_hasIcons) g_icons.Glyph(kItems[i].icon, &cp);
+            nav->AddItem(kItems[i].name, cp);
+        }
+        if (g.page >= kCount) g.page = kCount - 1;
+        nav->SetSelected(g.page);
+        nav->SetOnSelect([](int i) {
+            g.page = i;
+            Build();
+            Paint(g.client);
+        });
+        nav->Arrange(Rect(0.f, 0.f, 220.f, g.client.h));
+        g.nav = nav;
+    }
+
+    static const wchar_t* kTitles[] = {
+        L"基础组件", L"输入组件", L"按钮家族", L"字段家族",
+        L"选择与浮层", L"结构与导航", L"列表与滚动"
+    };
+    static const wchar_t* kSubs[] = {
+        L"Text / Icon / Divider / Badge / Tag / Avatar / Skeleton / Spinner",
+        L"Button / Link / Checkbox / Radio / Switch / Slider / Rating / Input",
+        L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton",
+        L"PasswordBox / NumberBox / AutoSuggestBox",
+        L"ComboBox / Menu / Popover / Tooltip / MessageBar / Dialog —— 待实现",
+        L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
+        L"ListView / GridView / ScrollView —— 待实现"
+    };
+    BuildHeader(kTitles[g.page], kSubs[g.page]);
+
+    switch (g.page) {
+    case 0: BuildFoundation(); break;
+    case 1: BuildInput(); break;
+    case 2: BuildButtons(); break;
+    case 3: BuildFields(); break;
+    default: break;   // 占位页只有标题和副标题
+    }
 }
 
 void Paint(const Rect& dirty) {
@@ -602,9 +762,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEMOVE: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
-        SetHovered(HitAt(p));
+        Control* hit = HitAt(p);
+        SetHovered(hit);
+        // 悬停控件自己也要知道鼠标在哪（Nav 的高亮靠这个）
+        if (hit) hit->OnPointerMove(p);
         // 拖动中的控件（Slider）要收到移动事件
-        if (g.pressedCtrl) {
+        if (g.pressedCtrl && g.pressedCtrl != hit) {
             g.pressedCtrl->OnPointerMove(p);
             Paint(g.pressedCtrl->DamageBounds(g.r).Inflate(4.f));
         }
@@ -660,14 +823,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN: {
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(g.page == 0 ? L"gallery.png" : L"gallery-input.png");
-        if (wp == VK_F1 || wp == VK_F2 || wp == VK_F3) {
-            int page = wp == VK_F1 ? 0 : (wp == VK_F2 ? 1 : 2);
+        if (wp >= VK_F1 && wp <= VK_F7) {
+            int page = (int)(wp - VK_F1);
             if (page != g.page) {
                 g.page = page;
                 Build();
-                SetWindowTextW(hwnd, page == 0 ? L"XGStudio UI Pro · 基础组件"
-                                    : page == 1 ? L"XGStudio UI Pro · 输入组件 (M4)"
-                                                : L"XGStudio UI Pro · 按钮家族 (M4-b)");
                 Paint(g.client);
             }
             return 0;
@@ -749,7 +909,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     wc.lpszClassName = L"XGUIGalleryWnd";
     RegisterClassExW(&wc);
 
-    HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"XGStudio UI Pro · M3",
+    HWND hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, wc.lpszClassName, L"XGStudio UI Pro · 组件画廊",
                                 WS_OVERLAPPEDWINDOW, 120, 50, 1100, 800, nullptr, nullptr, inst,
                                 nullptr);
     if (!hwnd) return 1;

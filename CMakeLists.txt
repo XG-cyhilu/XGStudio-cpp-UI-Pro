@@ -47,7 +47,8 @@ set(XGUI_SOURCES
     src/components/Rating.cpp
     src/components/Input.cpp
     src/components/Buttons.cpp
-    src/components/Fields.cpp)
+    src/components/Fields.cpp
+    src/components/Nav.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})
