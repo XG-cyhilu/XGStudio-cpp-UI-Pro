@@ -20,6 +20,7 @@ public:
     bool Revealed() const { return revealed_; }
     void SetEyeGlyphs(uint32_t on, uint32_t off) { eyeOn_ = on; eyeOff_ = off; }
     void OnPointerDown(const Point& p) override;
+    void OnPointerMove(const Point& p) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
 
@@ -28,6 +29,7 @@ protected:
 
 private:
     bool revealed_ = false;
+    bool hovEye_ = false;
     uint32_t eyeOn_ = 0, eyeOff_ = 0;
     Rect revealRect_;
 };
@@ -43,13 +45,14 @@ public:
     void Step(double dir);
 
     void OnPointerDown(const Point& p) override;
+    void OnPointerMove(const Point& p) override;
     void OnKeyDown(int vk) override;
     void OnChar(wchar_t ch) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
 
 protected:
-    float TrailingPad() const override { return 24.f; }
+    float TrailingPad() const override { return 28.f; }
 
 private:
     void Commit(double v, bool notify);
@@ -57,7 +60,8 @@ private:
     Rect DownRect() const;
 
     double value_ = 0.0, lo_ = -1e9, hi_ = 1e9, step_ = 1.0;
-    float btnW_ = 22.f, arrowSize_ = 9.f;
+    float btnW_ = 28.f, arrowSize_ = 12.f;
+    bool hovUp_ = false, hovDown_ = false;
     Color arrowColor_, arrowHover_;
     std::function<void(double)> onValue_;
 };
@@ -91,7 +95,14 @@ private:
     bool open_ = false;
     float itemH_ = 32.f, panelPad_ = 4.f, gapY_ = 4.f, itemPadX_ = 10.f;
     Color panelBg_, panelStroke_, itemBg_, itemText_;
+    uint32_t searchGlyph_ = 0;
+    float iconSize_ = 16.f;
+    Color iconColor_;
     std::function<void(const std::wstring&)> onQuery_, onItem_;
+
+protected:
+    // 左侧给放大镜留位置（Fluent 的 AutoSuggestBox 左内边就是图标槽）
+    float LeadingPad() const override { return searchGlyph_ ? 26.f : 0.f; }
 };
 
 } // namespace xgui

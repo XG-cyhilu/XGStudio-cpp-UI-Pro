@@ -47,6 +47,7 @@ set(XGUI_SOURCES
     src/components/Input.cpp
     src/components/Buttons.cpp
     src/components/Fields.cpp
+    src/components/Pickers.cpp
     src/components/Nav.cpp
     # M4-c 浮层与选择
     src/Popup.cpp

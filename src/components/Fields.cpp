@@ -38,13 +38,21 @@ void PasswordBox::OnPointerDown(const Point& p) {
     Input::OnPointerDown(p);
 }
 
+void PasswordBox::OnPointerMove(const Point& p) {
+    bool e = revealRect_.Contains(p);
+    if (e != hovEye_) { hovEye_ = e; Invalidate(); }
+    Input::OnPointerMove(p);
+}
+
 void PasswordBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     Input::Paint(renderer, dl, style);
     if (rect_.Empty()) return;
 
     // 眼睛按钮贴在右侧，点一下切明文
-    float r = 16.f;
-    revealRect_ = Rect(rect_.R() - 6.f - r, rect_.CY() - r * 0.5f, r, r);
+    float r = 24.f;
+    revealRect_ = Rect(rect_.R() - 2.f - r, rect_.CY() - r * 0.5f, r, r);
+    if (hovEye_ && !HasState(ControlState::Disabled))
+        dl.FillRound(revealRect_, 4.f, Color::Hex(0x0F000000));
     uint32_t cp = revealed_ ? eyeOn_ : (eyeOff_ ? eyeOff_ : eyeOn_);
     if (!cp) return;
     TextSpec g;
@@ -52,13 +60,14 @@ void PasswordBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
     const std::wstring& fill = renderer.FamilyOfFile(L"icons-filled.ttf");
     g.family = reg.empty() ? fill : reg;
     if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
-    g.size = 14.f;
+    g.size = 16.f;
     g.align = 1;
     std::wstring ch(1, (wchar_t)cp);
-    uint32_t h = renderer.AddText(ch, g, 30.f);
+    uint32_t h = renderer.AddText(ch, g, 34.f);
     Rect b = renderer.TextBounds(h);
     dl.Text(h, Rect(revealRect_.x + (r - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
-            HasState(ControlState::Disabled) ? Color::Hex(0xFFBDBDBD) : Color::Hex(0xFF707070));
+            HasState(ControlState::Disabled) ? Color::Hex(0xFFBDBDBD)
+                                             : (hovEye_ ? Color::Hex(0xFF1B1B1B) : Color::Hex(0xFF5C5C5C)));
 }
 
 // ---------------------------------------------------------------- NumberBox
@@ -98,6 +107,12 @@ void NumberBox::OnPointerDown(const Point& p) {
     Input::OnPointerDown(p);
 }
 
+void NumberBox::OnPointerMove(const Point& p) {
+    bool u = UpRect().Contains(p), d = DownRect().Contains(p);
+    if (u != hovUp_ || d != hovDown_) { hovUp_ = u; hovDown_ = d; Invalidate(); }
+    Input::OnPointerMove(p);
+}
+
 void NumberBox::OnKeyDown(int vk) {
     if (vk == VK_UP) { Step(+1.0); return; }
     if (vk == VK_DOWN) { Step(-1.0); return; }
@@ -115,7 +130,7 @@ void NumberBox::OnStyleChanged() {
     const StyleSnapshot& s = Style();
     btnW_ = s.Number("numberbox.button.width", 22.f);
     arrowSize_ = s.Number("numberbox.arrow", 9.f);
-    arrowColor_ = s.ColorOf("numberbox.button", Color::Hex(0xFF424242));
+    arrowColor_ = s.ColorOf("numberbox.button", Color::Hex(0xFF1B1B1B));
     arrowHover_ = s.ColorOf("numberbox.button.hover", Color::Hex(0xFF1B1B1B));
 }
 
@@ -124,24 +139,28 @@ void NumberBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& sty
     if (rect_.Empty()) return;
     bool dis = HasState(ControlState::Disabled);
 
-    float x = rect_.R() - btnW_;
-    dl.FillRect(Rect(x, rect_.y + 4.f, 1.f, rect_.h - 8.f), Color::Hex(0x14000000));
-
-    // 两个三角：用两段递减的横线拼，DrawList 没有 path
-    auto tri = [&](float cy, bool up) {
-        float hw = arrowSize_ * 0.5f;
-        int steps = 5;
-        for (int i = 0; i < steps; ++i) {
-            float t = (float)i / (steps - 1);
-            float w = hw * (1.f - t * 0.75f) * 2.f;
-            float y = up ? cy - hw + t * arrowSize_ * 0.55f : cy + hw - t * arrowSize_ * 0.55f;
-            dl.FillRect(Rect(x + btnW_ * 0.5f - w * 0.5f, y, w, 1.4f),
-                        dis ? Color::Hex(0xFFBDBDBD) : arrowColor_);
-        }
-    };
     Rect u = UpRect(), d = DownRect();
-    tri(u.CY(), true);
-    tri(d.CY(), false);
+    // Fluent 的 spin 按钮是两块独立热区，各带自己的淡底，不画分隔竖线
+    if (!dis && hovUp_) dl.FillRound(u.Inflate(-3.f), 3.f, Color::Hex(0x0F000000));
+    if (!dis && hovDown_) dl.FillRound(d.Inflate(-3.f), 3.f, Color::Hex(0x0F000000));
+
+    TextSpec g;
+    const std::wstring& reg = renderer.FamilyOfFile(L"icons.ttf");
+    const std::wstring& fill = renderer.FamilyOfFile(L"icons-filled.ttf");
+    g.family = reg.empty() ? fill : reg;
+    if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+    g.size = arrowSize_;
+    g.align = 1;
+
+    auto arrow = [&](const Rect& box, uint32_t cp) {
+        std::wstring ch(1, (wchar_t)cp);
+        uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+        Rect b = renderer.TextBounds(h);
+        dl.Text(h, Rect(box.x + (box.w - b.w) * 0.5f, detail::CenterY(box, b.h), b.w, b.h),
+                dis ? Color::Hex(0xFFBDBDBD) : arrowColor_);
+    };
+    arrow(u, 62135);   // chevron_up
+    arrow(d, 62116);   // chevron_down
 }
 
 // ---------------------------------------------------------------- AutoSuggestBox
@@ -165,11 +184,16 @@ void AutoSuggestBox::OnStyleChanged() {
     panelStroke_ = s.ColorOf("suggest.stroke", Color::Hex(0xFFE0E0E0));
     itemBg_ = s.ColorOf("suggest.item.hover", Color::Hex(0xFFF0F0F0));
     itemText_ = s.ColorOf("suggest.fg", Color::Hex(0xFF1B1B1B));
+    iconSize_ = s.Number("suggest.icon.size", 16.f);
+    iconColor_ = s.ColorOf("suggest.icon", Color::Hex(0xFF5C5C5C));
+    // search_24_regular
+    searchGlyph_ = 63120;
 }
 
 int AutoSuggestBox::ItemAt(const Point& p) const {
     if (!open_ || items_.empty()) return -1;
-    float top = rect_.R() + gapY_ + panelPad_;
+    // 面板挂在输入框下方：纵向起点是底边，不是右边（以前写成 R() 导致点不中）
+    float top = rect_.B() + gapY_ + panelPad_;
     float bottom = top + (std::min)((float)items_.size() * itemH_,
                                    itemH_ * 8.f);
     if (p.x < rect_.x || p.x > rect_.R()) return -1;
@@ -222,9 +246,13 @@ void AutoSuggestBox::OnKeyDown(int vk) {
 void AutoSuggestBox::OnPointerDown(const Point& p) {
     int idx = ItemAt(p);
     if (idx >= 0) { CommitItem(idx); return; }
-    if (open_ && !rect_.Contains(p)) { open_ = false; Invalidate(); }
+    // 点在面板外：收起就走，别顺手把面板又打开
+    if (!rect_.Contains(p)) {
+        if (open_) { open_ = false; Invalidate(); }
+        return;
+    }
     Input::OnPointerDown(p);
-    open_ = true;
+    open_ = !items_.empty();
     Invalidate();
 }
 
@@ -245,10 +273,28 @@ bool AutoSuggestBox::Tick(float dt) {
 
 void AutoSuggestBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     Input::Paint(renderer, dl, style);
-    if (!open_ || items_.empty() || rect_.Empty()) return;
+    if (rect_.Empty()) return;
+
+    // 左上放大镜：先于建议面板画，跟输入框一起出现
+    if (searchGlyph_) {
+        TextSpec g;
+        const std::wstring& reg = renderer.FamilyOfFile(L"icons.ttf");
+        const std::wstring& fill = renderer.FamilyOfFile(L"icons-filled.ttf");
+        g.family = reg.empty() ? fill : reg;
+        if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+        g.size = iconSize_;
+        g.align = 1;
+        std::wstring ch(1, (wchar_t)searchGlyph_);
+        uint32_t h = renderer.AddText(ch, g, iconSize_ * 2.f);
+        Rect b = renderer.TextBounds(h);
+        dl.Text(h, Rect(rect_.x + 20.f - b.w * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
+                HasState(ControlState::Disabled) ? Color::Hex(0xFFBDBDBD) : iconColor_);
+    }
+
+    if (!open_ || items_.empty()) return;
 
     float visible = (std::min)((float)items_.size() * itemH_, itemH_ * 8.f);
-    Rect panel(rect_.x, rect_.R() + gapY_, rect_.w, visible + panelPad_ * 2.f);
+    Rect panel(rect_.x, rect_.B() + gapY_, rect_.w, visible + panelPad_ * 2.f);
 
     dl.FillRound(panel, 4.f, panelBg_);
     dl.StrokeRound(panel, 4.f, 1.f, panelStroke_);

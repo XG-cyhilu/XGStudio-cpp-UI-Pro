@@ -26,6 +26,7 @@
 #include "xgui/components/Input.h"
 #include "xgui/components/Buttons.h"
 #include "xgui/components/Fields.h"
+#include "xgui/components/Pickers.h"
 #include "xgui/components/Nav.h"
 #include "xgui/components/ComboBox.h"
 #include "xgui/components/Menu.h"
@@ -702,69 +703,85 @@ void BuildFields() {
     uint32_t eye = 0;
     if (g_hasIcons) g_icons.Glyph(L"eye_24_regular", &eye);
 
-    // ---- PasswordBox / NumberBox ----
-    auto* s3 = Section(L"PasswordBox / NumberBox");
+    // ---- PasswordBox ----
+    auto* s3 = Section(L"PasswordBox · 眼睛按钮切换明文，悬停有底");
     Layout(s3, L, y, W); y += 26.f;
     {
         auto* pw = Add(new PasswordBox());
         pw->SetPlaceholder(L"密码");
         pw->SetText(L"XGstudio2026");
         pw->SetEyeGlyphs(eye, eye);
-        Layout(pw, L, y, 260.f, 32.f);
+        Layout(pw, L, y, 240.f, 32.f);
     }
     {
         auto* pw2 = Add(new PasswordBox());
         pw2->SetPlaceholder(L"还没填的密码");
         pw2->SetEyeGlyphs(eye, eye);
-        Layout(pw2, L + 280.f, y, 260.f, 32.f);
+        Layout(pw2, L + 260.f, y, 240.f, 32.f);
+    }
+    {
+        auto* pw3 = Add(new PasswordBox());
+        pw3->SetText(L"禁用不可编辑");
+        pw3->SetEyeGlyphs(eye, eye);
+        pw3->SetStateBit(ControlState::Disabled, true);
+        Layout(pw3, L + 520.f, y, 240.f, 32.f);
     }
     y += 44.f;
+
+    // ---- NumberBox ----
+    auto* s4 = Section(L"NumberBox · 上下步进，越界夹到 Range");
+    Layout(s4, L, y, W); y += 26.f;
     {
         auto* nb = Add(new NumberBox());
         nb->SetRange(0, 100);
         nb->SetValue(42);
-        Layout(nb, L, y, 160.f, 32.f);
+        Layout(nb, L, y, 240.f, 32.f);
     }
     {
         auto* nb2 = Add(new NumberBox());
-        nb2->SetRange(0, 100);
-        nb2->SetValue(0);
-        Layout(nb2, L + 180.f, y, 160.f, 32.f);
+        nb2->SetRange(0, 10);
+        nb2->SetStep(0.5);
+        nb2->SetValue(7.5);
+        Layout(nb2, L + 260.f, y, 240.f, 32.f);
+    }
+    {
+        auto* nb3 = Add(new NumberBox());
+        nb3->SetValue(0);
+        nb3->SetStateBit(ControlState::Disabled, true);
+        Layout(nb3, L + 520.f, y, 240.f, 32.f);
     }
     y += 48.f;
 
     // ---- AutoSuggestBox ----
-    auto* s4 = Section(L"AutoSuggestBox（输入出建议，↑↓ 选择，回车落定，点外面收起）");
-    Layout(s4, L, y, W); y += 26.f;
+    auto* s5 = Section(L"AutoSuggestBox · 输入出建议，↑↓ 选择，回车落定，点外面收起");
+    Layout(s5, L, y, W); y += 26.f;
     {
         auto* as = Add(new AutoSuggestBox());
         as->SetPlaceholder(L"搜索组件…");
         as->SetSuggestions({ L"Button 按钮", L"Checkbox 复选框", L"ComboBox 下拉框",
                              L"NumberBox 数字框", L"Slider 滑块", L"Switch 开关" });
         as->SetOnSubmitItem([](const std::wstring& v) { OutputDebugStringW(v.c_str()); });
-        Layout(as, L, y, 340.f, 32.f);
+        Layout(as, L, y, 360.f, 32.f);
     }
     y += 48.f;
 
-    // ---- 说明 ----
-    auto* s5 = Section(L"说明");
-    Layout(s5, L, y, W); y += 28.f;
+    // ---- TimePicker ----
+    auto* s6 = Section(L"TimePicker · 点开弹两列选择器，↑↓ 换小时、←→ 换分钟");
+    Layout(s6, L, y, W); y += 26.f;
     {
-        auto* t = Add(new Text());
-        t->SetText(L"PasswordBox —— 眼睛按钮切换明文；眼睛图标用 Regular，选中时换成同码位。");
-        t->SetSecondary(true);
-        Layout(t, L, y, W); y += 24.f;
-
-        auto* t2 = Add(new Text());
-        t2->SetText(L"NumberBox —— 只吃数字字符，上下按钮按步进加减，越界自动夹紧到 Min/Max。");
-        t2->SetSecondary(true);
-        Layout(t2, L, y, W); y += 24.f;
-
-        auto* t3 = Add(new Text());
-        t3->SetText(L"AutoSuggestBox —— 建议面板内联绘制，不占系统浮层；点外面就收。");
-        t3->SetSecondary(true);
-        Layout(t3, L, y, W); y += 24.f;
+        auto* tp = Add(new TimePicker());
+        tp->SetGlyph(62174);   // clock_24_regular
+        tp->SetTime(9, 30);
+        tp->Arrange(Rect(L, y, 140.f, 32.f));
     }
+    {
+        auto* tp2 = Add(new TimePicker());
+        tp2->SetGlyph(62174);
+        tp2->SetTime(18, 5);
+        tp2->SetStateBit(ControlState::Disabled, true);
+        tp2->Arrange(Rect(L + 160.f, y, 140.f, 32.f));
+    }
+    y += 48.f;
 }
 
 // 第五页：选择与浮层
