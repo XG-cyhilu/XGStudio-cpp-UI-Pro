@@ -49,6 +49,9 @@ void Button::OnStyleChanged() {
 
     radius_ = num("radius", radius_);
     padH_ = num("paddingH", padH_);
+    // 纯图标按钮按 Fluent 的 IconButton 走：左右只留 4，否则 32×32 里
+    // 12 的内边距会把图标顶到右边，怎么调都居中不了
+    if (text_.empty() && glyph_) padH_ = num("paddingH.icon", 4.f);
     minH_ = num("minHeight", minH_);
     gap_ = num("gap", gap_);
     iconSize_ = num("icon.size", iconSize_);
@@ -74,8 +77,8 @@ Size Button::Measure(const Size& available, Renderer* renderer) {
         }
     }
     if (glyph_) {
-        // 图标实际字形宽度常常大于 iconSize_（字体 advance 比设计框宽），
-        // 按 iconSize_ 推进会让图标压到文字上，这里一律取实测值。
+        // 图标在布局里固定按字号占位；居中对齐会按 layout 宽度摆，容易整体偏右，
+        // 所以统一用左对齐 + 自己算位置。
         float iw = iconSize_;
         if (renderer) {
             TextSpec g;
@@ -85,8 +88,8 @@ Size Button::Measure(const Size& available, Renderer* renderer) {
             if (g.family.empty()) g.family = detail::PickIconFont(*renderer, L"");
             g.size = iconSize_;
             std::wstring ch(1, (wchar_t)glyph_);
-            uint32_t gh = renderer->AddText(ch, g, iconSize_ * 2.f);
-            iw = (std::max)(iw, renderer->TextBounds(gh).w);
+            // 左对齐 + maxWidth 取字号：布局宽就正好是字形推进宽度
+            renderer->AddText(ch, g, iconSize_);
         }
         w += text_.empty() ? iw : gap_ + iw;
     }
@@ -137,11 +140,10 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
         g.family = glyphFilled_ ? (fill.empty() ? reg : fill) : (reg.empty() ? fill : reg);
         if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
         g.size = iconSize_;
-        g.align = 1;
         std::wstring ch(1, (wchar_t)glyph_);
-        gh = renderer.AddText(ch, g, iconSize_ * 2.f);
+        gh = renderer.AddText(ch, g, iconSize_);
         gb = renderer.TextBounds(gh);
-        iconW = (std::max)(iconSize_, gb.w);
+        iconW = iconSize_;   // 布局按字号占位，不跟字体 advance 浮动
         contentW += iconW;
         if (!text_.empty()) contentW += (std::max)(gap_, 8.f);
     }

@@ -121,7 +121,7 @@ void ComboBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
         cs.size = chevronSize_;
         cs.align = 1;
         std::wstring ch(1, (wchar_t)chevron_);
-        uint32_t gh = renderer.AddText(ch, cs, chevronSize_ * 2.f);
+        uint32_t gh = renderer.AddText(ch, cs, cs.size);
         Rect gb = renderer.TextBounds(gh);
         dl.Text(gh, Rect(right - chevronSize_, detail::CenterY(rect_, gb.h), chevronSize_, gb.h),
                 dis ? Color::Hex(0xFFBDBDBD) : Color::Hex(0xFF5C5C5C));

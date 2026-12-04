@@ -63,7 +63,7 @@ void PasswordBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
     g.size = 16.f;
     g.align = 1;
     std::wstring ch(1, (wchar_t)cp);
-    uint32_t h = renderer.AddText(ch, g, 34.f);
+    uint32_t h = renderer.AddText(ch, g, g.size);
     Rect b = renderer.TextBounds(h);
     dl.Text(h, Rect(revealRect_.x + (r - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
             HasState(ControlState::Disabled) ? Color::Hex(0xFFBDBDBD)
@@ -154,7 +154,7 @@ void NumberBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& sty
 
     auto arrow = [&](const Rect& box, uint32_t cp) {
         std::wstring ch(1, (wchar_t)cp);
-        uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+        uint32_t h = renderer.AddText(ch, g, g.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(box.x + (box.w - b.w) * 0.5f, detail::CenterY(box, b.h), b.w, b.h),
                 dis ? Color::Hex(0xFFBDBDBD) : arrowColor_);
@@ -285,7 +285,7 @@ void AutoSuggestBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot
         g.size = iconSize_;
         g.align = 1;
         std::wstring ch(1, (wchar_t)searchGlyph_);
-        uint32_t h = renderer.AddText(ch, g, iconSize_ * 2.f);
+        uint32_t h = renderer.AddText(ch, g, g.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(rect_.x + 20.f - b.w * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
                 HasState(ControlState::Disabled) ? Color::Hex(0xFFBDBDBD) : iconColor_);

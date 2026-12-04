@@ -178,12 +178,12 @@ void Menu::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
             TextSpec cs = iconSpec;
             cs.size = iconSize_ - 2.f;
             std::wstring ch(1, (wchar_t)checkGlyph_);
-            uint32_t gh = renderer.AddText(ch, cs, iconSize_ * 2.f);
+            uint32_t gh = renderer.AddText(ch, cs, cs.size);
             Rect gb = renderer.TextBounds(gh);
             dl.Text(gh, Rect(x, detail::CenterY(row, gb.h), iconSize_, gb.h), accent_);
         } else if (it.glyph) {
             std::wstring ch(1, (wchar_t)it.glyph);
-            uint32_t gh = renderer.AddText(ch, iconSpec, iconSize_ * 2.f);
+            uint32_t gh = renderer.AddText(ch, iconSpec, iconSpec.size);
             Rect gb = renderer.TextBounds(gh);
             dl.Text(gh, Rect(x, detail::CenterY(row, gb.h), iconSize_, gb.h),
                     it.enabled ? itemFg_ : itemFgDisabled_);

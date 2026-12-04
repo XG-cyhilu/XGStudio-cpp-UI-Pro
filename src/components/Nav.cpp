@@ -111,7 +111,7 @@ void Nav::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
         float x = row.x + 10.f;
         if (items_[i].glyph) {
             std::wstring ch(1, (wchar_t)items_[i].glyph);
-            uint32_t gh = renderer.AddText(ch, iconSpec, iconSize_ * 2.f);
+            uint32_t gh = renderer.AddText(ch, iconSpec, iconSpec.size);
             Rect gb = renderer.TextBounds(gh);
             dl.Text(gh, Rect(x, detail::CenterY(row, gb.h), iconSize_, gb.h),
                     sel ? itemTextSel_ : itemText_);

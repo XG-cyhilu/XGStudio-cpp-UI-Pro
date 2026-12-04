@@ -131,7 +131,7 @@ void MessageBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& st
         is.size = iconSize_;
         is.align = 1;
         std::wstring ch(1, (wchar_t)glyph);
-        uint32_t gh = renderer.AddText(ch, is, iconSize_ * 2.f);
+        uint32_t gh = renderer.AddText(ch, is, is.size);
         Rect gb = renderer.TextBounds(gh);
         dl.Text(gh, Rect(x, rect_.y + (rect_.h - gb.h) * 0.5f, iconSize_, gb.h), band);
         x += iconSize_ + gap_;
@@ -147,7 +147,7 @@ void MessageBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& st
             cs.family = iconFamily;
             cs.size = 12.f;
             std::wstring ch(1, (wchar_t)gClose_);
-            uint32_t gh = renderer.AddText(ch, cs, 24.f);
+            uint32_t gh = renderer.AddText(ch, cs, cs.size);
             Rect gb = renderer.TextBounds(gh);
             dl.Text(gh, Rect(cr.x + (cr.w - gb.w) * 0.5f, cr.y + (cr.h - gb.h) * 0.5f, gb.w, gb.h),
                     hotClose_ ? Color::Hex(0xFF1B1B1B) : closeFg_);

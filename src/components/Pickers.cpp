@@ -108,7 +108,7 @@ void TimeFlyout::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
     auto chevron = [&](const Rect& box, uint32_t cp) {
         if (!cp) return;
         std::wstring ch(1, (wchar_t)cp);
-        uint32_t h2 = renderer.AddText(ch, icon, 26.f);
+        uint32_t h2 = renderer.AddText(ch, icon, icon.size);
         Rect b = renderer.TextBounds(h2);
         dl.Text(h2, Rect(box.x + (box.w - b.w) * 0.5f, detail::CenterY(box, b.h), b.w, b.h),
                 fg_);
@@ -297,7 +297,7 @@ void TimePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
         g.size = iconSize_;
         g.align = 1;
         std::wstring ch(1, (wchar_t)clock_);
-        uint32_t h = renderer.AddText(ch, g, iconSize_ * 2.f);
+        uint32_t h = renderer.AddText(ch, g, g.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(x + (iconSize_ - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
                 dis ? fgDisabled_ : Color::Hex(0xFF5C5C5C));
@@ -460,7 +460,7 @@ void CalendarFlyout::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot
     auto chevron = [&](const Rect& box, uint32_t cp) {
         if (!cp) return;
         std::wstring ch(1, (wchar_t)cp);
-        uint32_t h = renderer.AddText(ch, icon, 26.f);
+        uint32_t h = renderer.AddText(ch, icon, icon.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(box.x + (box.w - b.w) * 0.5f, detail::CenterY(box, b.h), b.w, b.h), fg_);
     };
@@ -677,7 +677,7 @@ void DatePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
         g.size = iconSize_;
         g.align = 1;
         std::wstring ch(1, (wchar_t)calendar_);
-        uint32_t h = renderer.AddText(ch, g, iconSize_ * 2.f);
+        uint32_t h = renderer.AddText(ch, g, g.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(x + (iconSize_ - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
                 dis ? fgDisabled_ : Color::Hex(0xFF5C5C5C));

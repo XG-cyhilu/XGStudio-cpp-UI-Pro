@@ -143,7 +143,7 @@ void DropDownButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot
     g.align = 1;
 
     std::wstring ch(1, (wchar_t)arrow_);
-    uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+    uint32_t h = renderer.AddText(ch, g, g.size);
     Rect b = renderer.TextBounds(h);
     // 贴右边，留 padH（按实测字宽右对齐，避免字体 advance 比设计框窄导致偏右）
     float x = rect_.R() - padH_ - b.w;
@@ -299,7 +299,7 @@ void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
         g.size = iconSize_;
         g.align = 1;
         std::wstring ch(1, (wchar_t)glyph_);
-        uint32_t gh = renderer.AddText(ch, g, iconSize_ * 2.f);
+        uint32_t gh = renderer.AddText(ch, g, g.size);
         Rect gb = renderer.TextBounds(gh);
         dl.Text(gh, Rect(x, detail::CenterY(rect_, gb.h), iconSize_, gb.h), fg);
         x += iconW + (text_.empty() ? 0.f : gap_);
@@ -317,7 +317,7 @@ void SplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) 
     g.size = arrowSize_;
     g.align = 1;
     std::wstring ch(1, (wchar_t)arrow_);
-    uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+    uint32_t h = renderer.AddText(ch, g, g.size);
     Rect b = renderer.TextBounds(h);
     Rect dr = DropRect();
     dl.Text(h, Rect(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
@@ -386,7 +386,7 @@ void ToggleSplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnaps
     g.size = arrowSize_;
     g.align = 1;
     std::wstring ch(1, (wchar_t)cp);
-    uint32_t h = renderer.AddText(ch, g, arrowSize_ * 2.f);
+    uint32_t h = renderer.AddText(ch, g, g.size);
     Rect b = renderer.TextBounds(h);
     Rect dr = DropRect();
     dl.Text(h, Rect(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),

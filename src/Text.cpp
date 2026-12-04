@@ -218,7 +218,23 @@ Rect Renderer::TextBounds(uint32_t handle) const {
     if (it == layouts_.end()) return Rect();
     DWRITE_TEXT_METRICS m = {};
     it->second->GetMetrics(&m);
-    return Rect(0.f, 0.f, m.widthIncludingTrailingWhitespace, m.height);
+
+    // width / widthIncludingTrailingWhitespace 都是 layout 宽（= AddText 传进来的 maxWidth），
+    // 不是文字本身占多宽。居中/右对齐时按它当内容宽会把图标整块推偏。
+    // 单行文本用 caret 两端之差求真实推进宽度。
+    float w = m.widthIncludingTrailingWhitespace;
+    if (m.lineCount == 1) {
+        const UINT32 len = (UINT32)TextLenOfKey(textKeys_[handle]);
+        if (len == 0) {
+            w = 0.f;
+        } else {
+            DWRITE_HIT_TEST_METRICS hm = {};
+            float px = 0.f, py = 0.f;
+            if (SUCCEEDED(it->second->HitTestTextPosition(len - 1, TRUE, &px, &py, &hm)))
+                w = px - m.left;   // px 含对齐产生的左偏移，减掉才是文字本身宽度
+        }
+    }
+    return Rect(0.f, 0.f, w, m.height);
 }
 
 float Renderer::TextCaretX(uint32_t handle, int index) const {
