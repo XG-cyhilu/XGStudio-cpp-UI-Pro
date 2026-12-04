@@ -153,6 +153,7 @@ private:
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     // 私有字体集合：图标字体不依赖系统装没装
     Microsoft::WRL::ComPtr<IDWriteFontCollection> privateColl_;
+    Microsoft::WRL::ComPtr<IDWriteFontCollection> systemColl_;   // 懒加载，查基线用
     std::wstring privateFamily_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_;
     std::vector<std::wstring> textKeys_;

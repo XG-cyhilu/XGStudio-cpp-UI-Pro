@@ -4,10 +4,12 @@
 // 离屏自检：不创建窗口，画一帧典型界面并输出 PNG。
 
 #include "xgui/Renderer.h"
+#include "xgui/Typography.h"
 
 #include <windows.h>
 #include <wincodec.h>
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -149,6 +151,25 @@ int wmain() {
     double dirtyMs = r.GetStats().lastCpuMs;
 
     bool ok = r.SavePng(L"rendercheck.png");
+
+    // 字体阶梯实测：行盒高度必须等于规范行的 line-height
+    int typeBad = 0;
+    wprintf(L"type ramp:\n");
+    for (int i = 0; i < (int)TypeRole::Count; ++i) {
+        TypeRole role = (TypeRole)i;
+        TypeStyle ts = TypeStyleFor(role);
+        TextSpec s;
+        s.size = ts.size;
+        s.weight = ts.weight;
+        s.lineHeight = ts.line;
+        Rect b = r.TextBounds(r.AddText(L"Hg 中文 Ag 123", s));
+        bool good = std::abs(b.h - ts.line) <= 0.6f;
+        if (!good) typeBad++;
+        wprintf(L"  %-22hs %.0f/%.0f  box=%.1f  %s\n", TypeRoleName(role), ts.size, ts.line, b.h,
+                good ? L"ok" : L"BAD");
+    }
+    if (typeBad) ok = false;
+
     wprintf(L"png=%d first=%.2fms(warm bakes=%u) full=%.3fms dirty=%.3fms hr=0x%08lX cmds=%u\n",
             ok ? 1 : 0, firstMs, bakes, fullMs, dirtyMs,
             (unsigned long)r.GetStats().lastHr, r.GetStats().drawCalls);

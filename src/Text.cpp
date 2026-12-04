@@ -91,9 +91,37 @@ IDWriteTextFormat* Renderer::Format(const TextSpec& spec) {
     default: fmt->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING); break;
     }
     if (spec.lineHeight > 0.f) {
-        // 行高固定时基线取 0.75 行高，接近 Fluent 的行距观感
-        fmt->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, spec.lineHeight,
-                            spec.lineHeight * 0.75f);
+        // 行高固定时，基线按字体自身的 ascent/descent 算，让字形在行盒里居中。
+        // 兜底才是 0.75 行高（图标字体、字体族名查不到的情况下）。
+        float baseline = spec.lineHeight * 0.75f;
+        IDWriteFontCollection* fc = coll;
+        if (!fc) {
+            if (!systemColl_) dwrite_->GetSystemFontCollection(&systemColl_);
+            fc = systemColl_.Get();
+        }
+        if (fc) {
+            UINT32 idx = 0;
+            BOOL exists = FALSE;
+            if (FAILED(fc->FindFamilyName(spec.family.c_str(), &idx, &exists)) || !exists)
+                idx = 0, exists = FALSE;
+            Microsoft::WRL::ComPtr<IDWriteFontFamily> family;
+            if (SUCCEEDED(fc->GetFontFamily(idx, &family))) {
+                Microsoft::WRL::ComPtr<IDWriteFont> font;
+                if (SUCCEEDED(family->GetFirstMatchingFont((DWRITE_FONT_WEIGHT)spec.weight,
+                                                           DWRITE_FONT_STRETCH_NORMAL,
+                                                           DWRITE_FONT_STYLE_NORMAL, &font))) {
+                    DWRITE_FONT_METRICS fm = {};
+                    font->GetMetrics(&fm);
+                    if (fm.designUnitsPerEm) {
+                        float k = spec.size / (float)fm.designUnitsPerEm;
+                        float asc = fm.ascent * k, desc = fm.descent * k;
+                        if (asc > 0.f && asc + desc < spec.lineHeight - 1.f)
+                            baseline = asc + (spec.lineHeight - asc - desc) * 0.5f;
+                    }
+                }
+            }
+        }
+        fmt->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, spec.lineHeight, baseline);
     }
 
     auto& slot = formats_[key];

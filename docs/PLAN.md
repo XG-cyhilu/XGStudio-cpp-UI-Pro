@@ -226,6 +226,8 @@ docs/                设计文档与截图
 - 主题里写成 `type.<role>.size/.line/.weight`，Pack 直接用内建表生成，避免两处抄数字。
 - `Text::SetRole(TypeRole)`，默认 Body1；`SetSpec` 仍然可以整体接管。
 - Text 的行盒现在由 lineHeight 决定，不再是字体自然的 1.2 倍行距。
+- 基线不再用 0.75 行高硬估：取字体自身 ascent/descent，把字形在行盒里居中；查不到族名（图标字体等）才回落 0.75。
+- 实测 16 个角色的行盒高度与规范完全一致（Caption2 14.0 … Display 92.0），已写进 rendercheck 回归。
 
 **圆角：按档位 + 小尺寸自适应**
 - `Shapes.h`：`EffectiveRadius(radius, w, h)`，任一方向 < 32 DIP 时圆角收到 2 DIP（规范原文"below 32 pixels"）。
