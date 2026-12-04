@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cwchar>
+#include <ctime>
 
 namespace xgui {
 
@@ -357,6 +358,383 @@ void TimePicker::OpenFlyout() {
 void TimePicker::CloseFlyout() {
     if (flyout_) flyout_->Close();
     SetStateBit(ControlState::Focused, false);
+}
+
+// ---------------------------------------------------------------- CalendarFlyout
+
+CalendarFlyout::CalendarFlyout() : Popup("calendarflyout") {
+    SetPlacement(0);
+    SetGap(4.f);
+    SetDismissOnEsc(true);
+    SetDismissOnOutside(true);
+}
+
+int CalendarFlyout::DaysIn(int year, int month) {
+    static const int kDays[] = { 0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+    if (month == 2 && ((year % 4 == 0 && year % 100 != 0) || year % 400 == 0)) return 29;
+    return kDays[month];
+}
+
+int CalendarFlyout::WeekdayOf(int year, int month, int day) {
+    std::tm t{};
+    t.tm_year = year - 1900;
+    t.tm_mon = month - 1;
+    t.tm_mday = day;
+    t.tm_hour = 12;
+    std::mktime(&t);
+    return t.tm_wday;   // 0 = 周日
+}
+
+void CalendarFlyout::OnStyleChanged() {
+    const StyleSnapshot& s = Style();
+    cardBg_ = s.ColorOf("flyout.bg", Color::Hex(0xFFFFFFFF));
+    cardStroke_ = s.ColorOf("flyout.stroke", Color::Hex(0xFFE0E0E0));
+    fg_ = s.ColorOf("flyout.fg", Color::Hex(0xFF1B1B1B));
+    fgMuted_ = s.ColorOf("flyout.fg.muted", Color::Hex(0xFF9E9E9E));
+    hotBg_ = s.ColorOf("flyout.row.hover", Color::Hex(0x0F000000));
+    const Color accent = s.ColorOf("accent", Color::Hex(0xFF0F6CBD));
+    selBg_ = accent;
+    selFg_ = Color::Hex(0xFFFFFFFF);
+    todayStroke_ = accent;
+    cell_ = s.Number("calendar.cell", 32.f);
+    headH_ = s.Number("calendar.head.height", 36.f);
+    weekH_ = s.Number("calendar.week.height", 22.f);
+    pad_ = s.Number("calendar.pad", 10.f);
+}
+
+void CalendarFlyout::SetDate(int year, int month, int day) {
+    year_ = year;
+    month_ = std::clamp(month, 1, 12);
+    day_ = std::clamp(day, 1, DaysIn(year_, month_));
+    viewYear_ = year_;
+    viewMonth_ = month_;
+    Invalidate();
+}
+
+void CalendarFlyout::ClampDay() {
+    const int max = DaysIn(year_, month_);
+    if (day_ > max) day_ = max;
+    if (day_ < 1) day_ = 1;
+}
+
+Size CalendarFlyout::MeasurePopup(Renderer*, const Rect&) {
+    return Size{ pad_ * 2.f + cell_ * 7.f, pad_ * 2.f + headH_ + weekH_ + cell_ * 6.f };
+}
+
+void CalendarFlyout::LayoutGrid() {
+    grid_ = Rect(rect_.x + pad_, rect_.y + pad_ + headH_ + weekH_, cell_ * 7.f, cell_ * 6.f);
+    const float headY = rect_.y + pad_;
+    prevBtn_ = Rect(rect_.x + pad_, headY, 28.f, 28.f);
+    nextBtn_ = Rect(rect_.R() - pad_ - 28.f, headY, 28.f, 28.f);
+}
+
+void CalendarFlyout::ShiftMonth(int delta) {
+    int m = viewMonth_ + delta;
+    int y = viewYear_;
+    while (m < 1) { m += 12; --y; }
+    while (m > 12) { m -= 12; ++y; }
+    viewYear_ = y;
+    viewMonth_ = m;
+    Invalidate();
+}
+
+void CalendarFlyout::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
+    if (rect_.Empty()) return;
+    PaintCard(dl, rect_, 6.f, cardBg_, cardStroke_);
+    LayoutGrid();
+
+    TextSpec spec;
+    spec.family = L"Microsoft YaHei UI";
+    spec.size = 13.f;
+    spec.align = 1;
+
+    TextSpec icon;
+    const std::wstring& reg = renderer.FamilyOfFile(L"icons.ttf");
+    const std::wstring& fill = renderer.FamilyOfFile(L"icons-filled.ttf");
+    icon.family = reg.empty() ? fill : reg;
+    if (icon.family.empty()) icon.family = detail::PickIconFont(renderer, L"");
+    icon.size = 14.f;
+    icon.align = 1;
+
+    auto chevron = [&](const Rect& box, uint32_t cp) {
+        if (!cp) return;
+        std::wstring ch(1, (wchar_t)cp);
+        uint32_t h = renderer.AddText(ch, icon, 26.f);
+        Rect b = renderer.TextBounds(h);
+        dl.Text(h, Rect(box.x + (box.w - b.w) * 0.5f, detail::CenterY(box, b.h), b.w, b.h), fg_);
+    };
+    chevron(prevBtn_, prevCp_);
+    chevron(nextBtn_, nextCp_);
+
+    // 月份标题
+    {
+        TextSpec cap = spec;
+        cap.size = 14.f;
+        wchar_t buf[32];
+        swprintf_s(buf, L"%d年%d月", viewYear_, viewMonth_);
+        uint32_t h = renderer.AddText(buf, cap, rect_.w);
+        Rect b = renderer.TextBounds(h);
+        dl.Text(h, Rect(rect_.x, rect_.y + pad_ + (28.f - b.h) * 0.5f, rect_.w, b.h), fg_);
+    }
+
+    // 星期表头
+    {
+        static const wchar_t* kWeek[7] = { L"日", L"一", L"二", L"三", L"四", L"五", L"六" };
+        TextSpec wk = spec;
+        wk.size = 11.f;
+        for (int i = 0; i < 7; ++i) {
+            uint32_t h = renderer.AddText(kWeek[i], wk, cell_);
+            Rect b = renderer.TextBounds(h);
+            dl.Text(h, Rect(grid_.x + (float)i * cell_, rect_.y + pad_ + headH_ + (weekH_ - b.h) * 0.5f,
+                            cell_, b.h),
+                    fgMuted_);
+        }
+    }
+
+    // 日期网格
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    const int firstDow = WeekdayOf(viewYear_, viewMonth_, 1);
+    const int days = DaysIn(viewYear_, viewMonth_);
+    const int prevDays = DaysIn(viewMonth_ == 1 ? viewYear_ - 1 : viewYear_, viewMonth_ == 1 ? 12 : viewMonth_ - 1);
+
+    for (int i = 0; i < 42; ++i) {
+        const int col = i % 7;
+        const int row = i / 7;
+        Rect cellR(grid_.x + (float)col * cell_, grid_.y + (float)row * cell_, cell_, cell_);
+
+        int num = 0;
+        bool inMonth = true;
+        if (i < firstDow) {
+            num = prevDays - (firstDow - 1 - i);
+            inMonth = false;
+        } else if (i - firstDow + 1 > days) {
+            num = i - firstDow + 1 - days;
+            inMonth = false;
+        } else {
+            num = i - firstDow + 1;
+        }
+
+        const bool sel = inMonth && num == day_ && viewYear_ == year_ && viewMonth_ == month_;
+        const bool today = inMonth && num == now.wDay && (int)now.wMonth == viewMonth_ &&
+                           (int)now.wYear == viewYear_;
+
+        Rect pill = cellR.Inflate(-2.f);
+        if (sel) dl.FillRound(pill, 4.f, selBg_);
+        else if (today) dl.StrokeRound(pill, 4.f, 1.f, todayStroke_);
+
+        wchar_t buf[8];
+        swprintf_s(buf, L"%d", num);
+        TextSpec ds = spec;
+        ds.size = 12.f;
+        uint32_t h = renderer.AddText(buf, ds, cell_);
+        Rect b = renderer.TextBounds(h);
+        const Color c = sel ? selFg_ : (inMonth ? fg_ : fgMuted_);
+        dl.Text(h, Rect(cellR.x, cellR.y + (cell_ - b.h) * 0.5f, cell_, b.h), c);
+    }
+}
+
+void CalendarFlyout::OnPointerDown(const Point& p) {
+    LayoutGrid();
+    if (prevBtn_.Contains(p)) { ShiftMonth(-1); return; }
+    if (nextBtn_.Contains(p)) { ShiftMonth(+1); return; }
+    if (!grid_.Contains(p)) return;
+
+    const int col = (int)((p.x - grid_.x) / cell_);
+    const int row = (int)((p.y - grid_.y) / cell_);
+    if (col < 0 || col > 6 || row < 0 || row > 5) return;
+    const int idx = row * 7 + col;
+    const int firstDow = WeekdayOf(viewYear_, viewMonth_, 1);
+    const int days = DaysIn(viewYear_, viewMonth_);
+
+    if (idx < firstDow) {
+        ShiftMonth(-1);
+        day_ = DaysIn(viewYear_, viewMonth_) - (firstDow - 1 - idx);
+    } else if (idx - firstDow + 1 > days) {
+        ShiftMonth(+1);
+        day_ = idx - firstDow + 1 - days;
+    } else {
+        day_ = idx - firstDow + 1;
+    }
+    year_ = viewYear_;
+    month_ = viewMonth_;
+    if (onPick_) onPick_(year_, month_, day_);
+    Close();
+}
+
+bool CalendarFlyout::PopupKey(int vk) {
+    if (vk == VK_LEFT || vk == VK_RIGHT) {
+        const int delta = (vk == VK_LEFT) ? -1 : +1;
+        int total = year_ * 372 + (month_ - 1) * 31 + (day_ - 1) + delta;
+        // 简单按天推移，跨月交给 mktime 归一
+        std::tm t{};
+        t.tm_year = year_ - 1900;
+        t.tm_mon = month_ - 1;
+        t.tm_mday = day_ + delta;
+        t.tm_hour = 12;
+        std::mktime(&t);
+        year_ = t.tm_year + 1900;
+        month_ = t.tm_mon + 1;
+        day_ = t.tm_mday;
+        viewYear_ = year_;
+        viewMonth_ = month_;
+        (void)total;
+        Invalidate();
+        return true;
+    }
+    if (vk == VK_UP || vk == VK_DOWN) {
+        std::tm t{};
+        t.tm_year = year_ - 1900;
+        t.tm_mon = month_ - 1;
+        t.tm_mday = day_ + (vk == VK_UP ? -7 : 7);
+        t.tm_hour = 12;
+        std::mktime(&t);
+        year_ = t.tm_year + 1900;
+        month_ = t.tm_mon + 1;
+        day_ = t.tm_mday;
+        viewYear_ = year_;
+        viewMonth_ = month_;
+        Invalidate();
+        return true;
+    }
+    if (vk == VK_RETURN) {
+        if (onPick_) onPick_(year_, month_, day_);
+        Close();
+        return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------- DatePicker
+
+DatePicker::DatePicker() : Control("datepicker") { A11y().role = "date picker"; }
+DatePicker::~DatePicker() = default;
+
+void DatePicker::SetDate(int year, int month, int day) {
+    year_ = year;
+    month_ = std::clamp(month, 1, 12);
+    day_ = std::clamp(day, 1, CalendarFlyout::DaysIn(year_, month_));
+    Invalidate();
+}
+
+std::wstring DatePicker::Text() const {
+    wchar_t buf[24];
+    swprintf_s(buf, L"%04d/%02d/%02d", year_, month_, day_);
+    return buf;
+}
+
+void DatePicker::OnStyleChanged() {
+    const StyleSnapshot& s = Style();
+    bg_ = s.ColorOf("datepicker.bg", Color::Hex(0xFFFFFFFF));
+    bgHover_ = s.ColorOf("datepicker.bg.hover", Color::Hex(0xFFF5F5F5));
+    bgPressed_ = s.ColorOf("datepicker.bg.pressed", Color::Hex(0xFFEDEDED));
+    bgDisabled_ = s.ColorOf("datepicker.bg.disabled", Color::Hex(0xFFF0F0F0));
+    fg_ = s.ColorOf("datepicker.fg", Color::Hex(0xFF1B1B1B));
+    fgDisabled_ = s.ColorOf("datepicker.fg.disabled", Color::Hex(0xFFBDBDBD));
+    stroke_ = s.ColorOf("datepicker.stroke", Color::Hex(0xFFD1D1D1));
+    strokeHover_ = s.ColorOf("datepicker.stroke.hover", Color::Hex(0xFF9E9E9E));
+    focusRing_ = s.ColorOf("datepicker.focus", Color::Hex(0xFF1B1B1B));
+    radius_ = s.Number("datepicker.radius", 4.f);
+    padH_ = s.Number("datepicker.padH", 12.f);
+    minH_ = s.Number("datepicker.minHeight", 32.f);
+    gap_ = s.Number("datepicker.gap", 8.f);
+    iconSize_ = s.Number("datepicker.icon.size", 16.f);
+    spec_.family = L"Microsoft YaHei UI";
+    spec_.size = s.Number("datepicker.font.size", 14.f);
+    spec_.lineHeight = s.Number("datepicker.font.line", 20.f);
+    iconFileRegular_ = s.TextOf("button.icon.file.regular", L"icons.ttf");
+    iconFileFilled_ = s.TextOf("button.icon.file.filled", L"icons-filled.ttf");
+}
+
+Size DatePicker::Measure(const Size& available, Renderer*) {
+    float w = padH_ * 2.f + 112.f;   // yyyy/MM/dd
+    if (calendar_) w += iconSize_ + gap_;
+    const float h = (std::min)(minH_, available.h > 0.f ? available.h : minH_);
+    return Size{ (std::min)(w, available.w), h };
+}
+
+void DatePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
+    if (rect_.Empty()) return;
+    const bool dis = HasState(ControlState::Disabled);
+    const bool hov = HasState(ControlState::Hovered) || HoverT() > 0.01f;
+    const bool prs = HasState(ControlState::Pressed);
+    const float r = EffectiveRadius(radius_, rect_.w, rect_.h);
+
+    Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bg_));
+    Color stroke = dis ? Color::Hex(0xFFE5E5E5) : (hov ? strokeHover_ : stroke_);
+    dl.FillRound(rect_, r, bg);
+    dl.StrokeRound(rect_, r, 1.f, stroke);
+    if (HasState(ControlState::Focused)) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
+
+    float x = rect_.x + padH_;
+    if (calendar_) {
+        TextSpec g;
+        const std::wstring& reg = renderer.FamilyOfFile(iconFileRegular_);
+        const std::wstring& fill = renderer.FamilyOfFile(iconFileFilled_);
+        g.family = reg.empty() ? fill : reg;
+        if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+        g.size = iconSize_;
+        g.align = 1;
+        std::wstring ch(1, (wchar_t)calendar_);
+        uint32_t h = renderer.AddText(ch, g, iconSize_ * 2.f);
+        Rect b = renderer.TextBounds(h);
+        dl.Text(h, Rect(x + (iconSize_ - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
+                dis ? fgDisabled_ : Color::Hex(0xFF5C5C5C));
+        x += (std::max)(iconSize_, b.w) + gap_;
+    }
+
+    std::wstring t = Text();
+    uint32_t h = renderer.AddText(t, spec_, rect_.R() - x - padH_);
+    Rect b = renderer.TextBounds(h);
+    dl.Text(h, Rect(x, detail::CenterY(rect_, b.h), b.w, b.h), dis ? fgDisabled_ : fg_);
+}
+
+bool DatePicker::FlyoutOpen() const { return flyout_ && flyout_->IsOpen(); }
+
+void DatePicker::OpenFlyout() {
+    if (!flyout_) {
+        flyout_ = std::make_unique<CalendarFlyout>();
+        flyout_->SetOwner(this);
+        flyout_->SetGlyphs(62123, 62129);   // chevron left / right
+        flyout_->SetOnPick([this](int y, int m, int d) {
+            year_ = y;
+            month_ = m;
+            day_ = d;
+            if (onChange_) onChange_(y, m, d);
+            Invalidate();
+        });
+        flyout_->SetOnClosed([this] {
+            SetStateBit(ControlState::Focused, false);
+            Invalidate();
+        });
+    }
+    flyout_->SetAnchor(rect_);
+    flyout_->SetDate(year_, month_, day_);
+    flyout_->Open();
+    SetStateBit(ControlState::Focused, true);
+}
+
+void DatePicker::CloseFlyout() {
+    if (flyout_) flyout_->Close();
+    SetStateBit(ControlState::Focused, false);
+}
+
+void DatePicker::OnPointerDown(const Point& p) {
+    if (HasState(ControlState::Disabled)) return;
+    if (!HitBounds().Contains(p)) return;
+    if (FlyoutOpen()) CloseFlyout();
+    else OpenFlyout();
+}
+
+void DatePicker::OnActivate() {
+    if (HasState(ControlState::Disabled)) return;
+    if (FlyoutOpen()) CloseFlyout();
+    else OpenFlyout();
+}
+
+void DatePicker::OnKeyDown(int vk) {
+    if (HasState(ControlState::Disabled)) return;
+    if (vk == VK_RETURN || vk == VK_SPACE) OnActivate();
 }
 
 } // namespace xgui

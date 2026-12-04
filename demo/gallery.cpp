@@ -782,6 +782,24 @@ void BuildFields() {
         tp2->Arrange(Rect(L + 160.f, y, 140.f, 32.f));
     }
     y += 48.f;
+
+    // ---- DatePicker ----
+    auto* s7 = Section(L"DatePicker · 点开日历，翻月自动跨年，点日期即落定");
+    Layout(s7, L, y, W); y += 26.f;
+    {
+        auto* dp = Add(new DatePicker());
+        dp->SetGlyph(57935);   // calendar_ltr_24_regular
+        dp->SetDate(2026, 12, 4);
+        dp->Arrange(Rect(L, y, 170.f, 32.f));
+    }
+    {
+        auto* dp2 = Add(new DatePicker());
+        dp2->SetGlyph(57935);
+        dp2->SetDate(2026, 1, 1);
+        dp2->SetStateBit(ControlState::Disabled, true);
+        dp2->Arrange(Rect(L + 190.f, y, 170.f, 32.f));
+    }
+    y += 48.f;
 }
 
 // 第五页：选择与浮层

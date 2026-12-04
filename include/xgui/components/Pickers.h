@@ -49,6 +49,84 @@ private:
     std::function<void(int, int)> onPick_;
 };
 
+// 日历浮层：月份导航 + 6 行日期网格，点日期即选中并关闭。
+class CalendarFlyout : public Popup {
+public:
+    CalendarFlyout();
+
+    void SetDate(int year, int month, int day);
+    int Year() const { return year_; }
+    int Month() const { return month_; }
+    int Day() const { return day_; }
+    void SetGlyphs(uint32_t prev, uint32_t next) { prevCp_ = prev; nextCp_ = next; }
+    void SetOnPick(std::function<void(int, int, int)> cb) { onPick_ = std::move(cb); }
+
+    Size MeasurePopup(Renderer* r, const Rect& client) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    void OnStyleChanged() override;
+    void OnPointerDown(const Point& p) override;
+    bool PopupKey(int vk) override;
+
+    static int DaysIn(int year, int month);
+
+private:
+    void LayoutGrid();
+    void ShiftMonth(int delta);
+    void ClampDay();
+    static int WeekdayOf(int year, int month, int day);
+
+    int year_ = 2026, month_ = 12, day_ = 4;
+    int viewYear_ = 2026, viewMonth_ = 12;   // 正在翻看的月份，可能和选中值不同
+
+    Rect prevBtn_, nextBtn_, grid_;
+    float cell_ = 32.f, headH_ = 36.f, weekH_ = 22.f, pad_ = 10.f;
+
+    Color cardBg_, cardStroke_, fg_, fgMuted_, selBg_, selFg_, todayStroke_, hotBg_;
+    uint32_t prevCp_ = 0, nextCp_ = 0;
+    std::function<void(int, int, int)> onPick_;
+};
+
+class DatePicker : public Control {
+public:
+    DatePicker();
+    ~DatePicker() override;
+
+    void SetDate(int year, int month, int day);
+    int Year() const { return year_; }
+    int Month() const { return month_; }
+    int Day() const { return day_; }
+    std::wstring Text() const;
+    void SetGlyph(uint32_t calendar) { calendar_ = calendar; }
+    void SetOnChange(std::function<void(int, int, int)> cb) { onChange_ = std::move(cb); }
+
+    Size Measure(const Size& available, Renderer* renderer) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    void OnStyleChanged() override;
+
+    bool Interactive() const override { return !HasState(ControlState::Disabled); }
+    int CursorKind() const override { return 0; }
+    void OnPointerDown(const Point& p) override;
+    void OnActivate() override;
+    void OnKeyDown(int vk) override;
+
+    void OpenFlyout();
+    void CloseFlyout();
+    bool FlyoutOpen() const;
+
+private:
+    int year_ = 2026, month_ = 12, day_ = 4;
+    uint32_t calendar_ = 0;
+
+    std::unique_ptr<CalendarFlyout> flyout_;
+
+    Color bg_, bgHover_, bgPressed_, bgDisabled_, fg_, fgMuted_, fgDisabled_, stroke_, strokeHover_, focusRing_;
+    float radius_ = 4.f, padH_ = 12.f, minH_ = 32.f, gap_ = 8.f, iconSize_ = 16.f;
+    TextSpec spec_;
+    std::wstring iconFileRegular_, iconFileFilled_;
+
+    std::function<void(int, int, int)> onChange_;
+};
+
 class TimePicker : public Control {
 public:
     TimePicker();
