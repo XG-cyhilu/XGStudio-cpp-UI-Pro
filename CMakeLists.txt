@@ -48,7 +48,16 @@ set(XGUI_SOURCES
     src/components/Input.cpp
     src/components/Buttons.cpp
     src/components/Fields.cpp
-    src/components/Nav.cpp)
+    src/components/Nav.cpp
+    # M4-c 浮层与选择
+    src/Popup.cpp
+    src/components/Menu.cpp
+    src/components/ComboBox.cpp
+    src/components/ToolTip.cpp
+    src/components/MessageBar.cpp
+    # M4-d 三段式对话框 / 通用浮层容器
+    src/components/Dialog.cpp
+    src/components/Popover.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})

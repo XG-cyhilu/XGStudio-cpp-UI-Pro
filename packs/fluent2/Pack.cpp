@@ -348,6 +348,96 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("nav.gap", 10.0, P);
     theme.SetNumber("nav.font.size", 14.0, P);
     theme.SetNumber("nav.font.line", 20.0, P);
+
+    // 浮层（菜单 / 下拉 / 对话框共用卡片）
+    theme.SetColor("popup.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("popup.bg.dark", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("popup.stroke", Color::Hex(0x14000000), P);
+    theme.SetNumber("popup.radius", 8.0, P);
+    theme.SetNumber("popup.pad", 8.0, P);
+
+    // 菜单
+    theme.SetColor("menu.item.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("menu.item.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("menu.item.hover", Color::Hex(0x0F000000), P);
+    theme.SetColor("menu.check.fg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("menu.danger.fg", Color::Hex(0xFFC42B1C), P);
+    theme.SetColor("menu.sep", Color::Hex(0x14000000), P);
+    theme.SetNumber("menu.pad.x", 4.0, P);
+    theme.SetNumber("menu.pad.y", 4.0, P);
+    theme.SetNumber("menu.item.height", 32.0, P);
+    theme.SetNumber("menu.item.padX", 12.0, P);
+    theme.SetNumber("menu.icon.size", 16.0, P);
+    theme.SetNumber("menu.gap", 10.0, P);
+    theme.SetNumber("menu.shortcut.gap", 24.0, P);
+    theme.SetNumber("menu.sep.height", 9.0, P);
+    theme.SetNumber("menu.font.size", 14.0, P);
+    theme.SetNumber("menu.shortcut.size", 12.0, P);
+
+    // 下拉框
+    theme.SetColor("combo.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("combo.bg.hover", Color::Hex(0xFFF9F9F9), P);
+    theme.SetColor("combo.bg.pressed", Color::Hex(0xFFF3F3F3), P);
+    theme.SetColor("combo.bg.disabled", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("combo.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("combo.fg.placeholder", Color::Hex(0xFF8A8A8A), P);
+    theme.SetColor("combo.stroke", Color::Hex(0xFFD6D6D6), P);
+    theme.SetColor("combo.stroke.hover", Color::Hex(0xFFB4B4B4), P);
+    theme.SetColor("combo.focusRing", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("combo.radius", 4.0, P);
+    theme.SetNumber("combo.paddingH", 12.0, P);
+    theme.SetNumber("combo.minHeight", 32.0, P);
+    theme.SetNumber("combo.chevron.size", 12.0, P);
+    theme.SetNumber("combo.gap", 8.0, P);
+    theme.SetNumber("combo.font.size", 14.0, P);
+    theme.SetNumber("combo.font.line", 20.0, P);
+    // 消息条
+    theme.SetColor("bar.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("bar.fg.sub", Color::Hex(0xFF4A4A4A), P);
+    theme.SetColor("bar.close.fg", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("bar.action.fg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("bar.info.bg", Color::Hex(0xFFF3F6FC), P);
+    theme.SetColor("bar.info.accent", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("bar.success.bg", Color::Hex(0xFFF0FAF1), P);
+    theme.SetColor("bar.success.accent", Color::Hex(0xFF0E7A0D), P);
+    theme.SetColor("bar.warning.bg", Color::Hex(0xFFFFF8ED), P);
+    theme.SetColor("bar.warning.accent", Color::Hex(0xFFB86000), P);
+    theme.SetColor("bar.error.bg", Color::Hex(0xFFFDF3F2), P);
+    theme.SetColor("bar.error.accent", Color::Hex(0xFFC42B1C), P);
+    theme.SetNumber("bar.radius", 4.0, P);
+    theme.SetNumber("bar.paddingH", 12.0, P);
+    theme.SetNumber("bar.paddingV", 10.0, P);
+    theme.SetNumber("bar.icon.size", 16.0, P);
+    theme.SetNumber("bar.gap", 12.0, P);
+    theme.SetNumber("bar.title.size", 14.0, P);
+    theme.SetNumber("bar.text.size", 13.0, P);
+
+    // 工具提示
+    theme.SetColor("tooltip.bg", Color::Hex(0xF0101010), P);
+    theme.SetColor("tooltip.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetNumber("tooltip.radius", 4.0, P);
+    theme.SetNumber("tooltip.paddingH", 9.0, P);
+    theme.SetNumber("tooltip.paddingV", 5.0, P);
+    theme.SetNumber("tooltip.font.size", 12.0, P);
+    theme.SetNumber("tooltip.font.line", 16.0, P);
+
+    // 对话框
+    theme.SetColor("dialog.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("dialog.title.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("dialog.text.fg", Color::Hex(0xFF424242), P);
+    theme.SetColor("dialog.scrim", Color::Hex(0x4D000000), P);
+    theme.SetColor("dialog.primary.bg", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("dialog.primary.bg.hover", Color::Hex(0xFF115EA3), P);
+    theme.SetColor("dialog.primary.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("dialog.close.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("dialog.close.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("dialog.close.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("dialog.close.stroke", Color::Hex(0xFFD6D6D6), P);
+    theme.SetNumber("dialog.radius", 8.0, P);
+    theme.SetNumber("dialog.padding", 24.0, P);
+    theme.SetNumber("dialog.title.size", 18.0, P);
+    theme.SetNumber("dialog.text.size", 13.0, P);
+    theme.SetNumber("dialog.button.height", 32.0, P);
 }
 
 

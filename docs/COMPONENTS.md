@@ -25,8 +25,16 @@
 | Slider | `Slider` | M4 |
 | RatingControl | `Rating` | M4 |
 | TextBox | `Input` | M4（选区 / 剪贴板 / IME） |
+| ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton | 同名 | M4 |
+| PasswordBox / NumberBox / AutoSuggestBox | 同名 | M4 |
+| ComboBox | `ComboBox` | M4 |
+| MenuFlyout | `Menu` | M4 |
+| Flyout / Popup | `Popover` + `Popup` / `PopupHost` | M4 |
+| ToolTip | `ToolTip` | M4 |
+| InfoBar | `MessageBar` | M4（四态） |
+| ContentDialog | `Dialog` | M4（模态 + 遮罩） |
 
-## B. 本批（输入族补齐，8 个）
+## B. 输入族补齐（8 个，已完成）
 
 | Sample | 我们的类 | 说明 |
 |---|---|---|
@@ -39,11 +47,15 @@
 | NumberBox | `NumberBox` | Input + 上下步进（替代原计划的 Spin） |
 | AutoSuggestBox | `AutoSuggestBox` | Input + 建议列表（需要浮层命中/外点关闭） |
 
-## C. 下一批：选择与浮层（6）
+## C. 选择与浮层（6，已完成）
 
 ComboBox（下拉列表）、MenuFlyout（`Menu`）、Flyout/Popup（`Popover`）、ToolTip、InfoBar（`MessageBar`）、ContentDialog（`Dialog`）。
 
-浮层是这批的前提：所有弹层共享一个 `PopupHost`（挂在窗口根上、超界绘制、点击外部关闭、Esc 关闭、焦点陷阱）。AutoSuggestBox 先借简化版的列表面板，PopupHost 落地后统一。
+浮层地基 `Popup` / `PopupHost`（`include/xgui/Popup.h`、`src/Popup.cpp`）：
+贴上/下/左/右四种贴法、越界自动翻面、可跟随锚点宽度、可限高、模态遮罩、点外部关闭、
+Esc 关闭、键盘不外泄、从 owner 继承 theme。阴影走 `Popup::PaintCard()` 自绘 8 层投影。
+
+已知欠账：`dl.Shadow()` 的 D2D 效果链路实测画不出来（原因未定位），现用近似投影替代。
 
 ## D. 结构与导航（8）
 

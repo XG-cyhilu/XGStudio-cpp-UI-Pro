@@ -363,7 +363,7 @@ PasswordBox / NumberBox / AutoSuggestBox。
 | 1 | 输入组件 | Button / Link / Checkbox / Radio / Switch / Slider / Rating / Input | F2 |
 | 2 | 按钮家族 | ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton | F3 |
 | 3 | 字段家族 | PasswordBox / NumberBox / AutoSuggestBox | F4 |
-| 4 | 选择与浮层 | 占位（ComboBox / Menu / Popover / Tooltip / MessageBar / Dialog） | F5 |
+| 4 | 选择与浮层 | ComboBox / Menu / MessageBar / Popover / ToolTip / Dialog | F5 |
 | 5 | 结构与导航 | 占位（Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView） | F6 |
 | 6 | 列表与滚动 | 占位（ListView / GridView / ScrollView） | F7 |
 
@@ -381,3 +381,79 @@ PasswordBox / NumberBox / AutoSuggestBox。
 ### 20.4 还没做
 
 页面之间可以切换了，但内容区还不能滚。输入页在 800 高下刚好铺满，再多两个控件就得靠 ScrollView（E 批）。
+
+---
+
+## 21. 选择与浮层（C 批，2026-12-04）
+
+WinUI 这七个东西（ComboBox / MenuFlyout / Flyout / ToolTip / InfoBar / ContentDialog）本质上是同一个问题：
+**一块不属于任何父级布局的矩形，要贴在某处、浮在所有东西上面、自己决定什么时候消失**。
+所以先把地基做了，六个控件都只是往地基里填内容。
+
+### 21.1 浮层地基：Popup / PopupHost
+
+`include/xgui/Popup.h` + `src/Popup.cpp`。`Popup : Control` 只负责三件事：贴哪、多大、什么时候关。
+
+| 能力 | 接口 |
+|---|---|
+| 贴哪 | `SetAnchor(rect)` / `SetPlacement(0下 1上 2右 3左)` / `SetGap(px)` / `SetFlip(bool)` 越界翻到对侧 |
+| 多大 | 子类实现 `MeasurePopup(Renderer*, client)`；`SetMatchAnchorWidth` 跟锚点等宽；`SetMaxHeight` |
+| 什么时候关 | `SetModal` / `SetDismissOnOutside` / `SetDismissOnEsc` / `SetOnClosed` |
+
+`PlaceTo` 统一算位置：没有锚点就居中（对话框用这条），贴边时夹进客户区留 8px 边距。
+`PopupHost` 是单例栈，管 Open/Close/Detach/Relayout/命中/键盘/Paint，并把脏区通过 `SetInvalidateHook` 报给宿主。
+
+两个语义容易做错，记一下：
+
+- **点外面只关最上面一层**，不是全关。多级菜单才有正确的收手感。
+- **点回 owner 不算"点外面"**。`PointerDown` 里若最上层 Popup 的 `Owner() == hitControl` 就返回 false，
+  把这次点击让给 owner 自己处理——ComboBox 的"点一下开、再点一下关"就是靠这个，否则会关了又立刻开。
+- 模态浮层期间 `ModalBlocking` 挡掉下层命中；有浮层时键盘事件不外泄，Esc 兜底关顶层。
+
+**theme 继承是个坑**：`PopupHost::Open` 里必须 `p->AttachTheme(p->Owner()->GetTheme())`。
+否则 `Control::Style()` 在 `theme_ == nullptr` 时返回空快照、连 `OnStyleChanged()` 都不调，
+颜色全是未初始化值——表现就是"浮层打开了但什么都看不见"。
+
+### 21.2 阴影：D2D 效果链路没跑通
+
+浮层卡片的投影本来想走 `dl.Shadow(rect, radius, renderer.AddShadow(spec))`。
+实测这条链路**完全画不出东西**：alpha 调到 1.0 全黑仍然不可见。给 `Gfx.cpp` 的
+`CreateEffect(CLSID_D2D1Shadow)` 加了失败日志分支，日志也没落到预期位置，原因仍未定位。
+
+当前替代方案：`Popup::PaintCard()` 自绘投影——8 层同心圆角矩形，
+`grow = spread * pow(t, 1.4)`、`alpha = shadowAlpha * pow(1-t, 1.2) + 0.006`，
+参数 `shadowSpread = 11 / shadowAlpha = 0.13 / shadowOffset = 3`。
+1:1 下边缘足够柔和，放大 3 倍能看出轻微台阶。**D2D 阴影系统本身仍是未结的账**，等后面统一查。
+
+### 21.3 六个控件
+
+| 类 | 要点 |
+|---|---|
+| `Menu` | 文本/图标码位/右侧快捷键/勾选/危险项/禁用/分隔线；`AddItem` `AddToggle` `AddSeparator`；上下键移动高亮（跳过分隔线）、回车落定、Esc 关 |
+| `ComboBox` | 内部持 `unique_ptr<Menu>` 当下拉；上下键不展开也能换选中；回车/空格展开收起；`SyncDrop` 在条目变化时关掉重建 |
+| `MessageBar` | 四态 Info/Success/Warning/Error，左侧 3px 状态竖条 + 状态图标 + 标题/正文 + 可选操作 + 关闭 × |
+| `ToolTip` | 深色卡片 `0xF0101010` + 12px 白字 + 圆角 4；默认不响应外点和 Esc |
+| `Dialog` | 模态 = 遮罩 `0x4D000000` + 居中卡片（默认 400 宽）+ 标题 18/600 + 正文 + 按钮条；Enter 主操作、Esc 取消 |
+| `Popover` | 通用容器，`SetContent(unique_ptr<Control>)` 持有内容、`SetCardWidth`、`SetPadding`，内容自己量高 |
+
+token 在 `packs/fluent2/Pack.cpp` 里新增六组：`popup.*` / `menu.*` / `combo.*` / `bar.*` / `tooltip.*` / `dialog.*`。
+
+### 21.4 画廊第 5 页
+
+`BuildOverlay()`，一屏装下：三个 ComboBox（每周 / 未选择 / 禁用）+ 一个"更多操作"菜单
+（图标、快捷键、勾选、分隔线、红色"删除"、禁用"高级设置"）+ 四态 MessageBar +
+Popover（快捷设置）+ Dialog（删除项目…）。整页高度刚好卡在 721 的客户区里。
+
+接入点：`Paint()` 末尾 `PopupHost::Instance().Paint(...)`；`Build()` 开头 `Attach` + 清浮层；
+WndProc 的 MOUSEMOVE / LBUTTON / KEY / CHAR 都把 `PopupHost` 排在页面控件之前。
+ToolTip 靠宿主计时：命中变化关掉旧 tip 并归零 `tipWait`，主循环累加超过 0.7s 且没有别的浮层时才弹。
+
+MessageBar 的关闭 × 已接真逻辑：记下被关掉的下标，延迟重建整页（不能在控件自己的回调里
+析构自己，`Build()` 一律推到主循环做）。
+
+### 21.5 还没做
+
+- 内容区仍不能滚，第 5 页已经卡满，再加东西必然溢出
+- 浮层动画（现在都是瞬开瞬关，没接 `Animate`）
+- `Popup` 还没接无障碍（弹层打开时焦点转移/朗读）
+- 阴影那条丢失的链路

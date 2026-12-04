@@ -28,6 +28,13 @@
 #include "xgui/components/Buttons.h"
 #include "xgui/components/Fields.h"
 #include "xgui/components/Nav.h"
+#include "xgui/components/ComboBox.h"
+#include "xgui/components/Menu.h"
+#include "xgui/Popup.h"
+#include "xgui/components/ToolTip.h"
+#include "xgui/components/MessageBar.h"
+#include "xgui/components/Dialog.h"
+#include "xgui/components/Popover.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -58,6 +65,15 @@ struct Gallery {
     float contentX = 240.f;       // 内容区左边距（导航宽 220 + 间隔）
     float contentW = 0.f;
     Nav* nav = nullptr;
+    std::unique_ptr<Menu> menu;   // 第 4 页那个"更多操作"菜单，活过 Build
+    std::unique_ptr<ToolTip> tip; // 悬停提示（全局一个，复用它）
+    Control* tipTarget = nullptr;
+    float tipWait = 0.f;
+    std::vector<std::pair<Control*, std::wstring>> tips;
+    std::unique_ptr<Popover> popover;
+    std::unique_ptr<Dialog> dialog;
+    std::vector<int> hiddenBars;   // 被关掉的 MessageBar 下标（重建页面时跳过）
+    bool needRebuild = false;      // 回调里不能直接 Build，控件正在执行自己的代码
 };
 
 Gallery g;
@@ -66,6 +82,16 @@ bool g_hasIcons = false;
 
 const Color kBg = Color::Hex(0xFFF3F3F3);
 const Color kSection = Color::Hex(0xFF6B6B6B);
+
+void SetTip(Control* c, const wchar_t* text) {
+    if (!c) return;
+    g.tips.push_back({ c, text });
+}
+
+const std::wstring* TipOf(Control* c) {
+    for (auto& kv : g.tips) if (kv.first == c) return &kv.second;
+    return nullptr;
+}
 
 template <typename T>
 T* Add(T* c) {
@@ -487,32 +513,6 @@ void BuildButtons() {
         c2->Arrange(Rect(x, y, w.w, w.h));
     }
     y += 56.f;
-
-    // ---- 说明 ----
-    auto* s4 = Section(L"对照 WinUI 的差异");
-    Layout(s4, L, y, W); y += 28.f;
-    {
-        auto* t = Add(new Text());
-        t->SetText(L"ToggleButton —— 多了 IsChecked 三态语义，视觉沿用 Button 的 checked 一套 token。");
-        t->SetSecondary(true);
-        Layout(t, L, y, W); y += 24.f;
-
-        auto* t2 = Add(new Text());
-        t2->SetText(L"RepeatButton —— 按住 600ms 后每 60ms 连发一次回调，等价于 WinUI 的 Delay/Interval。");
-        t2->SetSecondary(true);
-        Layout(t2, L, y, W); y += 24.f;
-
-        auto* t3 = Add(new Text());
-        t3->SetText(L"DropDownButton / SplitButton —— 下拉面板（MenuFlyout）还在 C 批，现在只调 OnDrop 回调。");
-        t3->SetSecondary(true);
-        Layout(t3, L, y, W); y += 24.f;
-
-        auto* t4 = Add(new Text());
-        t4->SetText(L"ToggleSplitButton —— 左段切换选中，右段弹菜单；勾和箭头在同一位置互换。");
-        t4->SetSecondary(true);
-        Layout(t4, L, y, W); y += 24.f;
-    }
-
 }
 
 // 第四页：字段家族
@@ -584,7 +584,167 @@ void BuildFields() {
         t3->SetSecondary(true);
         Layout(t3, L, y, W); y += 24.f;
     }
+}
 
+// 第五页：选择与浮层
+void BuildOverlay() {
+    float L = g.contentX, W = g.contentW, y = 108.f;
+    uint32_t chevron = 0, check = 0, copy = 0, edit = 0, share = 0, del = 0, settings = 0;
+    uint32_t bInfo = 0, bOk = 0, bWarn = 0, bErr = 0, bClose = 0;
+    if (g_hasIcons) {
+        g_icons.Glyph(L"chevron_down_24_regular", &chevron);
+        g_icons.Glyph(L"checkmark_24_regular", &check);
+        g_icons.Glyph(L"copy_24_regular", &copy);
+        g_icons.Glyph(L"edit_24_regular", &edit);
+        g_icons.Glyph(L"share_24_regular", &share);
+        g_icons.Glyph(L"delete_24_regular", &del);
+        g_icons.Glyph(L"settings_24_regular", &settings);
+        g_icons.Glyph(L"info_24_regular", &bInfo);
+        g_icons.Glyph(L"checkmark_circle_24_regular", &bOk);
+        g_icons.Glyph(L"warning_24_regular", &bWarn);
+        g_icons.Glyph(L"error_circle_24_regular", &bErr);
+        g_icons.Glyph(L"dismiss_24_regular", &bClose);
+    }
+
+    // ---- ComboBox ----
+    auto* s1 = Section(L"ComboBox（点开弹菜单，上下键直接换，回车落定，Esc 收起）");
+    Layout(s1, L, y, W); y += 26.f;
+    {
+        auto* cb = Add(new ComboBox());
+        cb->SetGlyphs(chevron, check);
+        cb->SetItems({ L"每日", L"每周", L"每月", L"每季度" });
+        cb->SetSelected(1);
+        cb->SetOnChange([](int i) { OutputDebugStringW((L"combo picked " + std::to_wstring(i) + L"\n").c_str()); });
+        cb->Arrange(Rect(L, y, 220.f, 32.f));
+    }
+    {
+        auto* cb2 = Add(new ComboBox());
+        cb2->SetGlyphs(chevron, check);
+        cb2->SetPlaceholder(L"未选择");
+        cb2->SetItems({ L"浅色", L"深色", L"跟随系统" });
+        cb2->Arrange(Rect(L + 240.f, y, 220.f, 32.f));
+    }
+    {
+        auto* cb3 = Add(new ComboBox());
+        cb3->SetGlyphs(chevron, check);
+        cb3->SetItems({ L"禁用态" });
+        cb3->SetSelected(0);
+        cb3->SetStateBit(ControlState::Disabled, true);
+        cb3->Arrange(Rect(L + 480.f, y, 180.f, 32.f));
+    }
+    y += 44.f;
+
+    // ---- Menu ----
+    auto* s2 = Section(L"Menu（图标 / 快捷键 / 勾选 / 分隔线 / 危险项）");
+    Layout(s2, L, y, W); y += 26.f;
+    {
+        auto* trigger = Add(new Button());
+        trigger->SetText(L"更多操作");
+        trigger->SetVariant("secondary");
+        Size w = trigger->Measure(Size{ 200.f, 40.f }, &g.r);
+        trigger->Arrange(Rect(L, y, w.w, w.h));
+
+        // 菜单挂在 Gallery 上活过 Build，这样重建页面时不会带着悬空 owner
+        g.menu = std::make_unique<Menu>();
+        g.menu->AttachTheme(&g.theme);
+        g.menu->SetCheckGlyph(check);
+        g.menu->AddItem(L"复制链接", copy);
+        g.menu->AddItem(L"重命名", edit);
+        g.menu->AddToggle(L"固定到开始屏幕", true, 0);
+        g.menu->AddToggle(L"显示在导航栏", false, 0);
+        g.menu->AddSeparator();
+        g.menu->AddItem(L"分享", L"Ctrl+Shift+S", share);
+        g.menu->AddItem(L"高级设置", settings);
+        g.menu->SetEnabledItem(6, false);
+        g.menu->AddSeparator();
+        g.menu->AddItem(L"删除", del);
+        g.menu->SetDanger(g.menu->Count() - 1, true);
+        g.menu->SetOnPick([](size_t i) { OutputDebugStringW((L"menu picked " + std::to_wstring(i) + L"\n").c_str()); });
+        trigger->SetOnPress([trigger] {
+            if (g.menu->IsOpen()) { g.menu->Close(); return; }
+            g.menu->SetAnchor(trigger->Bounds());
+            g.menu->Open();
+        });
+        SetTip(trigger, L"点开看菜单");
+    }
+    y += 44.f;
+
+    // ---- MessageBar ----
+    auto* s4 = Section(L"MessageBar（四态：信息 / 成功 / 警告 / 错误）");
+    Layout(s4, L, y, W); y += 26.f;
+    {
+        struct BarDef { BarSeverity sev; const wchar_t* title; const wchar_t* text; };
+        static const BarDef kBars[] = {
+            { BarSeverity::Info, L"同步已开始", L"正在把 12 个组件同步到云端，大约需要两分钟。" },
+            { BarSeverity::Success, L"构建成功", L"Release 配置，耗时 42 秒。" },
+            { BarSeverity::Warning, L"图层未合并", L"检测到 3 个未使用的图层，可能影响呈现性能。" },
+            { BarSeverity::Error, L"设备丢失", L"DXGI_ERROR_DEVICE_REMOVED，已自动重建。" },
+        };
+        for (int i = 0; i < 4; ++i) {
+            if (std::find(g.hiddenBars.begin(), g.hiddenBars.end(), i) != g.hiddenBars.end())
+                continue;
+            const BarDef& d = kBars[i];
+            auto* bar = Add(new MessageBar());
+            bar->SetSeverity(d.sev);
+            bar->SetTitle(d.title);
+            bar->SetText(d.text);
+            bar->SetGlyphs(bInfo, bOk, bWarn, bErr, bClose);
+            bar->SetClosable(true);
+            float h = bar->Measure(Size{ W, 1e6f }, &g.r).h;
+            bar->Arrange(Rect(L, y, W, h));
+            bar->SetOnClose([i] {
+                g.hiddenBars.push_back(i);
+                g.needRebuild = true;
+            });
+            y += h + 8.f;
+        }
+        y += 10.f;
+    }
+
+    // ---- Popover / Dialog（同一行，省地方）----
+    auto* s5 = Section(L"Popover / Dialog（通用浮层 · 模态对话框）");
+    Layout(s5, L, y, W); y += 26.f;
+    {
+        auto* popBtn = Add(new Button());
+        popBtn->SetText(L"快捷设置");
+        popBtn->SetVariant("secondary");
+        Size w = popBtn->Measure(Size{ 200.f, 40.f }, &g.r);
+        popBtn->Arrange(Rect(L, y, w.w, w.h));
+
+        auto content = std::make_unique<Text>();
+        content->SetText(L"同步频率：每周\n保留 30 天历史");
+        content->SetSecondary(true);
+
+        g.popover = std::make_unique<Popover>();
+        g.popover->AttachTheme(&g.theme);
+        g.popover->SetContent(std::move(content));
+        g.popover->SetCardWidth(240.f);
+        g.popover->SetOwner(popBtn);
+        popBtn->SetOnPress([popBtn] {
+            if (g.popover->IsOpen()) { g.popover->Close(); return; }
+            g.popover->SetAnchor(popBtn->Bounds());
+            g.popover->Open();
+        });
+        SetTip(popBtn, L"点开看浮动面板");
+
+        auto* dlgBtn = Add(new Button());
+        dlgBtn->SetText(L"删除项目…");
+        dlgBtn->SetVariant("secondary");
+        w = dlgBtn->Measure(Size{ 200.f, 40.f }, &g.r);
+        dlgBtn->Arrange(Rect(L + 240.f, y, w.w, w.h));
+        dlgBtn->SetOnPress([] {
+            auto dlg = std::make_unique<Dialog>();
+            dlg->AttachTheme(&g.theme);
+            dlg->SetTitle(L"删除这个项目？");
+            dlg->SetText(L"这个项目和它的 1,284 个文件会被一起删掉，操作不能撤销。");
+            dlg->SetButtons(true, true);
+            dlg->SetPrimaryText(L"删除");
+            dlg->SetOnPrimary([] { OutputDebugStringW(L"dialog primary\n"); });
+            dlg->Open();
+            g.dialog = std::move(dlg);
+        });
+        SetTip(dlgBtn, L"模态对话框，Esc 取消");
+    }
 }
 
 void Paint(const Rect& dirty);
@@ -606,11 +766,21 @@ void BuildHeader(const wchar_t* title, const wchar_t* sub) {
 }
 
 void Build() {
+    PopupHost::Instance().Attach(&g.r, g.client);
     g.all.clear();
     g.owned.clear();
     g.hot = -1;
     g.focused = nullptr;
     g.pressedCtrl = nullptr;
+    // 浮层要早于控件析构，否则 owner 指针悬空
+    if (g.menu) { g.menu->Close(); g.menu.reset(); }
+    if (g.popover) { g.popover->Close(); g.popover.reset(); }
+    if (g.dialog) { g.dialog->Close(); g.dialog.reset(); }
+    if (g.tip) { g.tip->Close(); }
+    PopupHost::Instance().CloseAll();
+    g.tipTarget = nullptr;
+    g.tipWait = 0.f;
+    g.tips.clear();
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
 
@@ -654,7 +824,7 @@ void Build() {
         L"Button / Link / Checkbox / Radio / Switch / Slider / Rating / Input",
         L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton",
         L"PasswordBox / NumberBox / AutoSuggestBox",
-        L"ComboBox / Menu / Popover / Tooltip / MessageBar / Dialog —— 待实现",
+        L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
         L"ListView / GridView / ScrollView —— 待实现"
     };
@@ -665,6 +835,7 @@ void Build() {
     case 1: BuildInput(); break;
     case 2: BuildButtons(); break;
     case 3: BuildFields(); break;
+    case 4: BuildOverlay(); break;
     default: break;   // 占位页只有标题和副标题
     }
 }
@@ -673,6 +844,7 @@ void Paint(const Rect& dirty) {
     g.dl.Reset();
     g.dl.FillRect(g.client, kBg);
     for (Control* c : g.all) c->Paint(g.r, g.dl, c->Style());
+    PopupHost::Instance().Paint(g.r, g.dl);   // 浮层永远压在最上面
     g.r.Draw(g.dl, dirty);
     g.r.Present();
 }
@@ -762,7 +934,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_MOUSEMOVE: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
+        if (PopupHost::Instance().PointerMove(p)) return 0;   // 浮层里的事件不往页面传
         Control* hit = HitAt(p);
+        if (hit != g.tipTarget) {
+            if (g.tip && g.tip->IsOpen()) g.tip->Close();
+            g.tipTarget = hit;
+            g.tipWait = 0.f;
+        }
         SetHovered(hit);
         // 悬停控件自己也要知道鼠标在哪（Nav 的高亮靠这个）
         if (hit) hit->OnPointerMove(p);
@@ -798,6 +976,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
         Control* hit = HitAt(p);
+        if (g.tip && g.tip->IsOpen()) g.tip->Close();
+        if (PopupHost::Instance().PointerDown(p, hit)) {
+            if (!g.dirtyAcc.Empty()) { Rect d = g.dirtyAcc; g.dirtyAcc = Rect(); Paint(d); }
+            return 0;
+        }
         SetFocus(hit);
         g.pressedCtrl = hit;
         if (hit) {
@@ -810,6 +993,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
+        if (PopupHost::Instance().PointerUp(p)) {
+            if (!g.dirtyAcc.Empty()) { Rect d = g.dirtyAcc; g.dirtyAcc = Rect(); Paint(d); }
+            return 0;
+        }
         Control* pc = g.pressedCtrl;
         g.pressedCtrl = nullptr;
         if (pc) {
@@ -821,12 +1008,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN: {
+        if (PopupHost::Instance().Key((int)wp)) {
+            if (!g.dirtyAcc.Empty()) { Rect d = g.dirtyAcc; g.dirtyAcc = Rect(); Paint(d); }
+            return 0;
+        }
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(g.page == 0 ? L"gallery.png" : L"gallery-input.png");
         if (wp >= VK_F1 && wp <= VK_F7) {
             int page = (int)(wp - VK_F1);
             if (page != g.page) {
                 g.page = page;
+                g.hiddenBars.clear();
                 Build();
                 Paint(g.client);
             }
@@ -849,6 +1041,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CHAR:
+        if (PopupHost::Instance().Char((wchar_t)wp)) return 0;
         if (g.focused && wp >= 32) {
             g.focused->OnChar((wchar_t)wp);
             Paint(g.focused->DamageBounds(g.r).Inflate(4.f));
@@ -936,6 +1129,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         g.dirtyAcc = g.dirtyAcc.Union(c->DamageBounds(g.r).Inflate(3.f));
     });
 
+    // 浮层开/关一律整块重绘：遮罩一进一出，局部擦不干净
+    PopupHost::Instance().SetInvalidateHook([](const Rect& d) {
+        g.dirtyAcc = g.dirtyAcc.Union(d);
+    });
+
     Build();
     Paint(g.client);
     ShowWindow(hwnd, SW_SHOW);
@@ -951,6 +1149,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         }
         if (!running) break;
 
+        if (g.needRebuild) {
+            g.needRebuild = false;
+            Build();
+            Paint(g.client);
+        }
         if (!g.dirtyAcc.Empty()) {
             Rect d = g.dirtyAcc;
             g.dirtyAcc = Rect();
@@ -960,6 +1163,23 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         auto now = std::chrono::steady_clock::now();
         float dt = std::chrono::duration<float>(now - last).count();
         last = now;
+
+        // 悬停 700ms 才出提示；鼠标一动（tipTarget 变了）上面已经把它收了
+        if (g.tipTarget && PopupHost::Instance().Empty() && !(g.tip && g.tip->IsOpen())) {
+            if (const std::wstring* t = TipOf(g.tipTarget)) {
+                g.tipWait += dt;
+                if (g.tipWait >= 0.7f) {
+                    if (!g.tip) {
+                        g.tip = std::make_unique<ToolTip>();
+                        g.tip->AttachTheme(&g.theme);
+                    }
+                    g.tip->SetText(*t);
+                    g.tip->SetAnchor(g.tipTarget->Bounds());
+                    g.tip->SetPlacement(0);
+                    g.tip->Open();
+                }
+            }
+        }
 
         Rect tickDamage;
         for (Control* c : g.all)
