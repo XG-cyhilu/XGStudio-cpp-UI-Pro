@@ -23,6 +23,11 @@ public:
     void SetSize(float px) { size_ = px; }
     float SizePx() const { return size_; }
 
+    // 实心版。Fluent 用它在选中态和需要视觉重量的小图标上；
+    // 没有加载 Filled 字体时自动回落 Regular，不会变成豆腐块。
+    void SetFilled(bool on) { filled_ = on; }
+    bool Filled() const { return filled_; }
+
     Size Measure(const Size& available, Renderer* renderer) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
@@ -30,8 +35,11 @@ public:
 private:
     std::wstring glyph_;
     float size_ = 16.f;
+    bool filled_ = false;
     Color color_;
     std::wstring family_;        // 首选族（缺字体时由渲染器查询后回落）
+    std::wstring fileRegular_ = L"icons.ttf";
+    std::wstring fileFilled_ = L"icons-filled.ttf";
 };
 
 } // namespace xgui

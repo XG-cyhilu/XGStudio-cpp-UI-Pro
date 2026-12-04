@@ -19,9 +19,8 @@ std::wstring Widen(const std::string& s) {
     return w;
 }
 
-} // namespace
-
-bool IconSet::LoadJson(const std::wstring& path) {
+// 扁平 JSON：{} 里全是 "name": number，手工扫一遍就够
+bool ParseInto(std::unordered_map<std::wstring, uint32_t>& map, const std::wstring& path) {
     FILE* f = _wfopen(path.c_str(), L"rb");
     if (!f) return false;
 
@@ -34,7 +33,7 @@ bool IconSet::LoadJson(const std::wstring& path) {
     fclose(f);
     if (data.empty()) return false;
 
-    map_.clear();
+    map.clear();
     const size_t len = data.size();
     size_t i = 0;
     while (i < len) {
@@ -51,18 +50,31 @@ bool IconSet::LoadJson(const std::wstring& path) {
             value = value * 10 + (uint32_t)(data[i] - '0');
             ++i;
         }
-        if (i > ds) map_[Widen(key)] = value;
+        if (i > ds) map[Widen(key)] = value;
     }
+    return !map.empty();
+}
 
-    loaded_ = !map_.empty();
+} // namespace
+
+bool IconSet::LoadJson(const std::wstring& path) {
+    loaded_ = ParseInto(map_, path);
     return loaded_;
 }
 
-bool IconSet::Glyph(const std::wstring& name, uint32_t* codepoint) const {
-    if (!codepoint) return false;
+bool IconSet::LoadJsonFilled(const std::wstring& path) {
+    loadedFilled_ = ParseInto(filled_, path);
+    return loadedFilled_;
+}
+
+namespace {
+
+bool Lookup(const std::unordered_map<std::wstring, uint32_t>& map, const std::wstring& name,
+            uint32_t* codepoint) {
+    if (map.empty()) return false;
     auto hit = [&](const std::wstring& k) {
-        auto it = map_.find(k);
-        if (it == map_.end()) return false;
+        auto it = map.find(k);
+        if (it == map.end()) return false;
         *codepoint = it->second;
         return true;
     };
@@ -73,6 +85,14 @@ bool IconSet::Glyph(const std::wstring& name, uint32_t* codepoint) const {
     const std::wstring prefix = L"ic_fluent_";
     if (name.rfind(prefix, 0) == 0 && hit(name.substr(prefix.size()))) return true;
     return false;
+}
+
+} // namespace
+
+bool IconSet::Glyph(const std::wstring& name, uint32_t* codepoint, bool filled) const {
+    if (!codepoint) return false;
+    if (filled && Lookup(filled_, name, codepoint)) return true;
+    return Lookup(map_, name, codepoint);
 }
 
 } // namespace xgui

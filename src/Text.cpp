@@ -48,10 +48,32 @@ bool Renderer::LoadFontFile(const std::wstring& path) {
     }
     if (family.empty()) return false;
 
-    privateColl_ = coll1;
+    // 同一个文件重复挂：直接覆盖，避免集合越堆越多
+    fontFileFamilies_[path] = family;
+    for (PrivateFont& pf : privateFonts_) {
+        if (pf.family == family) {
+            pf.coll = coll1;
+            privateFamily_ = family;
+            formats_.clear();
+            return true;
+        }
+    }
+    privateFonts_.push_back(PrivateFont{ family, coll1 });
     privateFamily_ = family;
     formats_.clear();   // 族名可能撞上系统字体，缓存必须重来
     return true;
+}
+
+const std::wstring& Renderer::FamilyOfFile(const std::wstring& path) const {
+    static const std::wstring kEmpty;
+    auto it = fontFileFamilies_.find(path);
+    return it == fontFileFamilies_.end() ? kEmpty : it->second;
+}
+
+bool Renderer::IsPrivateFamily(const std::wstring& family) const {
+    for (const PrivateFont& pf : privateFonts_)
+        if (pf.family == family) return true;
+    return false;
 }
 
 namespace {
@@ -73,8 +95,9 @@ IDWriteTextFormat* Renderer::Format(const TextSpec& spec) {
 
     // 私有字体集合命中时才传它，其余走系统集合
     IDWriteFontCollection* coll = nullptr;
-    if (privateColl_ && !privateFamily_.empty() && spec.family == privateFamily_)
-        coll = privateColl_.Get();
+    for (const PrivateFont& pf : privateFonts_) {
+        if (pf.family == spec.family) { coll = pf.coll.Get(); break; }
+    }
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmt;
     if (FAILED(dwrite_->CreateTextFormat(spec.family.c_str(), coll,

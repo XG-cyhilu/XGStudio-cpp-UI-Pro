@@ -99,7 +99,13 @@ if (XGUI_BUILD_DEMO)
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                     "${XGUI_FLUENT_ICON_DIR}/FluentSystemIcons-Regular.json"
                     "$<TARGET_FILE_DIR:XGUIGallery>/icons.json"
-            COMMENT "copying Fluent icon font + codepoint map next to XGUIGallery")
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${XGUI_FLUENT_ICON_DIR}/FluentSystemIcons-Filled.ttf"
+                    "$<TARGET_FILE_DIR:XGUIGallery>/icons-filled.ttf"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${XGUI_FLUENT_ICON_DIR}/FluentSystemIcons-Filled.json"
+                    "$<TARGET_FILE_DIR:XGUIGallery>/icons-filled.json"
+            COMMENT "copying Fluent icon fonts + codepoint maps next to XGUIGallery")
     endif()
 
     # 离屏渲染自检：不创建窗口，画一帧输出 PNG

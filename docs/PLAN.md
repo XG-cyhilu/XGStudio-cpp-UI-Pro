@@ -237,7 +237,7 @@ docs/                设计文档与截图
 **还没动（记着）**
 - ~~动效曲线：高度过渡仍是线性~~ 已补，见 §16。
 - 交互态方向：规范里通用是"越交互越深"，Windows 平台相反变浅。`DeriveAccent` 目前固定 Windows 风格，要加 platform 开关。
-- 图标只有 Regular，缺 Filled（选中态用）。
+- ~~图标只有 Regular，缺 Filled~~ 已补，见 §17。
 - 材质只有 solid，acrylic / mica / smoke 等 M5 的浮层再上。
 ## 16. 缓动曲线（2026-12-04）
 
@@ -258,3 +258,16 @@ docs/                设计文档与截图
 自检：rendercheck 对 9 条曲线逐点采样，校验端点 0/1 与全程单调，任何一条不单调直接 FAIL。
 
 实测（时间进度 → 值进度）：decelerateMid y(0.25)=0.691、y(0.50)=0.890；accelerateMid y(0.25)=0.075。线性那一档仍是恒等，留给 Spinner 这类旋转。
+## 17. Filled 图标第二套（2026-12-04）
+
+规范里图标有两套主题：Regular 用于导航/操作，Filled 用于选中态和需要视觉重量的小图标。之前只挂了 Regular。
+
+- `Renderer::LoadFontFile` 改成可挂多套私有字体（`privateFonts_` 族名 → 集合），Format() 按族名命中，不再假设"只有一个私有集合"。
+  另加 `FamilyOfFile(path)`，因为族名由字体文件自报，代码里不该硬编码，只能靠文件路径回查。
+- `IconSet` 两套码位表（`LoadJson` / `LoadJsonFilled`），`Glyph(name, cp, filled)`；Filled 查不到时回落 Regular，避免一半图标变豆腐块。
+- `Icon::SetFilled(bool)`。字体文件走 token `icon.file.regular` / `icon.file.filled`（默认 icons.ttf / icons-filled.ttf），Filled 字体没加载时画 Regular。
+- CMake POST_BUILD 顺带拷 `FluentSystemIcons-Filled.ttf` / `.json`。
+- 注意：不要再用 `LoadedFontFamily()` 选字体——它返回"最近加载的那套"，加载的先后顺序会让 Regular 画成 Filled。一律按文件路径查。
+
+**顺带修的旧账**
+themecheck 里"160ms 的 80ms 时 level 应为 0.5"这条断言是线性的时代写的，换曲线后必然失败。改成对比 `ElevationEase().Eval(0.5)`，这样既验证曲线接线又验证时长。

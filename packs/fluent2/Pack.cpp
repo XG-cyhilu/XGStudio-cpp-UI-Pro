@@ -79,6 +79,9 @@ void ApplyFluent2(Theme& theme) {
 
     // 图标：系统自带图标字体，Win11 是 Segoe Fluent Icons，Win10 回落 MDL2
     theme.SetText("icon.font", L"Segoe Fluent Icons", P);
+    // 官方图标的私有字体文件（相对 exe）。族名由字体自己给，这里只约定文件名
+    theme.SetText("icon.file.regular", L"icons.ttf", P);
+    theme.SetText("icon.file.filled", L"icons-filled.ttf", P);
     theme.SetNumber("icon.size", 16.0, P);
     theme.SetColor("icon.color", Color::Hex(0xFF1B1B1B), P);
 

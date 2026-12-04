@@ -95,33 +95,39 @@ void Build() {
     Layout(t3, L, y, W); y += 30.f;
 
     // ---- Icon ----
-    auto* s2 = Section(L"Icon（Fluent 官方图标字体，私有字体集合，不依赖系统装没装）");
+    auto* s2 = Section(L"Icon（Fluent 官方图标：Regular / Filled 两套）");
     Layout(s2, L, y, W); y += 24.f;
 
     const wchar_t* iconNames[] = { L"add_24_regular", L"dismiss_24_regular", L"search_24_regular",
                                    L"delete_24_regular", L"settings_24_regular",
                                    L"star_24_regular" };
+    for (bool filled : { false, true }) {
+        float x = L;
+        for (const wchar_t* name : iconNames) {
+            uint32_t cp = 0xE710;
+            g_icons.Glyph(name, &cp, filled);
+            auto* ic = Add(new Icon());
+            ic->SetGlyph(cp);
+            ic->SetFilled(filled);
+            Size want = ic->Measure(Size{ 40.f, 40.f }, &g.r);
+            ic->Arrange(Rect(x, y, want.w, want.h));
+            x += want.w + 16.f;
+        }
+        if (!filled) {
+            for (float px : { 16.f, 20.f, 24.f }) {
+                uint32_t cp = 0xE721;
+                g_icons.Glyph(L"search_24_regular", &cp);
+                auto* ic = Add(new Icon());
+                ic->SetGlyph(cp);
+                ic->SetSize(px);
+                Size want = ic->Measure(Size{ 40.f, 40.f }, &g.r);
+                ic->Arrange(Rect(x, y + (24.f - want.h), want.w, want.h));
+                x += want.w + 16.f;
+            }
+        }
+        y += 40.f;
+    }
     float x = L;
-    for (const wchar_t* name : iconNames) {
-        uint32_t cp = 0xE710;
-        g_icons.Glyph(name, &cp);
-        auto* ic = Add(new Icon());
-        ic->SetGlyph(cp);
-        Size want = ic->Measure(Size{ 40.f, 40.f }, &g.r);
-        ic->Arrange(Rect(x, y, want.w, want.h));
-        x += want.w + 16.f;
-    }
-    for (float px : { 16.f, 20.f, 24.f }) {
-        uint32_t cp = 0xE721;
-        g_icons.Glyph(L"search_24_regular", &cp);
-        auto* ic = Add(new Icon());
-        ic->SetGlyph(cp);
-        ic->SetSize(px);
-        Size want = ic->Measure(Size{ 40.f, 40.f }, &g.r);
-        ic->Arrange(Rect(x, y + (24.f - want.h), want.w, want.h));
-        x += want.w + 16.f;
-    }
-    y += 40.f;
 
     // ---- Badge ----
     auto* s3 = Section(L"Badge");
@@ -314,6 +320,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
 
     // 官方 Fluent 图标字体：exe 旁边放 icons.ttf / icons.json 即可，不依赖系统装没装
     if (g.r.LoadFontFile(L"icons.ttf")) g_hasIcons = g_icons.LoadJson(L"icons.json");
+    // Filled 那一套是独立字体文件，族名也不同，两套可以同时挂
+    g.r.LoadFontFile(L"icons-filled.ttf");
+    g_icons.LoadJsonFilled(L"icons-filled.json");
 
     ApplyFluent2(g.theme);
     std::string xmlErr;

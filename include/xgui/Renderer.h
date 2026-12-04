@@ -62,9 +62,14 @@ public:
     // 系统里有没有这个字体族（图标字体按平台回落时要用）
     bool HasFontFamily(const wchar_t* family) const;
     // 把 TTF/OTF 挂成一个私有字体集合（不装进系统）。图标字体走这条路，跨系统版本一致。
+    // 可以挂多套（Regular / Filled），族名各不相同，按族名取用。
     bool LoadFontFile(const std::wstring& path);
-    // 私有字体集合里的族名（加载成功后由字体本身给出）
+    // 私有字体集合里的族名（最近一次加载成功的）
     const std::wstring& LoadedFontFamily() const { return privateFamily_; }
+    // 按源文件路径查族名（没加载过返回空）
+    const std::wstring& FamilyOfFile(const std::wstring& path) const;
+    // 这个族名是不是我们挂进来的私有集合
+    bool IsPrivateFamily(const std::wstring& family) const;
     uint32_t AddShadow(const ShadowSpec& spec);
     // 该阴影规格需要外扩多少才能画全（3σ + 偏移 + 余量）。脏区必须用上它。
     float ShadowPad(uint32_t spec) const;
@@ -152,9 +157,15 @@ private:
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     // 私有字体集合：图标字体不依赖系统装没装
-    Microsoft::WRL::ComPtr<IDWriteFontCollection> privateColl_;
+    // 挂进来的私有字体。族名到集合的映射，Format() 按族名命中。
+    struct PrivateFont {
+        std::wstring family;
+        Microsoft::WRL::ComPtr<IDWriteFontCollection> coll;
+    };
+    std::vector<PrivateFont> privateFonts_;
+    std::unordered_map<std::wstring, std::wstring> fontFileFamilies_;   // 源路径 → 族名
     Microsoft::WRL::ComPtr<IDWriteFontCollection> systemColl_;   // 懒加载，查基线用
-    std::wstring privateFamily_;
+    std::wstring privateFamily_;   // 最近一次加载的族名（兼容旧调用点）
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_;
     std::vector<std::wstring> textKeys_;
     std::unordered_map<std::wstring, uint32_t> textIds_;

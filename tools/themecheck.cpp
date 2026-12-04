@@ -134,7 +134,9 @@ int main() {
     probe.SetStateBit(ControlState::Hovered, true);
     Check(std::fabs(probe.LevelTarget() - 1.f) < 1e-4f, "hover raises level target to 1");
     probe.TickAnimation(0.08f);
-    Check(std::fabs(probe.Level() - 0.5f) < 1e-3f, "half-way after 80ms of 160ms");
+    // 走的是减速曲线，80ms（t=0.5）时不该是 0.5，而是曲线值
+    Check(std::fabs(probe.Level() - probe.ElevationEase().Eval(0.5f)) < 1e-3f,
+          "half-way follows the easing curve");
     probe.TickAnimation(0.08f);
     Check(std::fabs(probe.Level() - 1.f) < 1e-3f, "settles at 1 after 160ms");
     Check(!probe.TickAnimation(0.016f), "no repaint needed once settled");
