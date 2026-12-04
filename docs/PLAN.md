@@ -116,7 +116,7 @@ docs/                设计文档与截图
 ## 9. 里程碑
 
 - **M1 渲染器内核**（完成）：设备/交换链/DComp、场景位图、每缓冲脏区、D3D 部分拷贝、命令层、文本/阴影缓存、画笔与裁剪栈、离屏 PNG 自检。
-- **M2 Token 与控件基类**（进行中）：TokenStore 三级级联、xml 解析与热重载、设计语言包接口、Control 基类（样式快照/状态机/无障碍元数据/布局约束）。
+- **M2 Token 与控件基类**（完成）：Theme 三级级联 + xml 解析与热重载、StyleSnapshot、Fluent2 预设包、Control 基类（状态位/高度过渡/布局/无障碍元数据）。35 项自检全过。
 - **M3 地基组件**：Text/Icon/Divider/Badge/Tag/Avatar/Skeleton/Spinner。
 - **M4 输入组件**：Button/Link/Input/Checkbox/Radio/Switch/Slider/Rating/Spin/Search/Field。
 - **M5 弹层与选择器**：Popover/Tooltip/Menu/Dropdown/Select/Combobox/Toast/Message bar/Tag picker。
@@ -151,3 +151,12 @@ docs/                设计文档与截图
 - MD3 ripple 需要侵入组件内部生命周期，是否单独给 pack 开钩子。
 - 图标：图标字体 vs 矢量；两套字形光学对齐参数。
 - 文本批处理：同 format 的 layout 合并提交，目标把整帧 1.9ms 再砍一半。
+
+## 12. M2 已落地（2026-12-04）
+
+- `include/xgui/Theme.h` — `Theme`：每 token 三个来源槽（Preset/Xml/Code），取值时取最高优先级；xml 若被代码压制会告警一次；`LoadXml` / `LoadXmlFile` / `ReloadXml` 支持热重载；版本号变化驱动控件懒重建。
+- `include/xgui/Style.h` — `StyleSnapshot`：借用主题的共享扁平表（同版本只有一个实例），键解析顺序 `<前缀>.<key>` → `core.<key>` → `<key>`；缺值一律给调用方 fallback。
+- `include/xgui/Control.h` — `Control`：状态位（Hovered/Pressed/Focused/Disabled/…）、`ElevationMap`（使用者填的状态→高度映射）、线性高度过渡、`Measure/Arrange`、`DamageBounds`、`A11yInfo`、显式 `TabIndex`；`OnStyleChanged` 是把 token 解析进 POD 的唯一时机，帧内不查表。
+- `include/xgui/packs/Fluent2.h` + `packs/fluent2/Pack.cpp` — 预设包全部以 `Origin::Preset` 写入，可整包不链接。
+- `tools/themecheck.cpp` — 35 项断言：级联优先级、xml 覆盖预设、代码压制 xml 并告警、坏 token 不影响其它 token、热重载、快照命名空间回退、高度过渡时序、空主题可运行。
+- demo 已接入：`theme.xml` 放 exe 旁即生效，F5 热重载。`docs/screenshots/theme-radius6.png` 与 `theme-radius12.png` 是同一份 xml 把 `card.radius` 从 6 改成 12 后的对照。

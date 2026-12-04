@@ -1,0 +1,139 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+
+#include "xgui/Control.h"
+
+#include "xgui/Renderer.h"
+
+#include <algorithm>
+#include <cctype>
+
+namespace xgui {
+
+float ElevationMap::For(uint32_t stateBits) const {
+    if (stateBits & (uint32_t)ControlState::Disabled) return disabled;
+    if (stateBits & (uint32_t)ControlState::Pressed) return pressed;
+    if (stateBits & (uint32_t)ControlState::Hovered) return hovered;
+    if (stateBits & (uint32_t)ControlState::Focused) return focused;
+    return rest;
+}
+
+namespace {
+std::string Lower(std::string s) {
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+} // namespace
+
+Control::Control(const char* name) : name_(Lower(name ? name : "")) {
+    a11y_.role = name_;
+}
+
+Control::~Control() {
+    // 从父节点的子表里摘掉，避免悬挂指针
+    if (parent_) parent_->RemoveChild(this);
+    for (Control* c : children_) {
+        if (c) c->parent_ = nullptr;
+    }
+    children_.clear();
+}
+
+std::string Control::Prefix() const {
+    if (variant_.empty()) return name_;
+    return name_ + "." + Lower(variant_);
+}
+
+void Control::SetVariant(const char* v) {
+    std::string nv = v ? v : "";
+    if (nv == variant_) return;
+    variant_ = nv;
+    InvalidateStyle();
+}
+
+void Control::AttachTheme(Theme* theme) {
+    if (theme_ == theme) return;
+    theme_ = theme;
+    InvalidateStyle();
+}
+
+void Control::InvalidateStyle() {
+    styleVersion_ = 0;
+    style_ = StyleSnapshot();
+}
+
+const StyleSnapshot& Control::Style() {
+    if (!theme_) return style_;
+    uint32_t v = theme_->Version();
+    if (styleVersion_ == v) return style_;
+    style_ = StyleSnapshot(theme_, Prefix(), v);
+    styleVersion_ = v;
+    OnStyleChanged();   // 只在这里把 token 解析进 POD
+    return style_;
+}
+
+void Control::SetState(uint32_t bits) {
+    if (state_ == bits) return;
+    state_ = bits;
+    a11y_.states = state_;
+    RecomputeTarget();
+}
+
+void Control::SetStateBit(ControlState s, bool on) {
+    uint32_t b = (uint32_t)s;
+    SetState(on ? (state_ | b) : (state_ & ~b));
+}
+
+void Control::SetElevation(const ElevationMap& m) {
+    elev_ = m;
+    RecomputeTarget();
+}
+
+void Control::SetElevationMotion(float ms) {
+    motionMs_ = (std::max)(0.f, ms);
+    RecomputeTarget();
+}
+
+void Control::RecomputeTarget() {
+    target_ = elev_.For(state_);
+    if (motionMs_ <= 0.f) level_ = target_;
+}
+
+bool Control::TickAnimation(float dt) {
+    if (dt <= 0.f || level_ == target_) return false;
+    float duration = motionMs_ > 0.f ? motionMs_ / 1000.f : 0.f;
+
+    float from = level_;
+    if (duration <= 0.f) {
+        level_ = target_;
+        return from != level_;
+    }
+    // 线性过渡，后续再接缓动曲线（曲线本身走 token）
+    float step = dt / duration;
+    if (level_ < target_) level_ = (std::min)(target_, level_ + step);
+    else level_ = (std::max)(target_, level_ - step);
+    return from != level_;
+}
+
+void Control::SettleAnimation() { level_ = target_; }
+
+Rect Control::DamageBounds(const Renderer& renderer) const {
+    (void)renderer;
+    return rect_;
+}
+
+void Control::AddChild(Control* child) {
+    if (!child) return;
+    if (child->parent_ == this) return;
+    if (child->parent_) child->parent_->RemoveChild(child);
+    child->parent_ = this;
+    children_.push_back(child);
+}
+
+void Control::RemoveChild(Control* child) {
+    auto it = std::find(children_.begin(), children_.end(), child);
+    if (it == children_.end()) return;
+    children_.erase(it);
+    if (child) child->parent_ = nullptr;
+}
+
+} // namespace xgui

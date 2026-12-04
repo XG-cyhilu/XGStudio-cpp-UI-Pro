@@ -19,7 +19,10 @@ set(XGUI_SOURCES
     src/Gfx.cpp
     src/Paint.cpp
     src/Text.cpp
-    src/Shadow.cpp)
+    src/Shadow.cpp
+    src/Theme.cpp
+    src/Style.cpp
+    src/Control.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})
@@ -45,6 +48,15 @@ endif()
 
 target_link_libraries(xgui PUBLIC d2d1 d3d11 dxgi dxguid dwrite dcomp dwmapi windowscodecs)
 
+# ---- 设计语言预设包：与核心平级，可整包不链接 ----
+add_library(xguifluent2 STATIC packs/fluent2/Pack.cpp)
+add_library(XGUI::fluent2 ALIAS xguifluent2)
+target_link_libraries(xguifluent2 PUBLIC XGUI::xgui)
+target_include_directories(xguifluent2 PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+target_compile_definitions(xguifluent2 PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(xguifluent2 PRIVATE /utf-8 /W3 /permissive-)
+
 set_target_properties(xgui PROPERTIES
     CXX_STANDARD 17
     CXX_STANDARD_REQUIRED ON
@@ -52,7 +64,7 @@ set_target_properties(xgui PROPERTIES
 
 if (XGUI_BUILD_DEMO)
     add_executable(XGUIDemo WIN32 demo/main.cpp)
-    target_link_libraries(XGUIDemo PRIVATE XGUI::xgui)
+    target_link_libraries(XGUIDemo PRIVATE XGUI::xgui XGUI::fluent2)
     target_compile_definitions(XGUIDemo PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(XGUIDemo PRIVATE /utf-8 /W3 /permissive-)
 
@@ -62,3 +74,8 @@ if (XGUI_BUILD_DEMO)
     target_compile_definitions(XGUIRenderCheck PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(XGUIRenderCheck PRIVATE /utf-8 /W3 /permissive-)
 endif()
+
+# 主题层自检：不需要窗口
+add_executable(XGUIThemeCheck tools/themecheck.cpp)
+target_link_libraries(XGUIThemeCheck PRIVATE XGUI::xgui XGUI::fluent2)
+target_compile_options(XGUIThemeCheck PRIVATE /utf-8 /W3 /permissive-)

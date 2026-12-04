@@ -1,0 +1,150 @@
+// Copyright 2026 XGstudio
+// SPDX-License-Identifier: Apache-2.0
+//
+// 控件基类：样式快照 + 状态位 + 高度过渡 + 布局约束 + 无障碍元数据。
+// 设计语言包只通过 token 影响它，核心不含任何一套设计语言的具体值。
+
+#pragma once
+
+#include "xgui/Export.h"
+#include "xgui/DrawList.h"
+#include "xgui/Style.h"
+#include "xgui/Theme.h"
+#include "xgui/Types.h"
+
+#include <string>
+#include <vector>
+
+namespace xgui {
+
+class Renderer;
+
+// 状态位可以同时成立（例如 Focused + Pressed）。
+enum class ControlState : uint32_t {
+    None = 0,
+    Hovered = 1u << 0,
+    Pressed = 1u << 1,
+    Focused = 1u << 2,
+    Disabled = 1u << 3,
+    Checked = 1u << 4,
+    Selected = 1u << 5,
+    Expanded = 1u << 6,
+    Dragging = 1u << 7,
+    Invalid = 1u << 8,
+};
+
+inline uint32_t operator|(ControlState a, ControlState b) {
+    return (uint32_t)a | (uint32_t)b;
+}
+
+// 状态 → 高度。全部由使用者填写，核心不预设任何档位。
+// 取值优先级：Disabled > Pressed > Hovered > Focused > rest。
+struct ElevationMap {
+    float rest = 0.f;
+    float hovered = 0.f;
+    float pressed = 0.f;
+    float focused = 0.f;
+    float disabled = 0.f;
+
+    float For(uint32_t stateBits) const;
+};
+
+// 无障碍元数据进核心，UIA 服务端以后再接。
+struct A11yInfo {
+    std::string role;          // button / checkbox / listitem …
+    std::string name;
+    std::string description;
+    std::string value;
+    uint32_t states = 0;       // ControlState 位
+    Rect rect;
+    bool liveRegion = false;   // Toast / Message bar
+    bool modal = false;        // Dialog / Drawer
+};
+
+class Control {
+public:
+    explicit Control(const char* name);
+    virtual ~Control();
+
+    Control(const Control&) = delete;
+    Control& operator=(const Control&) = delete;
+
+    const std::string& Name() const { return name_; }
+
+    // 变体后缀：Button + "primary" → 前缀 "button.primary"
+    void SetVariant(const char* v);
+    const std::string& Variant() const { return variant_; }
+    std::string Prefix() const;
+
+    // ---- 主题 ----
+    void AttachTheme(Theme* theme);
+    Theme* GetTheme() const { return theme_; }
+    // 懒构建：主题版本变过才重建，并回调一次 OnStyleChanged。
+    const StyleSnapshot& Style();
+    void InvalidateStyle();
+
+    // ---- 状态 ----
+    uint32_t State() const { return state_; }
+    bool HasState(ControlState s) const { return (state_ & (uint32_t)s) != 0; }
+    void SetState(uint32_t bits);
+    void SetStateBit(ControlState s, bool on);
+
+    // ---- 高度 ----
+    void SetElevation(const ElevationMap& m);
+    const ElevationMap& Elevation() const { return elev_; }
+    void SetElevationMotion(float ms);
+    float ElevationMotion() const { return motionMs_; }
+    float Level() const { return level_; }
+    float LevelTarget() const { return target_; }
+    // 返回这一帧是否动过（调用方据此决定要不要重绘）。
+    bool TickAnimation(float dt);
+    void SettleAnimation();
+
+    // ---- 布局 ----
+    virtual Size Measure(const Size& available) = 0;
+    virtual void Arrange(const Rect& r) { rect_ = r; }
+    const Rect& Bounds() const { return rect_; }
+
+    // 脏区：默认就是布局矩形。带阴影的控件必须重写，加上 Renderer::ShadowPad。
+    virtual Rect DamageBounds(const Renderer& renderer) const;
+
+    // ---- 绘制 ----
+    virtual void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) = 0;
+
+    // ---- 样式回调 ----
+    // 主题版本变化后调用一次：在这里把 token 解析进自己的 POD 字段，帧内不再查表。
+    virtual void OnStyleChanged() {}
+
+    // ---- 无障碍 ----
+    A11yInfo& A11y() { return a11y_; }
+    const A11yInfo& A11y() const { return a11y_; }
+
+    // ---- 树 ----
+    void AddChild(Control* child);
+    void RemoveChild(Control* child);
+    Control* Parent() const { return parent_; }
+    const std::vector<Control*>& Children() const { return children_; }
+    int TabIndex = 0;   // 显式焦点顺序，不靠坐标推算
+
+protected:
+    void RecomputeTarget();
+
+    Rect rect_;
+    ElevationMap elev_;
+    float motionMs_ = 0.f;
+
+private:
+    std::string name_;
+    std::string variant_;
+    Theme* theme_ = nullptr;
+    uint32_t styleVersion_ = 0;
+    StyleSnapshot style_;
+    uint32_t state_ = 0;
+    float level_ = 0.f;
+    float target_ = 0.f;
+    A11yInfo a11y_;
+    Control* parent_ = nullptr;
+    std::vector<Control*> children_;
+};
+
+} // namespace xgui

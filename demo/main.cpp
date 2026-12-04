@@ -4,6 +4,8 @@
 // 演示程序：卡片网格 + 悬停抬升（高度动画）+ 脏区重绘。
 
 #include "xgui/Renderer.h"
+#include "xgui/Theme.h"
+#include "xgui/packs/Fluent2.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -11,6 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <string>
 
 using namespace xgui;
 
@@ -44,6 +47,48 @@ struct App {
 
 App g;
 
+// 从主题解析出来的绘制参数。常量只是"调用点默认值"，主题里有值就覆盖。
+struct Tok {
+    Color bg = kBg;
+    Color surface = kSurface;
+    Color text = kText;
+    Color textSecondary = kTextSecondary;
+    Color accent = kAccent;
+    Color border = kBorder;
+    float radiusCard = 6.f;
+    float radiusButton = 2.f;
+};
+
+Tok g_tok;
+Theme g_theme;   // 预设 < xml < 代码
+
+void ApplyThemeTokens(bool rebuildShadows) {
+    Theme& th = g_theme;
+    g_tok.bg = th.ColorOf("surface.base", kBg);
+    g_tok.surface = th.ColorOf("surface.card", kSurface);
+    g_tok.text = th.ColorOf("text.primary", kText);
+    g_tok.textSecondary = th.ColorOf("text.secondary", kTextSecondary);
+    g_tok.accent = th.ColorOf("accent.base", kAccent);
+    g_tok.border = th.ColorOf("stroke.subtle", kBorder);
+    g_tok.radiusCard = th.Number("card.radius", 6.f);
+    g_tok.radiusButton = th.Number("button.radius", 2.f);
+
+    if (!rebuildShadows) return;
+    const Color shadowColor = th.ColorOf("shadow.color", Color::Hex(0x1A000000));
+    auto mk = [&](const char* tier, float defSigma, float defDy) {
+        ShadowSpec spec;
+        spec.count = 1;
+        spec.layers[0].sigma = th.Number(std::string("shadow.") + tier + ".sigma", defSigma);
+        spec.layers[0].dx = 0.f;
+        spec.layers[0].dy = th.Number(std::string("shadow.") + tier + ".dy", defDy);
+        spec.layers[0].color = shadowColor;
+        return spec;
+    };
+    g.sh[0] = g.r.AddShadow(mk("rest", 2.f, 1.f));
+    g.sh[1] = g.r.AddShadow(mk("hover", 12.f, 4.f));
+    g.sh[2] = g.r.AddShadow(mk("overlay", 22.f, 8.f));
+}
+
 void BuildCards() {
     g.cards.clear();
     const Rect client = g.r.ClientRect();
@@ -71,17 +116,18 @@ void PaintCard(const Card& c, float level) {
     Rect rc = c.rect;
     rc.y -= lift;
     uint32_t sid = g.sh[level <= 0.5f ? 0 : (level <= 1.5f ? 1 : 2)];
-    g.dl.Shadow(rc, 6.f, sid);          // 阴影必须先于本体绘制
-    g.dl.FillRound(rc, 6.f, kSurface);
-    g.dl.Text(c.title, Rect(rc.x + 16.f, rc.y + 16.f, rc.w - 32.f, 22.f), kText);
-    g.dl.Text(c.body, Rect(rc.x + 16.f, rc.y + 44.f, rc.w - 32.f, 60.f), kTextSecondary);
-    g.dl.Line(Point(rc.x + 16.f, rc.y + 120.5f), Point(rc.R() - 16.f, rc.y + 120.5f), 1.f, kBorder);
-    g.dl.FillRound(Rect(rc.x + 16.f, rc.y + 134.f, 72.f, 26.f), 2.f, kAccent);
+    g.dl.Shadow(rc, g_tok.radiusCard, sid);   // 阴影必须先于本体绘制
+    g.dl.FillRound(rc, g_tok.radiusCard, g_tok.surface);
+    g.dl.Text(c.title, Rect(rc.x + 16.f, rc.y + 16.f, rc.w - 32.f, 22.f), g_tok.text);
+    g.dl.Text(c.body, Rect(rc.x + 16.f, rc.y + 44.f, rc.w - 32.f, 60.f), g_tok.textSecondary);
+    g.dl.Line(Point(rc.x + 16.f, rc.y + 120.5f), Point(rc.R() - 16.f, rc.y + 120.5f), 1.f,
+              g_tok.border);
+    g.dl.FillRound(Rect(rc.x + 16.f, rc.y + 134.f, 72.f, 26.f), g_tok.radiusButton, g_tok.accent);
 }
 
 void Paint(const Rect& dirty) {
     g.dl.Reset();
-    g.dl.FillRect(g.r.ClientRect(), kBg);
+    g.dl.FillRect(g.r.ClientRect(), g_tok.bg);
     for (const Card& c : g.cards) {
         if (!c.rect.Intersects(dirty)) continue;
         PaintCard(c, c.level);
@@ -175,6 +221,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(L"frame.png");   // 调试：导出场景位图
+        if (wp == VK_F5) {                              // 热重载 theme.xml
+            std::string err;
+            if (g_theme.ReloadXml(&err)) {
+                ApplyThemeTokens(true);
+                g.r.InvalidateAll();
+                Paint(g.r.ClientRect());
+            }
+        }
         return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
@@ -209,19 +263,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     }
     g.dpi = g.r.Dpi();
 
-    ShadowSpec s0;
-    s0.count = 1;
-    s0.layers[0] = { 2.f, 0.f, 1.f, Color::Black(0.08f) };
-    ShadowSpec s1;
-    s1.count = 1;
-    s1.layers[0] = { 4.f, 0.f, 1.f, Color::Black(0.12f) };
-    ShadowSpec s2;
-    s2.count = 2;
-    s2.layers[0] = { 6.f, 0.f, 2.f, Color::Black(0.16f) };
-    s2.layers[1] = { 22.f, 0.f, 8.f, Color::Black(0.12f) };
-    g.sh[0] = g.r.AddShadow(s0);
-    g.sh[1] = g.r.AddShadow(s1);
-    g.sh[2] = g.r.AddShadow(s2);
+    // 预设 → xml → 代码，三级级联。没有 theme.xml 就只用预设。
+    ApplyFluent2(g_theme);
+    std::string xmlErr;
+    if (!g_theme.LoadXmlFile(L"theme.xml", &xmlErr) && !xmlErr.empty())
+        OutputDebugStringW(L"theme.xml 未加载\n");
+    ApplyThemeTokens(true);
 
     BuildCards();
     Paint(g.r.ClientRect());

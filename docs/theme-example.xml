@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  XGStudio-cpp-UI-Pro 主题示例。
+  优先级：预设包 < 本文件 < 代码里 SetXxx(..., Origin::Code)。
+  放在 exe 旁边命名为 theme.xml，demo 启动会自动读；改完按 F5 热重载。
+-->
+<theme name="demo-override">
+  <!-- 圆角：全部是变量，改这一个数字就够 -->
+  <token name="card.radius" value="6"/>
+  <token name="button.radius" value="2"/>
+
+  <!-- 颜色 -->
+  <token name="surface.base" type="color" value="#F5F5F7"/>
+  <token name="surface.card" type="color" value="#FFFFFF"/>
+  <token name="accent.base" type="color" value="#0F6CBD"/>
+
+  <!-- 分组嵌套会拼成 shadow.* -->
+  <group name="shadow">
+    <token name="rest.sigma" value="2"/>
+    <token name="rest.dy" value="1"/>
+    <token name="hover.sigma" value="12"/>
+    <token name="hover.dy" value="4"/>
+    <token name="overlay.sigma" value="22"/>
+    <token name="overlay.dy" value="8"/>
+    <token name="color" type="color" value="#1A000000"/>
+  </group>
+</theme>
