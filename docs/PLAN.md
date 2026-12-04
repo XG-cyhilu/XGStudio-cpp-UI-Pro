@@ -235,7 +235,26 @@ docs/                设计文档与截图
 - Badge 从胶囊改成 4 DIP 圆角矩形，圆点仍是正圆；Tag 走 EffectiveRadius（高 22 → 2 DIP）。
 
 **还没动（记着）**
-- 动效曲线：高度过渡仍是线性，规范要 ease-out / ease-in-out，线性只留给旋转（Spinner 已正确）。
+- ~~动效曲线：高度过渡仍是线性~~ 已补，见 §16。
 - 交互态方向：规范里通用是"越交互越深"，Windows 平台相反变浅。`DeriveAccent` 目前固定 Windows 风格，要加 platform 开关。
 - 图标只有 Regular，缺 Filled（选中态用）。
 - 材质只有 solid，acrylic / mica / smoke 等 M5 的浮层再上。
+## 16. 缓动曲线（2026-12-04）
+
+`Easing.h` 给 CSS 那套 `cubic-bezier(x1,y1,x2,y2)`，曲线数值照 Fluent 2 motion tokens：
+
+- 通用：`linear` / `easyEase` / `easyEaseMax`
+- 减速（进场、悬停抬升、展开）：`decelerateMin/Mid/Max`
+- 加速（退场、收起）：`accelerateMin/Mid/Max`
+
+`CubicBezier::Eval(x)` 先牛顿迭代 4 次，再二分 10 次兜底，防止控制点外推导致导数趋零。精度 1e-5，一帧内不可见。
+
+接线：
+- `Control` 的高度过渡从"逐帧累加 step"改成"记住起点 + 已用时 + 曲线求值"。逐帧累加没法做非线性曲线，这是必须的结构改动。
+- 默认曲线 `decelerateMid`（0,0,0,1），`SetElevationEase` 可换。
+- 中途改向（从 A 卡移到 B 卡）时 `animFrom_ = level_`、计时清零，所以不会跳变——之前线性实现天然没这问题，换曲线后才必须显式处理。
+- demo 的卡片抬升同样改成 from / elapsed / 曲线，160ms。
+
+自检：rendercheck 对 9 条曲线逐点采样，校验端点 0/1 与全程单调，任何一条不单调直接 FAIL。
+
+实测（时间进度 → 值进度）：decelerateMid y(0.25)=0.691、y(0.50)=0.890；accelerateMid y(0.25)=0.075。线性那一档仍是恒等，留给 Spinner 这类旋转。

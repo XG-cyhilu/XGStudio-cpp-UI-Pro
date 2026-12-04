@@ -21,6 +21,7 @@ set(XGUI_SOURCES
     src/Text.cpp
     src/Shadow.cpp
     src/Elevation.cpp
+    src/Easing.cpp
     src/Theme.cpp
     src/Style.cpp
     src/Control.cpp

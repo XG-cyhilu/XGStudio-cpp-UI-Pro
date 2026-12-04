@@ -8,6 +8,7 @@
 
 #include "xgui/Export.h"
 #include "xgui/DrawList.h"
+#include "xgui/Easing.h"
 #include "xgui/Style.h"
 #include "xgui/Theme.h"
 #include "xgui/Types.h"
@@ -93,6 +94,9 @@ public:
     void SetElevation(const ElevationMap& m);
     const ElevationMap& Elevation() const { return elev_; }
     void SetElevationMotion(float ms);
+    // 高度过渡的缓动。默认减速曲线（开头快、收尾稳），按下/松开才对味。
+    void SetElevationEase(const CubicBezier& c) { ease_ = c; }
+    const CubicBezier& ElevationEase() const { return ease_; }
     float ElevationMotion() const { return motionMs_; }
     float Level() const { return level_; }
     float LevelTarget() const { return target_; }
@@ -146,6 +150,10 @@ private:
     uint32_t state_ = 0;
     float level_ = 0.f;
     float target_ = 0.f;
+    // 过渡的起点与已用时：曲线不能被逐步累加，必须记住起点
+    float animFrom_ = 0.f;
+    float animElapsed_ = 0.f;
+    CubicBezier ease_ = curves::decelerateMid;
     A11yInfo a11y_;
     Control* parent_ = nullptr;
     std::vector<Control*> children_;

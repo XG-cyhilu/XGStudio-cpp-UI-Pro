@@ -5,6 +5,7 @@
 
 #include "xgui/Renderer.h"
 #include "xgui/Theme.h"
+#include "xgui/Easing.h"
 #include "xgui/Elevation.h"
 #include "xgui/packs/Fluent2.h"
 
@@ -37,6 +38,8 @@ struct Card {
     Rect rect;           // 布局矩形（不随高度变化）
     float level = 0.f;   // 当前高度，范围由使用者定义
     float target = 0.f;
+    float from = 0.f;    // 本次过渡的起点（曲线要固定起点，不能累加）
+    float elapsed = 0.f;
     uint32_t title = 0;
     uint32_t body = 0;
 };
@@ -172,11 +175,14 @@ void OnHover(int idx) {
     if (g.hot >= 0) damage = DamageOf(g.cards[g.hot]);
     Dbg("hover idx=%d prev=%d", idx, g.hot);
     g.hot = idx;
-    for (Card& c : g.cards) c.target = 0.f;
-    if (idx >= 0) {
-        g.cards[idx].target = 1.f;
-        damage = damage.Union(DamageOf(g.cards[idx]));
+    for (Card& c : g.cards) {
+        float next = (&c - g.cards.data() == (ptrdiff_t)idx) ? 1.f : 0.f;
+        if (next == c.target) continue;
+        c.from = c.level;      // 改向时从当前值接着走，不跳
+        c.elapsed = 0.f;
+        c.target = next;
     }
+    if (idx >= 0) damage = damage.Union(DamageOf(g.cards[idx]));
     g.anim = true;
     Paint(damage);
 }
@@ -184,15 +190,18 @@ void OnHover(int idx) {
 void StepAnimation(float dt) {
     bool moving = false;
     Rect damage;
+    const CubicBezier ease = curves::decelerateMid;   // 起来快、落定稳
+    const float kMotion = 0.16f;                     // 160ms
     for (Card& c : g.cards) {
         float diff = c.target - c.level;
         if (std::abs(diff) < 1e-3f) {
             c.level = c.target;
             continue;
         }
-        float step = dt / 0.16f;    // 160ms 过渡
-        Dbg("step card=%zu level=%.4f target=%.1f dt=%.1fms", (size_t)(&c - g.cards.data()), c.level, c.target, dt * 1000.f);
-        c.level += (diff > 0.f ? 1.f : -1.f) * (std::min)(step, std::abs(diff));
+        c.elapsed += dt;
+        float t = (std::min)(1.f, c.elapsed / kMotion);
+        if (t >= 1.f) c.level = c.target;
+        else c.level = c.from + (c.target - c.from) * ease.Eval(t);
         damage = damage.Union(DamageOf(c));
         moving = true;
     }

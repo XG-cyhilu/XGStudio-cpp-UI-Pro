@@ -5,6 +5,7 @@
 
 #include "xgui/Renderer.h"
 #include "xgui/Typography.h"
+#include "xgui/Easing.h"
 
 #include <windows.h>
 #include <wincodec.h>
@@ -169,6 +170,33 @@ int wmain() {
                 good ? L"ok" : L"BAD");
     }
     if (typeBad) ok = false;
+
+    // 缓动曲线：端点必须是 0/1，且全程单调（不反复横跳）
+    int easeBad = 0;
+    struct { const char* n; CubicBezier c; } cs[] = {
+        { "linear", curves::linear },
+        { "easyEase", curves::easyEase },
+        { "easyEaseMax", curves::easyEaseMax },
+        { "decelerateMin", curves::decelerateMin },
+        { "decelerateMid", curves::decelerateMid },
+        { "decelerateMax", curves::decelerateMax },
+        { "accelerateMin", curves::accelerateMin },
+        { "accelerateMid", curves::accelerateMid },
+        { "accelerateMax", curves::accelerateMax },
+    };
+    for (auto& e : cs) {
+        bool good = std::abs(e.c.Eval(0.f)) < 1e-4f && std::abs(e.c.Eval(1.f) - 1.f) < 1e-4f;
+        float prev = -1.f;
+        for (int i = 0; i <= 40; ++i) {
+            float y = e.c.Eval(i / 40.f);
+            if (y < prev - 1e-4f) good = false;
+            prev = y;
+        }
+        if (!good) easeBad++;
+        wprintf(L"  %-14hs y(0.25)=%.3f y(0.50)=%.3f y(0.75)=%.3f %s\n", e.n,
+                e.c.Eval(0.25f), e.c.Eval(0.5f), e.c.Eval(0.75f), good ? L"ok" : L"BAD");
+    }
+    if (easeBad) ok = false;
 
     wprintf(L"png=%d first=%.2fms(warm bakes=%u) full=%.3fms dirty=%.3fms hr=0x%08lX cmds=%u\n",
             ok ? 1 : 0, firstMs, bakes, fullMs, dirtyMs,

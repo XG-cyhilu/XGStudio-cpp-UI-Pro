@@ -94,7 +94,12 @@ void Control::SetElevationMotion(float ms) {
 }
 
 void Control::RecomputeTarget() {
-    target_ = elev_.For(state_);
+    float next = elev_.For(state_);
+    if (next == target_) return;
+    // 从中途改向：起点取当前值，计时清零，视觉上不会跳
+    animFrom_ = level_;
+    animElapsed_ = 0.f;
+    target_ = next;
     if (motionMs_ <= 0.f) level_ = target_;
 }
 
@@ -107,10 +112,14 @@ bool Control::TickAnimation(float dt) {
         level_ = target_;
         return from != level_;
     }
-    // 线性过渡，后续再接缓动曲线（曲线本身走 token）
-    float step = dt / duration;
-    if (level_ < target_) level_ = (std::min)(target_, level_ + step);
-    else level_ = (std::max)(target_, level_ - step);
+
+    animElapsed_ += dt;
+    float t = Clampf(animElapsed_ / duration, 0.f, 1.f);
+    if (t >= 1.f) {
+        level_ = target_;
+    } else {
+        level_ = Lerp(animFrom_, target_, ease_.Eval(t));
+    }
     return from != level_;
 }
 
