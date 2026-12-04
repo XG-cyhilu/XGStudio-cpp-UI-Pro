@@ -84,6 +84,20 @@ if (XGUI_BUILD_DEMO)
     target_compile_definitions(XGUIGallery PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(XGUIGallery PRIVATE /utf-8 /W3 /permissive-)
 
+    # 官方 Fluent 图标字体：从本地 fluentui-system-icons 仓库拷到 exe 旁
+    set(XGUI_FLUENT_ICON_DIR "D:/dev/GitHubClone/fluentui-system-icons/fonts" CACHE PATH
+        "Path to fluentui-system-icons/fonts (optional)")
+    if (EXISTS "${XGUI_FLUENT_ICON_DIR}/FluentSystemIcons-Regular.ttf")
+        add_custom_command(TARGET XGUIGallery POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${XGUI_FLUENT_ICON_DIR}/FluentSystemIcons-Regular.ttf"
+                    "$<TARGET_FILE_DIR:XGUIGallery>/icons.ttf"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${XGUI_FLUENT_ICON_DIR}/FluentSystemIcons-Regular.json"
+                    "$<TARGET_FILE_DIR:XGUIGallery>/icons.json"
+            COMMENT "copying Fluent icon font + codepoint map next to XGUIGallery")
+    endif()
+
     # 离屏渲染自检：不创建窗口，画一帧输出 PNG
     add_executable(XGUIRenderCheck tools/rendercheck.cpp)
     target_link_libraries(XGUIRenderCheck PRIVATE XGUI::xgui)
