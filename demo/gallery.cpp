@@ -23,7 +23,6 @@
 #include "xgui/components/Radio.h"
 #include "xgui/components/Switch.h"
 #include "xgui/components/Slider.h"
-#include "xgui/components/Rating.h"
 #include "xgui/components/Input.h"
 #include "xgui/components/Buttons.h"
 #include "xgui/components/Fields.h"
@@ -454,30 +453,6 @@ void BuildInput() {
     }
     y += 32.f + 12.f;
 
-    // ---- Rating ----
-    auto* s7 = Section(L"Rating · 悬停预览，点击落定");
-    Layout(s7, L, y, W); y += 24.f;
-    {
-        uint32_t on = 0, off = 0;
-        g_icons.Glyph(L"star_24_filled", &on);
-        g_icons.Glyph(L"star_24_regular", &off);
-
-        float rx = L;
-        for (int v = 3; v <= 5; v += 2) {
-            auto* rt = Add(new Rating());
-            rt->SetValue(v);
-            rt->SetGlyphs(on, off);
-            rt->Arrange(Rect(rx, y, 140.f, 24.f));
-            rx += 152.f;
-        }
-        auto* ro = Add(new Rating());
-        ro->SetValue(4);
-        ro->SetGlyphs(on, off);
-        ro->SetStateBit(ControlState::Disabled, true);
-        ro->Arrange(Rect(rx, y, 140.f, 24.f));
-    }
-    y += 24.f + 14.f;
-
     // ---- Input ----
     auto* s8 = Section(L"Input · 占位 / 已有文本 / 禁用；支持选区、Ctrl+A·C·X·V、双击选词、IME 组字");
     Layout(s8, L, y, W); y += 24.f;
@@ -655,7 +630,7 @@ void BuildFields() {
         auto* as = Add(new AutoSuggestBox());
         as->SetPlaceholder(L"搜索组件…");
         as->SetSuggestions({ L"Button 按钮", L"Checkbox 复选框", L"ComboBox 下拉框",
-                             L"NumberBox 数字框", L"Rating 评分", L"Slider 滑块" });
+                             L"NumberBox 数字框", L"Slider 滑块", L"Switch 开关" });
         as->SetOnSubmitItem([](const std::wstring& v) { OutputDebugStringW(v.c_str()); });
         Layout(as, L, y, 340.f, 32.f);
     }
@@ -921,7 +896,7 @@ void Build() {
     };
     static const wchar_t* kSubs[] = {
         L"Text / Icon / Divider / Badge / Tag / Avatar / Skeleton / Spinner",
-        L"Button / Link / Checkbox / Radio / Switch / Slider / Rating / Input",
+        L"Button / Link / Checkbox / Radio / Switch / Slider / Input",
         L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton",
         L"PasswordBox / NumberBox / AutoSuggestBox",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",

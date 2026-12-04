@@ -19,7 +19,7 @@ Accordion · Avatar · Avatar group · Badge · Breadcrumb · Button · Card · 
 依赖顺序排期（不按字母序）：
 
 1. 地基：Fluent provider、Text、Icon、Divider、Skeleton、Spinner、Badge、Tag、Avatar、Avatar group、Image
-2. 输入：Label、Field、Info label、Input、Textarea、Searchbox、Checkbox、Radio group、Switch、Slider、Spin button、Rating、Button、Link
+2. 输入：Label、Field、Info label、Input、Textarea、Searchbox、Checkbox、Radio group、Switch、Slider、Spin button、Button、Link
 3. 选择器/弹层：Select、Combobox、Dropdown、Menu、Popover、Tooltip、Tag picker、Toast、Message bar
 4. 结构与导航：Card、Accordion、Tablist、List、Tree、Breadcrumb、Nav、Toolbar、Progress bar
 5. 重型：Dialog、Drawer、Carousel
@@ -118,7 +118,7 @@ docs/                设计文档与截图
 - **M1 渲染器内核**（完成）：设备/交换链/DComp、场景位图、每缓冲脏区、D3D 部分拷贝、命令层、文本/阴影缓存、画笔与裁剪栈、离屏 PNG 自检。
 - **M2 Token 与控件基类**（完成）：Theme 三级级联 + xml 解析与热重载、StyleSnapshot、Fluent2 预设包、Control 基类（状态位/高度过渡/布局/无障碍元数据）。35 项自检全过。
 - **M3 地基组件**：Text/Icon/Divider/Badge/Tag/Avatar/Skeleton/Spinner。
-- **M4 输入组件**：Button/Link/Input/Checkbox/Radio/Switch/Slider/Rating/Spin/Search/Field。
+- **M4 输入组件**：Button/Link/Input/Checkbox/Radio/Switch/Slider/Spin/Search/Field。
 - **M5 弹层与选择器**：Popover/Tooltip/Menu/Dropdown/Select/Combobox/Toast/Message bar/Tag picker。
 - **M6 结构导航**：Card/Accordion/Tablist/List/Tree/Breadcrumb/Nav/Toolbar/Progress。
 - **M7 重型**：Dialog/Drawer/Carousel。
@@ -286,7 +286,7 @@ Fluent 2 里"输入"这一族是最难做对的：它同时踩到状态机、键
 - `OnKeyDown(int vk)` / `OnChar(wchar_t)`
 - `OnActivate()` —— 点击或 Enter/Space 触发
 
-分两个函数是有原因的：`OnPointerUp` 要坐标（Slider、Rating 需要落点），`OnActivate` 不要坐标（按钮、开关只要"被触发了"）。
+分两个函数是有原因的：`OnPointerUp` 要坐标（Slider 需要落点），`OnActivate` 不要坐标（按钮、开关只要"被触发了"）。
 
 ### 18.2 第一批：Button / Link / Checkbox / Radio
 - **Button** 四个变体 primary / secondary / subtle / transparent。变体只写差异 token，查不到就靠 `StyleSnapshot::HasKey` 回落到 `button.*` 基座。踩过坑：变体里只写了 `primary.bg`，代码却硬读 `button.bg` → 拿不到。改成先拼 `Prefix()+"."+suffix` 再退到 `button.suffix`。
@@ -295,11 +295,10 @@ Fluent 2 里"输入"这一族是最难做对的：它同时踩到状态机、键
 - **Radio** 20×20 圆。DrawList 只有单色 `Circle`、没有描边圆，所以圆环用"外圆画边框色 + 内圆画底色"叠出 1px，选中内点半径比 0.42。已选再点不取消（Fluent 行为），互斥由调用方负责。
 - **Link** 悬停变浅 + 下划线。
 
-### 18.3 第二批：Switch / Slider / Rating
+### 18.3 第二批：Switch / Slider
 - **Switch** 40×20 胶囊 + r7 滑块，on/off 位置用 decelerateMid 150ms 过渡，`Tick(dt)` 驱动。切向中途改向会重置起点，不会跳。
 - **Slider** 轨道高 4、拇指 r10。`SetFromX` 把鼠标 x 归一化到 0..1，两端按拇指半径内缩所以拇指不会出界。拖动靠 `ControlState::Dragging` 位；键盘左右箭头 ±0.01、按住 Shift ±0.1。
-- **Rating** 五颗星，`IndexAt(x)` 按 `starSize+gap` 反算落在第几颗。悬停只预览不落定，`OnPointerUp` 才写值并回调。
-  - 踩坑：选中星用 Filled 字体、未选中星用 Regular 字体——两套字体码位不通用，拿 Filled 的族名去画 Regular 的码位，后两颗星直接变豆腐块。所以 Paint 里维护两个 `TextSpec`，按 on/off 选字体和码位。没配码位时回落 Unicode ★/☆ + Segoe UI Symbol。
+  - 拇指位置另走 `Spring`（半隐式欧拉 + 4ms 子步，stiffness 220 / damping 24）：点轨道、按方向键是带一点回弹地滑过去；真正拖起来就 `Jump` 锁死跟随，不牺牲跟手。
 - demo 侧补两处事件转发：拖动时 `WM_MOUSEMOVE` 把坐标发给 `pressedCtrl`，`WM_KEYDOWN` 把方向键发给 `focused`。
 
 ### 18.4 第三批（待做）：Input / Search / Spin / Field
@@ -360,7 +359,7 @@ PasswordBox / NumberBox / AutoSuggestBox。
 | page | 页名 | 内容 | 快捷键 |
 |---|---|---|---|
 | 0 | 基础组件 | Text / Icon / Divider / Badge / Tag / Avatar / Skeleton / Spinner | F1 |
-| 1 | 输入组件 | Button / Link / Checkbox / Radio / Switch / Slider / Rating / Input | F2 |
+| 1 | 输入组件 | Button / Link / Checkbox / Radio / Switch / Slider / Input | F2 |
 | 2 | 按钮家族 | ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton | F3 |
 | 3 | 字段家族 | PasswordBox / NumberBox / AutoSuggestBox | F4 |
 | 4 | 选择与浮层 | ComboBox / Menu / MessageBar / Popover / ToolTip / Dialog | F5 |

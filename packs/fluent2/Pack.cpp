@@ -247,15 +247,6 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("slider.thumb.radius", 10.0, P);
     theme.SetNumber("slider.minWidth", 220.0, P);
 
-    // Rating
-    theme.SetColor("rating.star.on", Color::Hex(0xFF0F6CBD), P);
-    theme.SetColor("rating.star.on.hover", Color::Hex(0xFF115EA3), P);
-    theme.SetColor("rating.star", Color::Hex(0xFF5C5C5C), P);
-    theme.SetColor("rating.star.hover", Color::Hex(0xFF1B1B1B), P);
-    theme.SetColor("rating.star.disabled", Color::Hex(0xFFBDBDBD), P);
-    theme.SetNumber("rating.star.size", 20.0, P);
-    theme.SetNumber("rating.gap", 6.0, P);
-
     // Input / Search / Spin / Field
     theme.SetColor("input.bg", Color::Hex(0xFFFFFFFF), P);
     theme.SetColor("input.bg.hover", Color::Hex(0xFFFAFAFA), P);

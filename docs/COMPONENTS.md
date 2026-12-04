@@ -23,7 +23,6 @@
 | RadioButton | `Radio` | M4 |
 | ToggleSwitch | `Switch` | M4 |
 | Slider | `Slider` | M4 |
-| RatingControl | `Rating` | M4 |
 | TextBox | `Input` | M4（选区 / 剪贴板 / IME） |
 | ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton | 同名 | M4 |
 | PasswordBox / NumberBox / AutoSuggestBox | 同名 | M4 |

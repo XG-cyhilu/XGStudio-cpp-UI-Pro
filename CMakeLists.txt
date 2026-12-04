@@ -44,7 +44,6 @@ set(XGUI_SOURCES
     src/components/Radio.cpp
     src/components/Switch.cpp
     src/components/Slider.cpp
-    src/components/Rating.cpp
     src/components/Input.cpp
     src/components/Buttons.cpp
     src/components/Fields.cpp
