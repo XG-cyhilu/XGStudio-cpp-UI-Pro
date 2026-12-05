@@ -127,7 +127,7 @@
 
 | # | 控件 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 68 | ListView | 待做 | 虚拟化列表、选中、多选、拖拽排序 |
+| 68 | ListView | 部分 | 虚拟化清单已落地（`VirtualList`：槽位复用，12,000 项约 8 个实例、选中、行 hover）；待补键盘导航、多选、拖拽排序 |
 | 69 | GridView | 待做 | 网格排布、项模板 |
 | 70 | ItemsRepeater | 待做 | 布局可插拔的重复器（上面 Layout 抽象的宿主） |
 | 71 | ItemsView | 待做 | 统一集合视图（列表/网格切换） |
@@ -139,6 +139,10 @@
 | 77 | SwipeControl | 待做 | 左右滑动露出操作项 |
 | 78 | CommandBar | 待做 | 主命令 + 溢出菜单 + 紧凑模式 |
 | 79 | SplitView | 待做 | 侧栏（Overlay / Inline / Compact） |
+
+> **容器先行**：`ScrollView`（视口裁切 + 平移 + overlay 滚动条 + 平滑跟随）与
+> `VirtualList`（数据驱动、槽位复用）已落地，不依赖 `Layout` 抽象，设计见
+> `Containers.md`。GridView / ItemsRepeater / FlipView 等复用同一套槽位池。
 
 ## 组 J · 数据与浮层（80–86）
 

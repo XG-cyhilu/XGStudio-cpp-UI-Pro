@@ -25,6 +25,14 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("stroke.subtle", Color::Hex(0xFFE0E0E0), P);
     theme.SetColor("focus.ring", Color::Hex(0xFF0F6CBD), P);
 
+    // 集合视图（ListView/GridView）与滚动条
+    theme.SetColor("item.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("item.selected", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("item.accent", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("text.tertiary", Color::Hex(0xFF808080), P);
+    theme.SetColor("scrollbar.thumb", Color::Hex(0x66000000), P);
+    theme.SetColor("scrollbar.thumb.hover", Color::Hex(0x99000000), P);
+
     // 圆角档位（规范：None 0 / Small 2 / Medium 4 / Large 8 / X-Large 12 / Circle 50%）
     theme.SetNumber("radius.none", 0.0, P);
     theme.SetNumber("radius.small", 2.0, P);
@@ -543,6 +551,14 @@ void ApplyFluent2Dark(Theme& theme) {
 
     theme.SetColor("stroke.subtle", Color::Hex(0xFF3D3D3D), P);
     theme.SetColor("focus.ring", Color::Hex(0xFFFFFFFF), P);
+
+    // 集合视图（ListView/GridView）与滚动条
+    theme.SetColor("item.hover", Color::Hex(0xFF2E2E2E), P);
+    theme.SetColor("item.selected", Color::Hex(0xFF292929), P);
+    theme.SetColor("item.accent", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("text.tertiary", Color::Hex(0xFF9A9A9A), P);
+    theme.SetColor("scrollbar.thumb", Color::Hex(0x66FFFFFF), P);
+    theme.SetColor("scrollbar.thumb.hover", Color::Hex(0x99FFFFFF), P);
     theme.SetColor("icon.color", Color::Hex(0xFFFFFFFF), P);
     theme.SetColor("divider.color", Color::Hex(0xFF2E2E2E), P);
 

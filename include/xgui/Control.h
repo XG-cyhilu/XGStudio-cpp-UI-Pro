@@ -152,6 +152,9 @@ public:
     virtual void OnPointerDown(const Point&) {}
     virtual void OnPointerUp(const Point&) {}
     virtual void OnPointerMove(const Point&) {}
+    // 指针离开控件（宿主在 hover 换人或 WM_MOUSELEAVE 时发一次）。
+    // 容器要靠它收回滚动条的悬停态，光靠 Move 收不到"出去了"。
+    virtual void OnPointerLeave() {}
     // 滚轮：delta 按"格"计，正数向上。吃掉返回 true。
     virtual bool OnWheel(const Point&, float) { return false; }
     virtual void OnKeyDown(int) {}

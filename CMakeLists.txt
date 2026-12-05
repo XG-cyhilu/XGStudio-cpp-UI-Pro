@@ -64,6 +64,9 @@ set(XGUI_SOURCES
     # 组 B：位图管道与装饰壳
     src/Bitmap.cpp
     src/components/Image.cpp
+    # 组 F / I：滚动容器与虚拟化列表
+    src/components/ScrollView.cpp
+    src/components/VirtualList.cpp
     # 材质：数据层 + Mica / MicaAlt / Acrylic 各自的输入与烘焙
     src/Materials/Material.cpp
     src/Materials/Mica/Mica.cpp

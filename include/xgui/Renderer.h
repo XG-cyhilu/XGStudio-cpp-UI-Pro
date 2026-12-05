@@ -99,6 +99,9 @@ public:
     // 该阴影规格需要外扩多少才能画全（3σ + 偏移 + 余量）。脏区必须用上它。
     float ShadowPad(uint32_t spec) const;
     Rect TextBounds(uint32_t handle) const;
+    // 文本句柄的"代"。文本缓存到上限会整体清空、句柄号从头再发一遍，
+    // 缓存过句柄的控件必须比对这个数，变了就把自己的句柄全丢掉重建。
+    uint32_t TextEpoch() const { return textEpoch_; }
     // 文本布局里第 index 个字符左侧的 x（相对布局原点，DIP）。index 落在末尾时给最后一个字符的右侧。
     // 输入框的 caret、选区、鼠标定位都靠这两个，不用自己猜字宽。
     float TextCaretX(uint32_t handle, int index) const;
@@ -240,6 +243,7 @@ private:
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_;
     std::vector<std::wstring> textKeys_;
     std::unordered_map<std::wstring, uint32_t> textIds_;
+    uint32_t textEpoch_ = 0;
     std::unordered_map<std::wstring, uint32_t> shadowIds_;
     std::vector<ShadowSpec> shadowSpecs_;
     std::unordered_map<uint64_t, ShadowEntry> shadows_;

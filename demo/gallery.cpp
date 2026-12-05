@@ -41,6 +41,8 @@
 #include "xgui/components/MessageBar.h"
 #include "xgui/components/Dialog.h"
 #include "xgui/components/Popover.h"
+#include "xgui/components/ScrollView.h"
+#include "xgui/components/VirtualList.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -1640,6 +1642,126 @@ void BuildSettings() {
     }
 }
 
+// ---------------------------------------------------------------- 列表与滚动
+
+// 一行现值：内容由 lambda 现算，用来显示虚拟化的实时读数
+class StatText : public Control {
+public:
+    StatText() : Control("stattext") {}
+    void SetProvider(std::function<std::wstring()> f) { f_ = std::move(f); }
+    Size Measure(const Size& a, Renderer*) override { return Size{ a.w, 22.f }; }
+    void Paint(Renderer& r, DrawList& dl, const StyleSnapshot& st) override {
+        if (!f_) return;
+        TextSpec ts;
+        ts.family = st.TextOf("font.family", L"Segoe UI");
+        ts.size = 13.f;
+        ts.ellipsis = true;
+        dl.Text(r.AddText(f_(), ts, rect_.w), Rect(rect_.x, rect_.y + 3.f, rect_.w, 18.f),
+                st.ColorOf("text.secondary", Color::Hex(0xFF5C5C5C)));
+    }
+private:
+    std::function<std::wstring()> f_;
+};
+
+void BuildLists() {
+    const float L = g.contentX, W = g.contentW;
+    float y = 108.f;
+
+    const float leftW = (std::min)(500.f, (std::max)(320.f, W - 250.f));
+    const float rightX = L + leftW + 28.f;
+    const float rightW = (std::max)(180.f, W - leftW - 28.f);
+
+    auto* s1 = Section(L"ListView · 12,000 项");
+    Layout(s1, L, y, leftW);
+    y += 24.f;
+
+    // 滚动容器：固定高 420，内容比它长得多
+    auto* sv = Add(new ScrollView());
+    sv->SetFixedHeight(420.f);
+    sv->SetCard(true);
+
+    // 列表不进 g.all：它归 ScrollView 管，宿主只认最外层那个容器
+    auto* list = new VirtualList();
+    g.owned.emplace_back(static_cast<Control*>(list));
+    list->SetRowHeight(56.f);
+    list->SetItemCount(12000);
+    list->SetTitleProvider([](int i) {
+        static const wchar_t* kKinds[] = { L"文档", L"图片", L"视频", L"音频", L"压缩包" };
+        return std::wstring(kKinds[i % 5]) + L" · 项目 " + std::to_wstring(i + 1);
+    });
+    list->SetSubtitleProvider([](int i) {
+        wchar_t b[96];
+        swprintf_s(b, L"2026-12-%02d  ·  %d KB", (i % 28) + 1, 12 + (i * 37) % 900);
+        return std::wstring(b);
+    });
+    list->SetNumberProvider([](int i) {
+        std::wstring n = std::to_wstring(i + 1);
+        while (n.size() < 4) n.insert(n.begin(), L'0');
+        return n;
+    });
+    list->SetSelected(1);
+    sv->SetContent(list);
+
+    Layout(sv, L, y, leftW, 420.f);
+    {
+        wchar_t v[32] = {};
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_SV", v, 32) > 0)
+            sv->ScrollTo((float)_wtof(v));
+    }
+
+    // ---- 右侧读数
+    auto* s2 = Section(L"虚拟化读数");
+    const float secW = rightW;
+    float ry = 108.f;
+    s2->Arrange(Rect(rightX, ry, secW, 20.f));
+    ry += 28.f;
+
+    auto* live = Add(new StatText());
+    live->SetProvider([list] { return L"总项数   " + std::to_wstring(list->ItemCount()); });
+    live->Arrange(Rect(rightX, ry, secW, 22.f));
+    ry += 26.f;
+
+    auto* rows = Add(new StatText());
+    rows->SetProvider([list] { return L"实例行数   " + std::to_wstring(list->LiveRows()); });
+    rows->Arrange(Rect(rightX, ry, secW, 22.f));
+    ry += 26.f;
+
+    auto* range = Add(new StatText());
+    range->SetProvider([list] {
+        return L"绘制区间   " + std::to_wstring(list->LastFirst() + 1) + L" - " +
+               std::to_wstring(list->LastLast());
+    });
+    range->Arrange(Rect(rightX, ry, secW, 22.f));
+    ry += 30.f;
+
+    {
+        auto* note = Add(new Text());
+        note->SetSecondary(true);
+        TextSpec ts = note->Spec();
+        ts.size = 12.f;
+        note->SetSpec(ts);
+        note->SetWrap(true);
+        note->SetText(L"列表不认识数据：给三个 (index -> 文本) 的回调就能画。"
+                      L"槽位数按视口高度定，滚到第 12,000 行也只有十来个实例。");
+        ry += Layout(note, rightX, ry, secW) + 20.f;
+    }
+
+    auto* s3 = Section(L"ScrollView");
+    s3->Arrange(Rect(rightX, ry, secW, 20.f));
+    ry += 28.f;
+    {
+        auto* note = Add(new Text());
+        note->SetSecondary(true);
+        TextSpec ts = note->Spec();
+        ts.size = 12.f;
+        note->SetSpec(ts);
+        note->SetWrap(true);
+        note->SetText(L"视口裁切 + 平滑跟随（55ms 指数）。滚动条浮在内容上，"
+                      L"静止 3px、悬停 8px，不占内容宽度；可拖、可点轨道翻页。");
+        Layout(note, rightX, ry, secW);
+    }
+}
+
 void BuildIcons() {
     float L = g.contentX, W = g.contentW, y = 112.f;
 
@@ -1791,7 +1913,7 @@ void Build() {
         L"PasswordBox / NumberBox / AutoSuggestBox / TimePicker / DatePicker / ColorPicker",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
-        L"ListView / GridView / ScrollView —— 待实现",
+        L"ListView（12,000 项槽位复用）/ ScrollView（裁切 + 平滑 + overlay 滚动条）",
         L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制",
         L"深浅色 · 窗口底材质 · 浮层材质"
     };
@@ -1803,6 +1925,7 @@ void Build() {
     case 2: BuildButtons(); break;
     case 3: BuildFields(); break;
     case 4: BuildOverlay(); break;
+    case 6: BuildLists(); break;
     case 7: BuildIcons(); break;
     case 8: BuildSettings(); break;
     default: break;   // 占位页只有标题和副标题
@@ -1909,6 +2032,9 @@ Control* HitAt(const Point& p) {
 }
 
 void SetHovered(Control* c) {
+    Control* old = g.hoverCtrl;
+    if (old == c) return;
+    if (old) old->OnPointerLeave();
     g.hoverCtrl = c;
     Rect damage;
     for (Control* x : g.all) {
@@ -2073,6 +2199,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (PopupHost::Instance().Wheel(Point((float)pt.x, (float)pt.y), d)) {
             Paint(g.client);
             return 0;
+        }
+        // 容器先吃：滚动容器/虚拟化列表在自己的矩形里接管滚轮
+        const Point wp((float)pt.x, (float)pt.y);
+        if (Control* hit = HitAt(wp)) {
+            if (hit->OnWheel(wp, d)) { Paint(g.client); return 0; }
         }
         // 内容区滚动（导航栏上滚也照滚，符合直觉）
         if (g.scrollMax > 0.f) ScrollTo(g.scrollY - d * 72.f);

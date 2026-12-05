@@ -180,6 +180,7 @@ uint32_t Renderer::AddText(const std::wstring& text, const TextSpec& spec, float
         layouts_.clear();
         textIds_.clear();
         textKeys_.clear();
+        ++textEpoch_;
     }
 
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout;
