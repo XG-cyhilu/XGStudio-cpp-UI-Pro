@@ -298,15 +298,17 @@ void PopupHost::Paint(Renderer& r, DrawList& dl) {
             p->Paint(r, dl, p->Style());
             continue;
         }
-        // 进场：整体不透明度过一遍 layer，位置沿锚点方向滑 6px。
-        // 不缩放是因为 DrawList 没有仿射变换，改 rect_ 只能平移。
-        const float dy = (1.f - t) * (p->placement_ == 1 ? 6.f : -6.f);
-        const Rect keep = p->rect_;
-        p->rect_ = Rect(keep.x, keep.y + dy, keep.w, keep.h);
-        dl.PushLayer(t);
+        // 进场：从锚点处冒出来。绕"横中点 + 锚点所在高度"缩放到 100%，
+        // 同时整体淡入——Fluent 的浮层就是这套，比整体平移更像从控件里长出来的。
+        const Rect rc = p->rect_;
+        float oy = (rc.h > 0.f) ? (p->Anchor().y - rc.y) / rc.h : 0.5f;
+        oy = Clampf(oy, 0.f, 1.f);
+        const float s = 0.90f + 0.10f * t;
+        dl.PushTransform(s, s, Point(rc.CX(), rc.y + rc.h * oy));
+        dl.PushLayer((std::min)(1.f, t * 1.6f));
         p->Paint(r, dl, p->Style());
         dl.PopLayer();
-        p->rect_ = keep;
+        dl.PopTransform();
     }
 }
 

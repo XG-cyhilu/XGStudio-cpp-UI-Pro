@@ -179,6 +179,7 @@ private:
     std::unordered_map<uint64_t, ShadowEntry> shadows_;
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry>> clipGeoms_;
     std::vector<uint32_t> clipKinds_;
+    std::vector<D2D1_MATRIX_3X2_F> xforms_;   // 变换栈，供浮层进场缩放入场用
     uint64_t clock_ = 0;
 
     // 只作统计与诊断用：自上次 Present 以来的脏区记录

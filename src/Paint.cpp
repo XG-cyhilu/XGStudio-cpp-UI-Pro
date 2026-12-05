@@ -160,17 +160,35 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             else dc_->PopLayer();
             break;
         }
+        case Op::PushTransform: {
+            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
+            dc_->GetTransform(&old);
+            xforms_.push_back(old);
+            D2D1_MATRIX_3X2_F s = D2D1::Matrix3x2F::Scale(k.f[0], k.f[1], D2D1::Point2F(k.f[2], k.f[3]));
+            dc_->SetTransform(s * old);
+            break;
+        }
+        case Op::PopTransform: {
+            if (xforms_.empty()) break;
+            dc_->SetTransform(xforms_.back());
+            xforms_.pop_back();
+            break;
+        }
         default:
             break;
         }
     }
 
-    // 容错：调用方少写了 Pop，收尾补齐
+    // 容错：调用方少写了 Pop，收尾补齐（先剪裁后变换，逆序弹）
     while (!clipKinds_.empty()) {
         uint32_t kind = clipKinds_.back();
         clipKinds_.pop_back();
         if (kind == 0) dc_->PopAxisAlignedClip();
         else dc_->PopLayer();
+    }
+    while (!xforms_.empty()) {
+        dc_->SetTransform(xforms_.back());
+        xforms_.pop_back();
     }
 }
 

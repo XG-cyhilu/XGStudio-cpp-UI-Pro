@@ -1463,8 +1463,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                     g.tip->Open();
                 }
             }
-            // 展开动画要先推到位，否则第一帧 alpha=0，浮层看着像没打开
-            for (int i = 0; i < 12; ++i) {
+            // 展开动画要先推到位，否则第一帧 alpha=0，浮层看着像没打开。
+            // XGUI_SHOT_TICKS=n 只推 n 帧，用来抓进场过程中的中间态。
+            int ticks = 12;
+            {
+                wchar_t tk[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_TICKS", tk, 8) > 0) ticks = _wtoi(tk);
+                if (ticks < 1) ticks = 1;
+            }
+            for (int i = 0; i < ticks; ++i) {
                 PopupHost::Instance().Tick(0.05f);
                 Paint(g.client);
             }

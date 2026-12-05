@@ -26,6 +26,8 @@ enum class Op : uint8_t {
     PopLayer,
     Line,
     Circle,
+    PushTransform,
+    PopTransform,
 };
 
 struct Cmd {
@@ -139,10 +141,26 @@ public:
         cmds.push_back(k);
     }
 
+    // 就地缩放（绕 pivot），用于浮层"从小到大"的进场。只支持等比，够用且省事。
+    void PushTransform(float sx, float sy, const Point& pivot) {
+        Cmd k;
+        k.op = Op::PushTransform;
+        k.f[0] = sx; k.f[1] = sy; k.f[2] = pivot.x; k.f[3] = pivot.y;
+        cmds.push_back(k);
+    }
+
+    void PopTransform() {
+        Cmd k;
+        k.op = Op::PopTransform;
+        cmds.push_back(k);
+    }
+
     // 命令包围盒（忽略裁剪，用于脏区求交的快速剔除）
     Rect Bounds(size_t index) const {
         const Cmd& k = cmds[index];
-        if (k.op == Op::PopClip || k.op == Op::PopLayer) return Rect();
+        if (k.op == Op::PopClip || k.op == Op::PopLayer || k.op == Op::PushTransform ||
+            k.op == Op::PopTransform)
+            return Rect();
         if (k.op == Op::Line) {
             return Rect::LTRB((std::min)(k.f[0], k.f[2]), (std::min)(k.f[1], k.f[3]),
                               (std::max)(k.f[0], k.f[2]), (std::max)(k.f[1], k.f[3]))
