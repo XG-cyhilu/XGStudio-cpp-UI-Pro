@@ -115,10 +115,14 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
 
     float r = EffectiveRadius(radius_, rect_.w, rect_.h);
     if (bg.a > 0.f) dl.FillRound(rect_, r, bg);
-    // 底边比其它三边厚一档：外框 1px + 内侧一条同色 = 2px。只认"有描边"的按钮，
-    // 所以 primary（填充）、subtle / transparent（无框）都不会有
-    if (!dis && stroke.a > 0.f) dl.Underline(rect_, r, stroke, 1.f);
     if (stroke.a > 0.f) dl.StrokeRound(rect_, r, 1.f, stroke);
+    // 底边整条比其它三边厚一档，而且颜色也跟着深一档：外框 1px + 内侧 1px 一起压深，
+    // 所以这条画在描边之后，把底边那一段连外沿一起盖掉。
+    // 只给"有描边"的按钮画，primary（填充）、subtle / transparent（无框）都拿不到
+    if (!dis && stroke.a > 0.f) {
+        Color bottom(stroke.r * 0.92f, stroke.g * 0.92f, stroke.b * 0.92f, stroke.a);
+        dl.Underline(rect_, r, bottom, 2.f);
+    }
 
     // 焦点环：贴边外扩 2，Fluent 是双环，这里先用单环顶住
     if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);

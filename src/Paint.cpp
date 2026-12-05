@@ -196,11 +196,10 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             float inset = (std::min)(rad * 0.5f, 1.f);
             float x0 = std::round((k.f[0] + inset) * sc);
             float x1 = std::round((k.f[0] + k.f[2] - inset) * sc);
-            // 起点必须是"描边内沿"，不是控件底边：描边吸附到了 X.5，这里要是按原始
-            // 底边取整，两边会差半像素，叠出来要么只有 1px 要么糊成 3px
-            float swDev = std::round(1.f * sc);
-            bool oddPx = std::fmod(swDev, 2.f) > 0.5f;
-            float edge = SnapEdge(k.f[1] + k.f[3], sc, oddPx) * sc - 0.5f * sc;
+            // 起点取描边外沿：这条要整段盖住外框那一像素，只压在内侧的话
+            // 外沿还是浅色，深色只剩一半，看着像两条不同颜色的线拼在一起
+            bool oddPx = std::fmod(std::round(sc), 2.f) > 0.5f;
+            float edge = SnapEdge(k.f[1] + k.f[3], sc, oddPx) * sc + 0.5f * sc;
             float y1 = std::round(edge);
             float y0 = std::round(edge - w * sc);
             if (x1 - x0 < 1.f || y1 - y0 < 1.f) break;
