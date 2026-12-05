@@ -54,8 +54,11 @@ class DropDownButton : public Button {
 public:
     DropDownButton();
     void SetArrowGlyph(uint32_t cp) { arrow_ = cp; }
+    // 菜单开合由宿主通知：箭头要跟着翻 180°，不然用户看不出"已经展开了"
+    void SetExpanded(bool on);
     void OnStyleChanged() override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    bool Tick(float dt) override;
 
 protected:
     // 箭头是画在内容之外的，得先把这块宽度从居中里扣掉
@@ -65,6 +68,7 @@ private:
     uint32_t arrow_ = 0;
     float arrowSize_ = 12.f;
     float arrowGap_ = 6.f;
+    Motion openM_;      // 0 收起 → 1 展开，167ms decelerateMid
 };
 
 // 主段 + 下拉段。两段各自命中、各自回调。
@@ -76,12 +80,15 @@ public:
     void SetArrowGlyph(uint32_t cp) { arrow_ = cp; }
     void SetOnPress(std::function<void()> cb) { onPress_ = std::move(cb); }
     void SetOnDrop(std::function<void()> cb) { onDrop_ = std::move(cb); }
+    // 下拉段展开时箭头翻转（和 DropDownButton 一致）
+    void SetExpanded(bool on);
 
     bool Interactive() const override { return !HasState(ControlState::Disabled); }
     int CursorKind() const override { return 1; }
     void OnPointerDown(const Point& p) override;
     void OnPointerMove(const Point& p) override;
     void OnActivate() override;
+    bool Tick(float dt) override;
 
     Size Measure(const Size& available, Renderer* renderer) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
@@ -106,6 +113,7 @@ protected:
     Color fg_, fgDisabled_, stroke_, strokeHover_, focusRing_;
     float radius_ = 4.f, padH_ = 12.f, minH_ = 32.f, gap_ = 8.f, iconSize_ = 16.f;
     float dropW_ = 32.f, arrowSize_ = 12.f;
+    Motion dropM_;   // 下拉段展开程度，箭头翻角用
     std::wstring iconFileRegular_, iconFileFilled_;
 };
 

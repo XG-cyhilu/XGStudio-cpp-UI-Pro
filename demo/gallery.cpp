@@ -607,9 +607,25 @@ void BuildButtons() {
     g.popMenu->SetOnPick([](size_t i) { OutputDebugStringW((L"menu " + std::to_wstring(i) + L"\n").c_str()); });
 
     auto openMenu = [](Control* anchor) {
-        if (g.popMenu->IsOpen()) { g.popMenu->Close(); return; }
-        g.popMenu->SetAnchor(anchor->Bounds());
-        g.popMenu->Open();
+        const bool wasOpen = g.popMenu->IsOpen();
+        if (wasOpen) {
+            g.popMenu->Close();
+        } else {
+            g.popMenu->SetAnchor(anchor->Bounds());
+            g.popMenu->Open();
+        }
+        // 箭头翻转跟着开合走；关菜单时（点外面/选完）也要翻回去
+        auto syncArrow = [](Control* c, bool on) {
+            if (auto* d = dynamic_cast<DropDownButton*>(c)) d->SetExpanded(on);
+            else if (auto* s = dynamic_cast<SplitButton*>(c)) s->SetExpanded(on);
+        };
+        syncArrow(anchor, !wasOpen);
+        g.popMenu->SetOnClosed([anchor] { 
+            if (auto* d = dynamic_cast<DropDownButton*>(anchor)) d->SetExpanded(false);
+            else if (auto* s = dynamic_cast<SplitButton*>(anchor)) s->SetExpanded(false);
+            g.pendingPage = -1;
+            g.dirtyAcc = g.dirtyAcc.Union(anchor->DamageBounds(g.r).Inflate(6.f));
+        });
     };
     // 量完顺手摆好，返回宽度好让下一个接着排
     auto place = [](Control* c, float px, float py, float cap) {
@@ -1259,9 +1275,9 @@ void Build() {
         L"选择与浮层", L"结构与导航", L"列表与滚动"
     };
     static const wchar_t* kSubs[] = {
-        L"Text / Icon / Divider / Badge / Tag / Avatar / Skeleton / Spinner",
-        L"Button / Link / Checkbox / Radio / Switch / Slider / Input",
-        L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton",
+        L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar",
+        L"Button / HyperlinkButton / Checkbox / Radio / Switch / Slider / Input",
+        L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton / AppBarButton / Rating",
         L"PasswordBox / NumberBox / AutoSuggestBox / TimePicker / DatePicker / ColorPicker",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
@@ -1701,6 +1717,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                     g.tip->SetAnchor(g.tips[0].first->Bounds());
                     g.tip->SetPlacement(0);
                     g.tip->Open();
+                }
+            }
+            // XGUI_SHOT_ARROW=1：把第一个 DropDownButton 置成展开态，核对箭头翻转
+            {
+                wchar_t ab[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_ARROW", ab, 8) > 0) {
+                    for (Control* c : g.all) {
+                        if (auto* d = dynamic_cast<DropDownButton*>(c)) {
+                            d->SetExpanded(true);
+                            break;
+                        }
+                    }
                 }
             }
             // 展开动画要先推到位，否则第一帧 alpha=0，浮层看着像没打开。

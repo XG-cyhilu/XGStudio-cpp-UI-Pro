@@ -128,6 +128,16 @@ void DropDownButton::OnStyleChanged() {
     arrowGap_ = L.num("arrowGap", 6.f);
 }
 
+void DropDownButton::SetExpanded(bool on) {
+    openM_.Set(on ? 1.f : 0.f, 0.167f, curves::decelerateMid);
+    Invalidate();
+}
+
+bool DropDownButton::Tick(float dt) {
+    bool top = Button::Tick(dt);
+    return openM_.Tick(dt) || top;
+}
+
 void DropDownButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     // 先按普通按钮画，再把箭头补在右侧
     Button::Paint(renderer, dl, style);
@@ -147,8 +157,11 @@ void DropDownButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot
     Rect b = renderer.TextBounds(h);
     // 贴右边，留 padH（按实测字宽右对齐，避免字体 advance 比设计框窄导致偏右）
     float x = rect_.R() - padH_ - b.w;
-    dl.Text(h, Rect(x, detail::CenterY(rect_, b.h), b.w, b.h),
-            dis ? fgDisabled_ : fg_);
+    Rect box(x, detail::CenterY(rect_, b.h), b.w, b.h);
+    const float deg = 180.f * openM_.Value();
+    if (deg > 0.5f) dl.PushRotate(deg, Point(box.CX(), box.CY()));
+    dl.Text(h, box, dis ? fgDisabled_ : fg_);
+    if (deg > 0.5f) dl.PopTransform();
 }
 
 // ---------------------------------------------------------------- SplitButton
@@ -307,6 +320,13 @@ void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
     if (th) dl.Text(th, Rect(x, detail::CenterY(rect_, tb.h), tb.w + 1.f, tb.h), fg);
 }
 
+void SplitButton::SetExpanded(bool on) {
+    dropM_.Set(on ? 1.f : 0.f, 0.167f, curves::decelerateMid);
+    Invalidate();
+}
+
+bool SplitButton::Tick(float dt) { return dropM_.Tick(dt); }
+
 void SplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
     PaintParts(renderer, dl);
     if (!arrow_) return;
@@ -320,8 +340,11 @@ void SplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) 
     uint32_t h = renderer.AddText(ch, g, g.size);
     Rect b = renderer.TextBounds(h);
     Rect dr = DropRect();
-    dl.Text(h, Rect(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
-            HasState(ControlState::Disabled) ? fgDisabled_ : fg_);
+    Rect box(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h);
+    const float deg = 180.f * dropM_.Value();
+    if (deg > 0.5f) dl.PushRotate(deg, Point(box.CX(), box.CY()));
+    dl.Text(h, box, HasState(ControlState::Disabled) ? fgDisabled_ : fg_);
+    if (deg > 0.5f) dl.PopTransform();
 }
 
 // ---------------------------------------------------------------- ToggleSplitButton
@@ -389,9 +412,13 @@ void ToggleSplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnaps
     uint32_t h = renderer.AddText(ch, g, g.size);
     Rect b = renderer.TextBounds(h);
     Rect dr = DropRect();
-    dl.Text(h, Rect(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
-            HasState(ControlState::Disabled) ? fgDisabled_
-                                             : (Toggled() ? Color::Hex(0xFF0F6CBD) : fg_));
+    Rect box(dr.x + (dr.w - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h);
+    // 只有箭头才翻，勾是静态标记
+    const float deg = (cp == arrow_) ? 180.f * dropM_.Value() : 0.f;
+    if (deg > 0.5f) dl.PushRotate(deg, Point(box.CX(), box.CY()));
+    dl.Text(h, box, HasState(ControlState::Disabled) ? fgDisabled_
+                                                     : (Toggled() ? Color::Hex(0xFF0F6CBD) : fg_));
+    if (deg > 0.5f) dl.PopTransform();
 }
 
 } // namespace xgui

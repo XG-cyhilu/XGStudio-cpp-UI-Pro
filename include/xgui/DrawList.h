@@ -28,6 +28,7 @@ enum class Op : uint8_t {
     Circle,
     Arc,
     PushTransform,
+    PushRotate,
     PopTransform,
 };
 
@@ -160,6 +161,14 @@ public:
         cmds.push_back(k);
     }
 
+    // 绕 pivot 旋转（角度制，顺时针为正）。下拉箭头翻转、旋转指示器用。
+    void PushRotate(float deg, const Point& pivot) {
+        Cmd k;
+        k.op = Op::PushRotate;
+        k.f[0] = deg; k.f[1] = pivot.x; k.f[2] = pivot.y;
+        cmds.push_back(k);
+    }
+
     void PopTransform() {
         Cmd k;
         k.op = Op::PopTransform;
@@ -170,7 +179,7 @@ public:
     Rect Bounds(size_t index) const {
         const Cmd& k = cmds[index];
         if (k.op == Op::PopClip || k.op == Op::PopLayer || k.op == Op::PushTransform ||
-            k.op == Op::PopTransform)
+            k.op == Op::PushRotate || k.op == Op::PopTransform)
             return Rect();
         if (k.op == Op::Line) {
             return Rect::LTRB((std::min)(k.f[0], k.f[2]), (std::min)(k.f[1], k.f[3]),

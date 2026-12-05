@@ -242,6 +242,15 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             dc_->SetTransform(s * old);
             break;
         }
+        case Op::PushRotate: {
+            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
+            dc_->GetTransform(&old);
+            xforms_.push_back(old);
+            D2D1_MATRIX_3X2_F r = D2D1::Matrix3x2F::Rotation(
+                k.f[0], D2D1::Point2F(k.f[1], k.f[2]));
+            dc_->SetTransform(r * old);
+            break;
+        }
         case Op::PopTransform: {
             if (xforms_.empty()) break;
             dc_->SetTransform(xforms_.back());
