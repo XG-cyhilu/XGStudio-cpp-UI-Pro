@@ -46,7 +46,7 @@ protected:
 
     // 解析后的样式
     Color bgRest_, bgHover_, bgPressed_, bgDisabled_;
-    Color fg_, fgDisabled_, stroke_, strokeHover_, strokeDisabled_, focusRing_;
+    Color fg_, fgDisabled_, fgPressed_, stroke_, strokeHover_, strokeDisabled_, focusRing_;
     float radius_ = 4.f;
     float padH_ = 12.f;
     float minH_ = 32.f;

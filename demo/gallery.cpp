@@ -94,6 +94,7 @@ struct Gallery {
     // 页头不跟着滚：标题和副标题是"这个页面是什么"的定位锚，滚走就找不着北了
     std::vector<Control*> pinned;
     bool skipPresent = false;   // 基准测试用：跳过垂直同步，只量 CPU 与提交耗时
+    Button* probeBtn = nullptr; // 第 3 页的"次按钮"，给截图模式挂悬停/按下态用
 };
 
 Gallery g;
@@ -1078,6 +1079,7 @@ void BuildButtons() {
             auto* b = Add(new Button());
             b->SetText(it.t);
             b->SetVariant(it.v);
+            if (it.v[0] == 's' && it.v[1] == 'e') g.probeBtn = b;
             x += place(b, x, y, 200.f) + 12.f;
         }
     }
@@ -1618,6 +1620,7 @@ void Build() {
     g.tips.clear();
     g.pinned.clear();
     g_iconGrid = nullptr;
+    g.probeBtn = nullptr;
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
 
@@ -2118,6 +2121,17 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                     }
                 }
             }
+            // XGUI_SHOT_STATE=hover|press：把"次按钮"挂成对应状态，离线核对悬停/按下色。
+            // 状态动画靠下面的 Tick 推到稳态，不用额外处理。
+            {
+                wchar_t st[16] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_STATE", st, 16) > 0 && g.probeBtn) {
+                    if (wcscmp(st, L"press") == 0)
+                        g.probeBtn->SetStateBit(ControlState::Pressed, true);
+                    else if (wcscmp(st, L"hover") == 0)
+                        g.probeBtn->SetStateBit(ControlState::Hovered, true);
+                }
+            }
             // XGUI_SHOT_SCROLL=n：先把内容往下滚 n DIP，用来核对长页面下半截。
             // 走 ScrollTo 而不是直接改 scrollY，这样"滚动收起浮层"的行为也一并被测到。
             {
@@ -2160,7 +2174,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 if (ticks < 1) ticks = 1;
             }
             for (int i = 0; i < ticks; ++i) {
-                for (Control* c : g.all) c->Tick(0.05f);
+                // Tick 只管子类自己的东西（Spinner 旋转之类），hover/press 这类
+                // 连续量在 TickAnimation 里推进——只调 Tick 的话状态色永远停在起点
+                for (Control* c : g.all) {
+                    c->Tick(0.05f);
+                    c->TickAnimation(0.05f);
+                }
                 PopupHost::Instance().Tick(0.05f);
                 Paint(g.client);
             }

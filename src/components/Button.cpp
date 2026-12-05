@@ -42,6 +42,7 @@ void Button::OnStyleChanged() {
     bgDisabled_ = col("bg.disabled", Color::Hex(0xFFF0F0F0));
     fg_ = col("fg", Color::Hex(0xFF1B1B1B));
     fgDisabled_ = col("fg.disabled", Color::Hex(0xFFBDBDBD));
+    fgPressed_ = col("fg.pressed", fg_);
     stroke_ = col("stroke", Color::Transparent());
     strokeHover_ = col("stroke.hover", stroke_);
     strokeDisabled_ = col("stroke.disabled", Color::Hex(0xFFE5E5E5));
@@ -111,16 +112,18 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     float prsT = PressT();
     Color bg = dis ? bgDisabled_ : Blend(bgRest_, bgHover_, bgPressed_, hovT, prsT);
     Color stroke = dis ? strokeDisabled_ : Blend(stroke_, strokeHover_, strokeHover_, hovT, prsT);
-    Color fg = dis ? fgDisabled_ : fg_;
+    Color fg = dis ? fgDisabled_ : fg_.Mix(fgPressed_, prsT);
 
     float r = EffectiveRadius(radius_, rect_.w, rect_.h);
     if (bg.a > 0.f) dl.FillRound(rect_, r, bg);
     if (stroke.a > 0.f) dl.StrokeRound(rect_, r, 1.f, stroke);
     // 底边不额外加宽，只把这一条换成深一档的颜色：外框 1px 被它整段盖掉，
-    // 四边仍然都是 1px，差别只在底部深 8%。
+    // 四边仍然都是 1px，差别只在底部深 8%。按下去这 8% 收回去——按钮压平了，
+    // 底下那条"承重"的暗线也就没了。
     // 只给"有描边"的按钮画，primary（填充）、subtle / transparent（无框）都拿不到
     if (!dis && stroke.a > 0.f) {
-        Color bottom(stroke.r * 0.92f, stroke.g * 0.92f, stroke.b * 0.92f, stroke.a);
+        float k = 0.92f + 0.08f * prsT;
+        Color bottom(stroke.r * k, stroke.g * k, stroke.b * k, stroke.a);
         dl.Underline(rect_, r, bottom, 1.f);
     }
 

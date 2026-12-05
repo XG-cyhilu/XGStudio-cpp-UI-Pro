@@ -173,13 +173,15 @@ void ApplyFluent2(Theme& theme) {
     // ---- M4 输入组件 ----
     // Button 基座（secondary 语义）。变体只覆盖差异，其余回落这里
     theme.SetColor("button.bg", Color::Hex(0xFFFFFFFF), P);
-    theme.SetColor("button.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("button.bg.hover", Color::Hex(0xFFEBEBEB), P);
     theme.SetColor("button.bg.pressed", Color::Hex(0xFFE0E0E0), P);
     theme.SetColor("button.bg.disabled", Color::Hex(0xFFF0F0F0), P);
     theme.SetColor("button.fg", Color::Hex(0xFF1B1B1B), P);
     theme.SetColor("button.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    // 按下时底色压深了，文字跟着让一档，不然字像浮在深底上
+    theme.SetColor("button.fg.pressed", Color::Hex(0xFF5C5C5C), P);
     theme.SetColor("button.stroke", Color::Hex(0xFFD1D1D1), P);
-    theme.SetColor("button.stroke.hover", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("button.stroke.hover", Color::Hex(0xFFC0C0C0), P);
     theme.SetColor("button.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
     theme.SetColor("button.focusRing", Color::Hex(0xFF1B1B1B), P);
     theme.SetNumber("button.paddingH", 12.0, P);
