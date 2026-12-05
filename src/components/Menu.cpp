@@ -137,22 +137,46 @@ Size Menu::MeasurePopup(Renderer* r, const Rect& client) {
         contentW = (std::max)(contentW, w);
     }
     contentW = (std::max)(contentW, minW_);
+    contentH_ = h;
     // 勾选列：勾和图标共用一个 16px 槽位，所以上面已经算过 iconSize_
     float wantW = (std::min)(contentW, client.w - 16.f);
-    float wantH = (std::min)(h, client.h - 16.f);
-    (void)client;
+    // 视口高度：条目多时封顶，剩下的靠滚动（maxH_ 由调用方给，比如 ComboBox 限 8 行）
+    float cap = (maxH_ > 0.f) ? maxH_ : (client.h - 16.f);
+    float wantH = (std::min)(h, (std::min)(cap, client.h - 16.f));
+
+    // 覆盖式下拉：把当前选中那一行顶到锚点控件的位置上（而不是永远第一行）
+    if (coverRow_ >= 0) {
+        float rowOffset = padV_;
+        for (int k = 0; k < coverRow_ && k < (int)items_.size(); ++k)
+            rowOffset += items_[(size_t)k].separator ? sepH_ : rowH_;
+        SetAnchorBiasY(-rowOffset);
+    }
+    scrollY_ = Clampf(scrollY_, 0.f, (std::max)(0.f, contentH_ - wantH));
     return Size{ wantW, wantH };
 }
 
+void Menu::Arrange(const Rect& r) {
+    Popup::Arrange(r);
+    // 列表被窗口边界挤偏之后，靠滚动补偿把"选中那一行"重新对回锚点控件。
+    // 只在 MeasurePopup 里对齐是不够的，那时候还不知道最终摆在哪。
+    if (coverRow_ < 0 || rect_.Empty()) return;
+    float rowOffset = padV_;
+    for (int k = 0; k < coverRow_ && k < (int)items_.size(); ++k)
+        rowOffset += items_[(size_t)k].separator ? sepH_ : rowH_;
+    float want = rect_.y + padV_ + rowOffset - Anchor().y;
+    float maxScroll = (std::max)(0.f, contentH_ - rect_.h);
+    scrollY_ = Clampf(want, 0.f, maxScroll);
+}
+
 float Menu::RowTop(size_t i) const {
-    float y = rect_.y + padV_;
+    float y = rect_.y + padV_ - scrollY_;
     for (size_t k = 0; k < i; ++k) y += items_[k].separator ? sepH_ : rowH_;
     return y;
 }
 
 int Menu::IndexAt(const Point& p) const {
     if (rect_.Empty() || p.x < rect_.x || p.x > rect_.R()) return -1;
-    float y = rect_.y + padV_;
+    float y = rect_.y + padV_ - scrollY_;
     for (size_t i = 0; i < items_.size(); ++i) {
         float h = items_[i].separator ? sepH_ : rowH_;
         if (p.y >= y && p.y < y + h) return items_[i].separator ? -1 : (int)i;
@@ -167,6 +191,9 @@ void Menu::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
 
     PaintCard(dl, rect_, radius_, cardBg_, cardStroke_);
 
+    // 条目超出视口时整块裁剪，滚出去的不能糊在卡片外面
+    dl.PushClip(rect_);
+
     const std::wstring& regFamily = renderer.FamilyOfFile(L"icons.ttf");
     TextSpec iconSpec = spec_;
     iconSpec.family = regFamily.empty() ? detail::PickIconFont(renderer, L"") : regFamily;
@@ -175,6 +202,8 @@ void Menu::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     for (size_t i = 0; i < items_.size(); ++i) {
         const Item& it = items_[i];
         float top = RowTop(i);
+        const float rowExt = it.separator ? sepH_ : rowH_;
+        if (top + rowExt <= rect_.y || top >= rect_.B()) continue;
         if (it.separator) {
             float y = top + sepH_ * 0.5f;
             dl.Line(Point(rect_.x + rowPadX_, y), Point(rect_.R() - rowPadX_, y), 1.f, sepColor_);
@@ -219,6 +248,28 @@ void Menu::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
                     it.enabled ? Color::Hex(0xFF8A8A8A) : itemFgDisabled_);
         }
     }
+    dl.PopClip();
+
+    // 滚动条放左侧：下拉的右边缘要和控件对齐，右边没地方放；左侧本来就有勾选列
+    if (contentH_ > rect_.h + 0.5f) {
+        const float trackH = rect_.h - 8.f;
+        float thumbH = (std::max)(24.f, trackH * (rect_.h / contentH_));
+        float maxScroll = contentH_ - rect_.h;
+        float t = maxScroll > 0.f ? (scrollY_ / maxScroll) : 0.f;
+        float thumbY = rect_.y + 4.f + (trackH - thumbH) * t;
+        dl.FillRound(Rect(rect_.x + 3.f, thumbY, 3.f, thumbH), 1.5f, Color::Black(0.28f));
+    }
+}
+
+bool Menu::OnWheel(const Point& p, float delta) {
+    (void)p;
+    if (contentH_ <= rect_.h + 0.5f) return false;
+    float maxScroll = contentH_ - rect_.h;
+    scrollY_ -= delta * rowH_ * 2.f;
+    if (scrollY_ < 0.f) scrollY_ = 0.f;
+    if (scrollY_ > maxScroll) scrollY_ = maxScroll;
+    Invalidate();
+    return true;
 }
 
 void Menu::OnPointerDown(const Point& p) {

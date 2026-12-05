@@ -149,6 +149,8 @@ public:
     virtual void OnPointerDown(const Point&) {}
     virtual void OnPointerUp(const Point&) {}
     virtual void OnPointerMove(const Point&) {}
+    // 滚轮：delta 按"格"计，正数向上。吃掉返回 true。
+    virtual bool OnWheel(const Point&, float) { return false; }
     virtual void OnKeyDown(int) {}
     virtual void OnChar(wchar_t) {}
     // 点击、空格、回车触发的激活

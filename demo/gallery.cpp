@@ -878,6 +878,23 @@ void BuildOverlay() {
     }
     y += 44.f;
 
+    // ---- ComboBox 长列表：条目超过视口就该在左侧出滚动条 ----
+    {
+        auto* sLong = Section(L"ComboBox · 长列表（超出视口时左侧滚动）");
+        Layout(sLong, L, y, W); y += 26.f;
+        auto* cbl = Add(new ComboBox());
+        cbl->SetGlyphs(chevron, check);
+        cbl->SetItems({ L"京", L"津", L"冀", L"晋", L"蒙", L"辽", L"吉", L"黑",
+                        L"沪", L"苏", L"浙", L"皖", L"闽", L"赣", L"鲁", L"豫" });
+        cbl->SetSelected(9);
+        cbl->Arrange(Rect(L, y, 220.f, 32.f));
+        {
+            wchar_t ob[8] = {};
+            if (GetEnvironmentVariableW(L"XGUI_SHOT_OPEN2", ob, 8) > 0) cbl->OpenDrop();
+        }
+        y += 32.f + 20.f;
+    }
+
     // ---- Menu ----
     auto* s2 = Section(L"Menu（图标 / 快捷键 / 勾选 / 分隔线 / 危险项）");
     Layout(s2, L, y, W); y += 26.f;
@@ -1255,6 +1272,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             pc->OnPointerUp(p);
             if (HitAt(p) == pc) pc->OnActivate();
             Paint(pc->DamageBounds(g.r).Inflate(6.f));
+        }
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(hwnd, &pt);
+        const float d = (float)GET_WHEEL_DELTA_WPARAM(wp) / (float)WHEEL_DELTA;
+        if (PopupHost::Instance().Wheel(Point((float)pt.x, (float)pt.y), d)) {
+            Paint(g.client);
+            return 0;
         }
         return 0;
     }

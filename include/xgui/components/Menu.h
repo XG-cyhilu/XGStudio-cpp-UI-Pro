@@ -41,18 +41,22 @@ public:
     void SetActiveItem(int i) { active_ = i; }
     // 勾选用的码位（图标字体因平台而异，由调用方喂）
     void SetCheckGlyph(uint32_t cp) { checkGlyph_ = cp; }
+    // 覆盖式下拉（ComboBox 用）：让第 idx 行正好压在锚点控件上
+    void SetCoverRow(int idx) { coverRow_ = idx; }
 
     Size Measure(const Size& available, Renderer* renderer) override {
         (void)available; (void)renderer;
         return Size{ rect_.w, rect_.h };   // 尺寸由 MeasurePopup 定，这里只满足接口
     }
     Size MeasurePopup(Renderer* r, const Rect& client) override;
+    void Arrange(const Rect& r) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
     void OnStyleChanged() override;
 
     void OnPointerDown(const Point& p) override;
     void OnPointerUp(const Point& p) override;
     void OnPointerMove(const Point& p) override;
+    bool OnWheel(const Point& p, float delta) override;
     bool PopupKey(int vk) override;
 
 private:
@@ -75,8 +79,12 @@ private:
     int hot_ = -1;
     int pressed_ = -1;
     int active_ = -1;
+    int coverRow_ = -1;
     float minW_ = 0.f;
     uint32_t checkGlyph_ = 0;
+    // 滚动：内容比视口高时才有意义，滚轮改 scrollY_
+    float scrollY_ = 0.f;
+    float contentH_ = 0.f;
 
     // 样式
     Color cardBg_, cardStroke_, itemFg_, itemFgDisabled_, itemHover_, accent_, dangerFg_, sepColor_;

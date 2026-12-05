@@ -179,6 +179,10 @@ void ComboBox::OpenDrop() {
     menu_->SetCoverAnchor(true);
     menu_->SetGap(0.f);
     menu_->SetActiveItem(selected_);
+    // 覆盖式下拉：让"当前选中那一行"压在 ComboBox 上，而不是永远第一行
+    menu_->SetCoverRow(selected_ >= 0 ? selected_ : 0);
+    // 最多露 8 行，再多就在左侧出滚动条
+    menu_->SetMaxHeight(8.f * 32.f + 8.f);
     bool first = !DropOpen();
     if (first) {
         SetStateBit(ControlState::Expanded, true);

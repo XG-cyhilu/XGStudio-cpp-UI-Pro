@@ -54,8 +54,8 @@ void Popup::PlaceTo(const Rect& client, const Size& want) {
         const float cx = anchor_.x + anchor_.w * 0.5f;
         const float ax = centerX_ ? (cx - w * 0.5f) : anchor_.x;
         switch (dir) {
-        case 0: x = ax; y = coverTop_ ? anchor_.y : anchor_.B() + gap_; break;
-        case 1: x = ax; y = coverTop_ ? (anchor_.B() - h) : (anchor_.y - gap_ - h); break;
+        case 0: x = ax; y = (coverTop_ ? anchor_.y : anchor_.B() + gap_) + biasY_; break;
+        case 1: x = ax; y = (coverTop_ ? (anchor_.B() - h) : (anchor_.y - gap_ - h)) + biasY_; break;
         case 2: x = anchor_.R() + gap_; y = anchor_.y; break;
         default: x = anchor_.x - gap_ - w; y = anchor_.y; break;
         }
@@ -253,6 +253,13 @@ bool PopupHost::PointerMove(const Point& p) {
     if (!top->modal_ && !top->dismissOutside_) return false;   // 鼠标动一下就该由页面决定关不关提示
     top->OnPointerMove(p);
     return top->Bounds().Contains(p);
+}
+
+bool PopupHost::Wheel(const Point& p, float delta) {
+    if (stack_.empty()) return false;
+    Popup* top = stack_.back();
+    if (!top->rect_.Contains(p)) return false;
+    return top->OnWheel(p, delta);
 }
 
 bool PopupHost::Key(int vk) {

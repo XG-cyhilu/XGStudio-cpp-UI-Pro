@@ -35,6 +35,8 @@ public:
     // 覆盖式下拉（Fluent ComboBox）：顶部与锚点顶部齐平，列表直接盖住控件本体，
     // 而不是挂在下方多出一截
     void SetCoverAnchor(bool c) { coverTop_ = c; }
+    // 覆盖式下拉的额外竖直偏移：让"当前选中那一行"正好压在控件上
+    void SetAnchorBiasY(float dy) { biasY_ = dy; }
     // 宽度跟锚点对齐：下拉框、菜单都要
     void SetMatchAnchorWidth(bool m) { matchWidth_ = m; }
     // 内容高度上限（还没有滚动容器，先夹住）
@@ -98,6 +100,7 @@ protected:
     bool flip_ = true;
     bool centerX_ = false;
     bool coverTop_ = false;
+    float biasY_ = 0.f;
     bool matchWidth_ = false;
     float maxH_ = 0.f;
     bool modal_ = false;
@@ -144,6 +147,8 @@ public:
     bool PointerDown(const Point& p, Control* hitControl);
     bool PointerUp(const Point& p);
     bool PointerMove(const Point& p);
+    // 滚轮：指针在浮层里就交给它（菜单的滚动靠这个）
+    bool Wheel(const Point& p, float delta);
     bool Key(int vk);
     bool Char(wchar_t ch);
 
