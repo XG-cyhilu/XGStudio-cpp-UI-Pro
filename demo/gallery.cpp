@@ -646,7 +646,7 @@ void BuildButtons() {
     y += 32.f + 24.f;
 
     // ---- ToggleSplitButton ----
-    auto* s5 = Section(L"ToggleSplitButton · 下拉段切换选中，图标在「✓ / ⌄」之间互换");
+    auto* s5 = Section(L"ToggleSplitButton · 下拉段切换选中，图标在「勾 / 箭头」之间互换");
     Layout(s5, L, y, W); y += 26.f;
     x = L;
     {
