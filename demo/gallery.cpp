@@ -99,6 +99,13 @@ const std::wstring* TipOf(Control* c) {
     return nullptr;
 }
 
+// 收提示统一走这里：等待计时必须一起清零，否则关掉的下一秒又满足 700ms 条件，
+// 提示会立刻自己冒回来（点一下按钮、提示又弹出来就是这么来的）。
+void HideTip() {
+    if (g.tip && g.tip->IsOpen()) g.tip->Close();
+    g.tipWait = 0.f;
+}
+
 template <typename T>
 T* Add(T* c) {
     g.owned.emplace_back(c);
@@ -1179,9 +1186,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (PopupHost::Instance().PointerMove(p)) return 0;   // 浮层里的事件不往页面传
         Control* hit = HitAt(p);
         if (hit != g.tipTarget) {
-            if (g.tip && g.tip->IsOpen()) g.tip->Close();
+            HideTip();
             g.tipTarget = hit;
-            g.tipWait = 0.f;
         }
         SetHovered(hit);
         // 悬停控件自己也要知道鼠标在哪（Nav 的高亮靠这个）
@@ -1201,6 +1207,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSELEAVE:
         g.tracking = false;
         SetHovered(nullptr);
+        // 鼠标直接溜出窗口时收不到 MOUSEMOVE，提示会一直挂在屏幕上
+        HideTip();
+        g.tipTarget = nullptr;
         return 0;
     case WM_SETCURSOR: {
         if (LOWORD(lp) == HTCLIENT) {
@@ -1218,7 +1227,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
         Control* hit = HitAt(p);
-        if (g.tip && g.tip->IsOpen()) g.tip->Close();
+        HideTip();
         if (PopupHost::Instance().PointerDown(p, hit)) {
             if (!g.dirtyAcc.Empty()) { Rect d = g.dirtyAcc; g.dirtyAcc = Rect(); Paint(d); }
             return 0;
@@ -1413,6 +1422,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             g.page = _wtoi(pageBuf);
             g.hiddenBars.clear();
             Build();
+            // XGUI_SHOT_TIP=1：把第一条提示直接挂出来，方便离线核对提示的外观
+            {
+                wchar_t tb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_TIP", tb, 8) > 0 && !g.tips.empty()) {
+                    if (!g.tip) {
+                        g.tip = std::make_unique<ToolTip>();
+                        g.tip->AttachTheme(&g.theme);
+                    }
+                    g.tip->SetText(g.tips[0].second);
+                    g.tip->SetAnchor(g.tips[0].first->Bounds());
+                    g.tip->SetPlacement(0);
+                    g.tip->Open();
+                }
+            }
             // 展开动画要先推到位，否则第一帧 alpha=0，浮层看着像没打开
             for (int i = 0; i < 12; ++i) {
                 PopupHost::Instance().Tick(0.05f);

@@ -30,6 +30,8 @@ public:
     void SetPlacement(int dir) { placement_ = dir; }
     void SetGap(float g) { gap_ = g; }
     void SetFlip(bool f) { flip_ = f; }
+    // 上下摆放时是否以锚点水平中线对齐（ToolTip 要居中，菜单要左对齐）
+    void SetCenterOnAnchor(bool c) { centerX_ = c; }
     // 宽度跟锚点对齐：下拉框、菜单都要
     void SetMatchAnchorWidth(bool m) { matchWidth_ = m; }
     // 内容高度上限（还没有滚动容器，先夹住）
@@ -91,6 +93,7 @@ protected:
     int placement_ = 0;
     float gap_ = 4.f;
     bool flip_ = true;
+    bool centerX_ = false;
     bool matchWidth_ = false;
     float maxH_ = 0.f;
     bool modal_ = false;

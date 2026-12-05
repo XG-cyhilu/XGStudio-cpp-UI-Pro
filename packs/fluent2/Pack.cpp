@@ -404,11 +404,12 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("bar.text.size", 13.0, P);
 
     // 工具提示
-    theme.SetColor("tooltip.bg", Color::Hex(0xF0101010), P);
-    theme.SetColor("tooltip.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("tooltip.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("tooltip.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("tooltip.stroke", Color::Hex(0xFFE0E0E0), P);
     theme.SetNumber("tooltip.radius", 4.0, P);
-    theme.SetNumber("tooltip.paddingH", 9.0, P);
-    theme.SetNumber("tooltip.paddingV", 5.0, P);
+    theme.SetNumber("tooltip.paddingH", 8.0, P);
+    theme.SetNumber("tooltip.paddingV", 4.0, P);
     theme.SetNumber("tooltip.font.size", 12.0, P);
     theme.SetNumber("tooltip.font.line", 16.0, P);
 

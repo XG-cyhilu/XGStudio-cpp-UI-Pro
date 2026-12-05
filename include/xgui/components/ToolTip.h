@@ -26,7 +26,7 @@ public:
 
 private:
     std::wstring text_;
-    Color bg_, fg_;
+    Color bg_, fg_, stroke_;
     float radius_ = 4.f, padX_ = 9.f, padY_ = 5.f;
     TextSpec spec_;
 };

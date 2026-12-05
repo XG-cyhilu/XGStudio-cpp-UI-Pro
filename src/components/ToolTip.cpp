@@ -15,6 +15,8 @@ ToolTip::ToolTip() : Popup("tooltip") {
     SetDismissOnEsc(false);
     A11y().role = "tooltip";
     TabIndex = -1;
+    SetGap(4.f);
+    SetCenterOnAnchor(true);   // 提示框以控件中线对齐，而不是左边缘对齐
     shadowAlpha_ = 0.10f;
     shadowSpread_ = 8.f;
     shadowOffset_ = 2.f;
@@ -29,8 +31,9 @@ void ToolTip::SetText(std::wstring t) {
 
 void ToolTip::OnStyleChanged() {
     const StyleSnapshot& s = Style();
-    bg_ = s.ColorOf("tooltip.bg", Color::Hex(0xF0101010));
-    fg_ = s.ColorOf("tooltip.fg", Color::Hex(0xFFFFFFFF));
+    bg_ = s.ColorOf("tooltip.bg", Color::Hex(0xFFFFFFFF));
+    fg_ = s.ColorOf("tooltip.fg", Color::Hex(0xFF1B1B1B));
+    stroke_ = s.ColorOf("tooltip.stroke", Color::Hex(0xFFE0E0E0));
     radius_ = s.Number("tooltip.radius", radius_);
     padX_ = s.Number("tooltip.paddingH", padX_);
     padY_ = s.Number("tooltip.paddingV", padY_);
@@ -54,7 +57,7 @@ Size ToolTip::MeasurePopup(Renderer* r, const Rect& client) {
 void ToolTip::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     (void)style;
     if (rect_.Empty()) return;
-    PaintCard(dl, rect_, radius_, bg_, Color::Transparent());
+    PaintCard(dl, rect_, radius_, bg_, stroke_);
     if (text_.empty()) return;
     uint32_t th = renderer.AddText(text_, spec_, rect_.w - padX_ * 2.f);
     Rect tb = renderer.TextBounds(th);

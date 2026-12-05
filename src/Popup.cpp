@@ -49,9 +49,11 @@ void Popup::PlaceTo(const Rect& client, const Size& want) {
             else if (dir == 3 && w > left && right > left) dir = 2;
         }
 
+        const float cx = anchor_.x + anchor_.w * 0.5f;
+        const float ax = centerX_ ? (cx - w * 0.5f) : anchor_.x;
         switch (dir) {
-        case 0: x = anchor_.x; y = anchor_.B() + gap_; break;
-        case 1: x = anchor_.x; y = anchor_.y - gap_ - h; break;
+        case 0: x = ax; y = anchor_.B() + gap_; break;
+        case 1: x = ax; y = anchor_.y - gap_ - h; break;
         case 2: x = anchor_.R() + gap_; y = anchor_.y; break;
         default: x = anchor_.x - gap_ - w; y = anchor_.y; break;
         }
@@ -205,6 +207,11 @@ bool PopupHost::ModalBlocking() const {
 bool PopupHost::PointerDown(const Point& p, Control* hitControl) {
     if (stack_.empty()) return false;
 
+    // 纯显示浮层（ToolTip：非模态 + 不响应"点外面关闭"）不参与命中拦截。
+    // 否则鼠标停一会儿冒出提示后，对下面控件的第一次点击会被它悄悄吃掉，
+    // 表现就是"带提示的按钮都得点两下"。
+    if (!stack_.back()->modal_ && !stack_.back()->dismissOutside_) return false;
+
     Popup* hit = Find(p);
     if (hit) {
         // 只有最顶层吃输入；被盖住的下层浮层当不存在
@@ -233,6 +240,7 @@ bool PopupHost::PointerDown(const Point& p, Control* hitControl) {
 bool PopupHost::PointerUp(const Point& p) {
     if (stack_.empty()) return false;
     Popup* top = stack_.back();
+    if (!top->modal_ && !top->dismissOutside_) return false;   // 纯显示浮层不吞抬起
     if (top->Bounds().Contains(p)) top->OnPointerUp(p);
     return true;
 }
@@ -240,6 +248,7 @@ bool PopupHost::PointerUp(const Point& p) {
 bool PopupHost::PointerMove(const Point& p) {
     if (stack_.empty()) return false;
     Popup* top = stack_.back();
+    if (!top->modal_ && !top->dismissOutside_) return false;   // 鼠标动一下就该由页面决定关不关提示
     top->OnPointerMove(p);
     return top->Bounds().Contains(p);
 }
