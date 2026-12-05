@@ -175,6 +175,9 @@ void ComboBox::OpenDrop() {
     menu_->SetAnchor(rect_);
     menu_->SetPlacement(0);
     menu_->SetMatchAnchorWidth(true);
+    // Fluent 的下拉是盖住控件本体的：第一项正好压在 ComboBox 上，手指不用移动
+    menu_->SetCoverAnchor(true);
+    menu_->SetGap(0.f);
     menu_->SetActiveItem(selected_);
     bool first = !DropOpen();
     if (first) {

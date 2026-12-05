@@ -39,7 +39,9 @@ void Popup::PlaceTo(const Rect& client, const Size& want) {
 
         // 放不下就翻到对侧：先看够不够，再比两侧谁更宽裕
         if (flip_) {
-            float below = client.B() - (anchor_.B() + gap_);
+            // 覆盖式下拉的可视空间从锚点顶部算起（列表要把控件本身盖住）
+            const float downEdge = coverTop_ ? anchor_.y : anchor_.B() + gap_;
+            float below = client.B() - downEdge;
             float above = anchor_.y - client.y - gap_;
             float right = client.R() - (anchor_.R() + gap_);
             float left = anchor_.x - client.x - gap_;
@@ -52,8 +54,8 @@ void Popup::PlaceTo(const Rect& client, const Size& want) {
         const float cx = anchor_.x + anchor_.w * 0.5f;
         const float ax = centerX_ ? (cx - w * 0.5f) : anchor_.x;
         switch (dir) {
-        case 0: x = ax; y = anchor_.B() + gap_; break;
-        case 1: x = ax; y = anchor_.y - gap_ - h; break;
+        case 0: x = ax; y = coverTop_ ? anchor_.y : anchor_.B() + gap_; break;
+        case 1: x = ax; y = coverTop_ ? (anchor_.B() - h) : (anchor_.y - gap_ - h); break;
         case 2: x = anchor_.R() + gap_; y = anchor_.y; break;
         default: x = anchor_.x - gap_ - w; y = anchor_.y; break;
         }
