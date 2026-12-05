@@ -11,6 +11,18 @@
 
 namespace xgui {
 
+namespace {
+
+// 描边吸到设备像素中心：奇数宽（1px）的边界落在 X.5，偶数宽落在 X.0。
+// 不做这步，1 DIP 的线会跨两个像素各 50%，整条边糊成 2px 灰带。
+// 描边和"底边加粗"必须用同一套吸附，否则两者会错开半像素、叠不上或叠成三层。
+inline float SnapEdge(float v, float sc, bool oddPx) {
+    float d = v * sc;
+    return (oddPx ? (std::floor(d) + 0.5f) : std::round(d)) / sc;
+}
+
+} // namespace
+
 ID2D1Geometry* Renderer::RoundClipGeometry(const Rect& r, float radius) {
     // 量化到 0.5 DIP，避免动画时几何缓存无限增长
     uint32_t rq = (uint32_t)(Clampf(radius, 0.f, 400.f) * 2.f + 0.5f);
@@ -92,7 +104,8 @@ ID2D1Geometry* Renderer::ArcGeometry(float radius, float fromDeg, float sweepDeg
     return slot.Get();
 }
 
-void Renderer::PrebakeShadows(const DrawList& list) {    for (const Cmd& k : list.cmds) {
+void Renderer::PrebakeShadows(const DrawList& list) {
+    for (const Cmd& k : list.cmds) {
         if (k.op != Op::Shadow) continue;
         Rect r(k.f[0], k.f[1], k.f[2], k.f[3]);
         GetShadow(k.a, k.f[4], r.w, r.h);
@@ -132,10 +145,7 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             // 这条是全局观感的地基，所有控件都吃。
             float swDev = std::round(sw * sc);
             bool oddPx = std::fmod(swDev, 2.f) > 0.5f;
-            auto snap = [&](float v) {
-                float d = v * sc;
-                return (oddPx ? (std::floor(d) + 0.5f) : std::round(d)) / sc;
-            };
+            auto snap = [&](float v) { return SnapEdge(v, sc, oddPx); };
             float l = snap(k.f[0]);
             float t = snap(k.f[1]);
             float r = snap(k.f[0] + k.f[2]);
@@ -173,6 +183,33 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             if (!b) break;
             dc_->DrawLine(D2D1::Point2F(k.f[0], k.f[1]), D2D1::Point2F(k.f[2], k.f[3]), b,
                           k.f[4] > 0.f ? k.f[4] : 1.f);
+            break;
+        }
+        case Op::Underline: {
+            ID2D1SolidColorBrush* b = Brush(k.color);
+            if (!b) break;
+            float sc = Scale() > 0.f ? Scale() : 1.f;
+            float w = k.f[5] > 0.f ? k.f[5] : 1.f;
+            float rad = k.f[4];
+            // 只让开半个圆角：让满半径的话两端各空出一截，圆角那里会露出灰色底角，
+            // 看着像线没对齐。半径 2 的弧在一像素高处横向只偏零点几像素，让 1px 足够
+            float inset = (std::min)(rad * 0.5f, 1.f);
+            float x0 = std::round((k.f[0] + inset) * sc);
+            float x1 = std::round((k.f[0] + k.f[2] - inset) * sc);
+            // 起点必须是"描边内沿"，不是控件底边：描边吸附到了 X.5，这里要是按原始
+            // 底边取整，两边会差半像素，叠出来要么只有 1px 要么糊成 3px
+            float swDev = std::round(1.f * sc);
+            bool oddPx = std::fmod(swDev, 2.f) > 0.5f;
+            float edge = SnapEdge(k.f[1] + k.f[3], sc, oddPx) * sc - 0.5f * sc;
+            float y1 = std::round(edge);
+            float y0 = std::round(edge - w * sc);
+            if (x1 - x0 < 1.f || y1 - y0 < 1.f) break;
+            // 关掉抗锯齿并按设备像素取整：这条线要和外侧 1px 边框严丝合缝，
+            // 落在半像素上就会糊成一道 2px 淡带，比不加还难看
+            D2D1_ANTIALIAS_MODE old = dc_->GetAntialiasMode();
+            dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+            dc_->FillRectangle(D2D1::RectF(x0 / sc, y0 / sc, x1 / sc, y1 / sc), b);
+            dc_->SetAntialiasMode(old);
             break;
         }
         case Op::Circle: {

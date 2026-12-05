@@ -25,6 +25,7 @@ enum class Op : uint8_t {
     PushLayer,
     PopLayer,
     Line,
+    Underline,
     Circle,
     Arc,
     Bitmap,
@@ -98,6 +99,20 @@ public:
         Cmd k;
         k.op = Op::Line;
         k.f[0] = p0.x; k.f[1] = p0.y; k.f[2] = p1.x; k.f[3] = p1.y; k.f[4] = width;
+        k.color = c;
+        cmds.push_back(k);
+    }
+
+    // 底边内侧的强调线：贴着矩形底边往上 width 的那一条，两端按 radius 内缩，
+    // 渲染时按设备像素对齐（不做抗锯齿），保证是干净的 N 像素实线。
+    // 用于"底边比其它三边厚一档"的按钮——外框 1px 画在像素边界上，
+    // 这条线接在它内侧，两者相加正好是 2px。
+    void Underline(const Rect& r, float radius, const Color& c, float width = 1.f) {
+        Cmd k;
+        k.op = Op::Underline;
+        SetRect(k, r);
+        k.f[4] = radius;
+        k.f[5] = width;
         k.color = c;
         cmds.push_back(k);
     }
