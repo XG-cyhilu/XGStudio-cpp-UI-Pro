@@ -20,6 +20,16 @@ ScrollView::ScrollView() : Control("scrollview") {
     A11y().role = "pane";
 }
 
+ScrollView::~ScrollView() {
+    // SetContent 之后所有权归我：contents 可能是 VirtualList / VirtualStack，
+    // 而它们又持有自己的内容，链式析构才不会漏。
+    if (content_ && content_->Parent() == this) {
+        RemoveChild(content_);
+        delete content_;
+    }
+    content_ = nullptr;
+}
+
 void ScrollView::SetContent(Control* c) {
     if (content_ == c) return;
     if (content_ && content_->Parent() == this) RemoveChild(content_);
@@ -63,6 +73,12 @@ void ScrollView::Recompute(float contentH) {
     const float maxOff = (std::max)(0.f, contentH_ - rect_.h);
     offset_ = Clampf(offset_, 0.f, maxOff);
     target_ = Clampf(target_, 0.f, maxOff);
+}
+
+void ScrollView::SetContentHeight(float h) {
+    if (std::fabs(h - contentH_) < 0.5f) return;
+    Recompute(h);
+    Invalidate();
 }
 
 float ScrollView::MaxOffset() const {
@@ -119,6 +135,12 @@ void ScrollView::ScrollIntoView(const Control* c) {
 
 bool ScrollView::Tick(float dt) {
     bool moved = false;
+    // 内容里的动画也要推：复选框打勾、嵌套列表追平滑位置都靠这里，
+    // 否则深层控件永远不会动（它们不在宿主的遍历表里）。
+    if (content_) {
+        if (content_->TickAnimation(dt)) moved = true;
+        if (content_->Tick(dt)) moved = true;
+    }
     if (std::fabs(target_ - offset_) > 0.05f) {
         const float k = 1.f - std::exp(-dt / kSmoothTau);
         offset_ += (target_ - offset_) * k;
@@ -176,8 +198,9 @@ Rect ScrollView::DamageBounds(const Renderer&) const {
 }
 
 bool ScrollView::OnWheel(const Point& p, float delta) {
+    // 内容优先：里面可能还嵌着一个自己能滚的列表。它不吃了才轮到这一层。
+    if (content_ && content_->OnWheel(ToContent(p), delta)) return true;
     if (MaxOffset() <= 0.f) return false;
-    (void)p;
     ScrollBy(-delta * kWheelStep);
     return true;
 }

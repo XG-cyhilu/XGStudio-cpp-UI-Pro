@@ -63,11 +63,15 @@ void VirtualList::EnsureSlots(int need) {
 
 Rect VirtualList::Viewport() const {
     Rect vis = rect_;
-    if (const auto* sv = dynamic_cast<const ScrollView*>(Parent())) {
+    // 向上找最近的滚动容器：列表可能被 StackPanel 之类的容器包了一层再塞进 ScrollView
+    for (const Control* p = Parent(); p; p = p->Parent()) {
+        const auto* sv = dynamic_cast<const ScrollView*>(p);
+        if (!sv) continue;
         const Rect inContent = sv->ViewportInContent();
         const float top = (std::max)(rect_.y, inContent.y);
         const float bottom = (std::min)(rect_.B(), inContent.B());
         vis = Rect(rect_.x, top, rect_.w, (std::max)(0.f, bottom - top));
+        break;
     }
     return vis;
 }

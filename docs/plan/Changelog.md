@@ -14,3 +14,4 @@
 | 2026-12-05 | 深色主题：`ApplyFluent2Dark` 覆盖全部颜色 token（WinUI Dark 取值），Pickers / flyout 补齐缺失 token；画廊加设置页（深浅色 / 窗口底三档 / Acrylic 开关），顺手把一批硬编码颜色改成 token |
 | 2026-12-05 | 材质返工：整条链收敛成 blur + CrossFade 向 tint 淡入（Blend 的 LUMINOSITY / COLOR 全删，前者在深色高饱和壁纸上 clip 成脏色、后者压暗画面、两者都不吃输入 alpha）；sigma 按宽度 / 24 换算（9 → 27，"看不清壁纸轮廓"的关键）；Mica 权重 0.85 / 0.88、MicaAlt 0.75 / 0.82、Acrylic 0.55 / 0.72；噪点从烘焙图挪到绘制期 1:1 平铺；Acrylic blurSigma 15 → 28 |
 | 2026-12-05 | 容器：新增 `ScrollView`（视口裁切 + PushTranslate + 55ms 指数平滑 + overlay 滚动条 4→8px 可拖可翻页）与 `VirtualList`（数据驱动、按视口定槽位、回收最远行、`LiveRows` 验收实例数）；补 `Control::OnPointerLeave` 让容器收回悬停态；`Renderer::TextEpoch` 解决文本句柄重号；画廊第 6 页接入 12,000 项列表与实时读数 |
+| 2026-12-05 | 控件级虚拟化：新增 `VirtualStack`（item 是任意控件树，按可见区间创建/回收、变高实测 + 前缀和、按 kind 分池、逐层转发指针与 Tick、`SetContentHeight` 回填滚动条）与 `StackPanel`（组 F 45，垂直/水平 + gap + 卡片底，拥有子控件）；`ScrollView` 改为拥有内容，滚轮先问内容再自己滚；画廊新增第 9 页「虚拟滚动」（60 块混合内容，实例数恒定 4-5） |

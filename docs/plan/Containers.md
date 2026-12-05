@@ -125,7 +125,75 @@ last  = ceil ((vis.B() - rect_.y) / rowH)
 - 坐标：ScrollView 的 `rect_` 会随页面滚动改变，它内部再按自己的 `offset_`
   平移，两者天然叠加，不需要额外补偿。
 
-## 5. token
+## 5. VirtualStack：整页就是一个虚拟列表
+
+`VirtualList` 的每一项是"几段文本"，自己画；`VirtualStack` 的每一项是
+**一棵真控件树**——按钮、复选框、卡片、甚至再套一个滚动列表。区别只在
+粒度，回收的思想一样。
+
+### 5.1 三个回调
+
+```cpp
+vs->SetItemCount(60);
+vs->SetCreator ([](int i) { return MakeBlock(i % 5); });   // 第一次进场才跑
+vs->SetBinder  ([](int i, Control* c) { BindBlock(i, c); }); // 复用/新建都要跑
+vs->SetReleaser([](int i, Control* c) { /* 清旧数据，可空 */ });
+vs->SetKindProvider([](int i) { return i % 5; });            // 同种才能互借
+vs->SetHeightProvider([](int i, float w) { return 160.f; }); // 没量过时的估值
+```
+
+- **一件多型**：块的高度、结构都不同，所以 `kind` 相同的实例才会互相复用，
+  池子按 kind 分组。否则按钮卡片可能被回收成嵌套列表。
+- **创作只跑一次**：`Creator` 只在池里没有合适的实例时执行；之后滚回来
+  都是 `Binder` 改数据。
+
+### 5.2 变高与偏移
+
+高度是量出来的，不是给的：每项 `Measure` 一次，写进 `heights_[i]`（`-1`
+表示还没量过，用 `HeightProvider` 估）。`prefix_[i]` 是前 i 项的累计高度
+（含 gap），滚动偏移换算成"第几项、项内多少像素"就是一次二分。
+
+- `IndexAtY(y)` 在 `prefix_` 上二分。
+- 实测高度和估值不同 → 重算前缀和 → 通过 `ScrollView::SetContentHeight`
+  立刻同步滚动条与可滚范围（不走 `Measure`，避免在绘制途中重量整棵树）。
+- 已知局限：**往上滚**时，上方未量过的项进场会修正累计高度，当前偏移不会
+  自动补偿，会看到一次小幅跳动。向下滚不会（上方都量过了）。
+
+### 5.3 回收与生命周期
+
+- `instances_` 记录所有创建过的实例，`owned_` 持有它们，析构链是
+  `ScrollView → VirtualStack → item`。
+- 出视口：`Releaser` → `RemoveChild` → 进池（不清数据，等 `Binder` 覆盖）。
+- 进视口：先按 kind 从池里借，借不到才 `Creator`。
+- `LiveCount()` 是实例总数（含池），`PoolCount()` 是池里的数量，`LastVisible()`
+  是绘制区间——画廊右侧的读数就是这三个。
+
+### 5.4 指针与动画
+
+item 里的按钮要能点，靠的是**逐层转发**：
+
+- `VirtualStack` 找命中的 item → `StackPanel` 找命中的子控件 → `Button`。
+  每层负责给直接子控件设 `Hovered` / `Pressed`，并在 `OnPointerUp` 里
+  调 `OnActivate()`。
+- `Tick` 也要逐层转发：复选框的打勾动画、嵌套滚动容器的平滑跟随都不在
+  宿主的遍历表里，没人推就永远停在第一帧。
+- 滚轮：`ScrollView::OnWheel` 先问内容，内容再往下问。所以嵌套列表
+  自己滚到头，才把滚轮交还给外层。
+
+### 5.5 StackPanel
+
+`VirtualStack` 的 item 往往是"标题 + 说明 + 一行按钮"，没有布局容器就只能
+给每种组合写一个专用 `Control`。所以顺手把组 F 的 `StackPanel` 做了：
+
+- 垂直/水平、固定 gap、`Insets` 内边距、`SetCard()` 圆角底。
+- 子控件坐标是**绝对坐标**（和全库一致），`Arrange` 时把父原点加上去。
+- `Arrange` 不再重新量字（没有 Renderer 量不准），用 `Measure` 存下来的
+  `desired_`。
+- 拥有子控件（析构时 delete）。它是"当场拼装界面"用的，子控件没有别的主人。
+- 水平方向的 `Measure` **必须返回自身内容高**，不能把调用方给的 `1e6`
+  原样还回去——还回去父容器会以为这一行有无限高，整块被撑爆（踩过）。
+
+## 6. token
 
 浅色 / 深色两套都写在 `packs/fluent2/Pack.cpp`：
 
@@ -141,7 +209,7 @@ last  = ceil ((vis.B() - rect_.y) / rowH)
 注意 `item.selected` 在深色下比 `item.hover` **更暗**（`#292929` < `#2E2E2E`），
 这是 Fluent 的规矩：选中是给底色"压下去"，不是提亮。
 
-## 6. 坑
+## 7. 坑
 
 1. `far` 是 `windows.h` 里的宏。局部变量叫 `far` 会在 `size_t far = 0;` 处
    报 `C2513`，紧接着一串看不懂的语法错误。用 `victim`。
@@ -158,12 +226,20 @@ last  = ceil ((vis.B() - rect_.y) / rowH)
 6. 画廊的 `Paint` 只遍历 `g.all`。滚动容器里的内容控件**不要**再进 `g.all`，
    否则会被画廊单独命中、单独平移一次（滚两次），而且 `HitAt` 会抢在
    容器前面。只交给 `g.owned` 管生命周期。
+7. 深层控件的**主题要递归挂**。`SetContent` / `AddChild` 只挂根节点的话，
+   item 里的按钮、复选框全是默认黑块（`OnStyleChanged` 从没跑过）。
+   `VirtualStack` 用 `AttachDeep()` 递归挂。
+8. 深层控件的**动画要逐层 Tick**。`StackPanel` / `VirtualStack` / `ScrollView`
+   都要在 `Tick` 里推子控件，不然复选框的勾、嵌套列表的平滑滚动永远是第一帧。
 
-## 7. 还没做
+## 8. 还没做
 
 - 横向滚动（`scrollbar` 目前只有竖向）。
 - 键盘导航（方向键换选中、Home/End、PageUp/PageDown）。
 - 多选（Ctrl/Shift）与拖拽排序。
+- `VirtualStack` 往上滚时的锚点补偿（见 5.2），现在只会小幅跳一下。
+- `Grid` / `WrapPanel`：`StackPanel` 只解决了一维。真要"每页都是虚拟列表"，
+  页面模型得从"绝对坐标一堆控件"换成"section 数组 + 每个 section 的高度"。
 - `GridView` / `ItemsRepeater`：等 `Layout` 抽象，共用同一套槽位池。
 - `ScrollView` 的滚动条自动隐藏：现在是"悬停出现、离开消失"，Fluent 还有
   "滚完 3 秒自动淡出"，需要宿主级计时器。

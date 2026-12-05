@@ -67,6 +67,8 @@ set(XGUI_SOURCES
     # 组 F / I：滚动容器与虚拟化列表
     src/components/ScrollView.cpp
     src/components/VirtualList.cpp
+    src/components/VirtualStack.cpp
+    src/components/StackPanel.cpp
     # 材质：数据层 + Mica / MicaAlt / Acrylic 各自的输入与烘焙
     src/Materials/Material.cpp
     src/Materials/Mica/Mica.cpp

@@ -43,6 +43,8 @@
 #include "xgui/components/Popover.h"
 #include "xgui/components/ScrollView.h"
 #include "xgui/components/VirtualList.h"
+#include "xgui/components/VirtualStack.h"
+#include "xgui/components/StackPanel.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -1680,9 +1682,8 @@ void BuildLists() {
     sv->SetFixedHeight(420.f);
     sv->SetCard(true);
 
-    // 列表不进 g.all：它归 ScrollView 管，宿主只认最外层那个容器
+    // 列表归 ScrollView 管（SetContent 转移所有权），这里只留裸指针读数据
     auto* list = new VirtualList();
-    g.owned.emplace_back(static_cast<Control*>(list));
     list->SetRowHeight(56.f);
     list->SetItemCount(12000);
     list->SetTitleProvider([](int i) {
@@ -1762,9 +1763,202 @@ void BuildLists() {
     }
 }
 
+// ---------------------------------------------------------------- 虚拟滚动
+
+namespace {
+
+StackPanel* VCard() {
+    auto* p = new StackPanel();
+    p->SetPadding(Insets(16.f));
+    p->SetGap(8.f);
+    p->SetCard(true);
+    return p;
+}
+
+Text* VText(float size, int weight, bool secondary, bool wrap) {
+    auto* t = new Text();
+    t->SetSecondary(secondary);
+    t->SetWrap(wrap);
+    TextSpec s = t->Spec();
+    s.size = size;
+    s.weight = weight;
+    t->SetSpec(s);
+    return t;
+}
+
+StackPanel* VRow(float gap) {
+    auto* r = new StackPanel();
+    r->SetOrientation(StackPanel::Orientation::Horizontal);
+    r->SetGap(gap);
+    return r;
+}
+
+Text* KidText(Control* c, int i) {
+    const auto& k = c->Children();
+    return i < (int)k.size() ? dynamic_cast<Text*>(k[(size_t)i]) : nullptr;
+}
+
+} // namespace
+
+// 每种块自己组装一份控件树。子控件归 StackPanel 所有，不用另找地方挂。
+Control* MakeBlock(int kind) {
+    StackPanel* card = VCard();
+    switch (kind) {
+    case 0: {
+        card->AddChild(VText(14.f, 600, false, false));
+        card->AddChild(VText(12.f, 400, true, true));
+        auto* row = VRow(8.f);
+        auto* a = new Button();
+        a->SetText(L"查看");
+        auto* b = new Button();
+        b->SetText(L"移除");
+        row->AddChild(a);
+        row->AddChild(b);
+        card->AddChild(row);
+        break;
+    }
+    case 1: {
+        card->AddChild(VText(14.f, 600, false, false));
+        auto* c1 = new Checkbox();
+        c1->SetLabel(L"启用同步");
+        auto* c2 = new Checkbox();
+        c2->SetLabel(L"后台刷新");
+        c2->SetChecked(true);
+        card->AddChild(c1);
+        card->AddChild(c2);
+        auto* row = VRow(8.f);
+        auto* t1 = new Tag();
+        t1->SetText(L"已连接");
+        auto* t2 = new Tag();
+        t2->SetText(L"12 项");
+        row->AddChild(t1);
+        row->AddChild(t2);
+        card->AddChild(row);
+        break;
+    }
+    case 2: {
+        card->AddChild(VText(14.f, 600, false, false));
+        auto* inner = new ScrollView();
+        inner->SetFixedHeight(180.f);
+        inner->SetCard(true);
+        auto* list = new VirtualList();
+        list->SetRowHeight(40.f);
+        list->SetItemCount(30);
+        list->SetTitleProvider([](int i) { return L"子项 " + std::to_wstring(i + 1); });
+        inner->SetContent(list);
+        card->AddChild(inner);
+        card->AddChild(VText(12.f, 400, true, false));
+        break;
+    }
+    case 3: {
+        card->AddChild(VText(14.f, 600, false, false));
+        auto* bar = new ProgressBar();
+        bar->SetValue(0.62f);
+        card->AddChild(bar);
+        card->AddChild(VText(12.f, 400, true, false));
+        break;
+    }
+    default: {
+        auto* row = VRow(8.f);
+        for (int i = 0; i < 3; ++i) {
+            auto* t = new Tag();
+            t->SetText(L"标签");
+            row->AddChild(t);
+        }
+        auto* more = new Button();
+        more->SetText(L"更多");
+        row->AddChild(more);
+        card->AddChild(row);
+        break;
+    }
+    }
+    return card;
+}
+
+void BindBlock(int index, int kind, Control* c) {
+    const std::wstring n = std::to_wstring(index + 1);
+    switch (kind) {
+    case 0:
+        if (auto* t = KidText(c, 0)) t->SetText(L"数据卡 · 第 " + n + L" 块");
+        if (auto* t = KidText(c, 1))
+            t->SetText(L"每一块都是真控件：标题、说明、按钮各一个对象。滚出去不销毁，"
+                       L"进池等下一块进来复用。");
+        break;
+    case 1:
+        if (auto* t = KidText(c, 0)) t->SetText(L"同步选项 · 第 " + n + L" 块");
+        break;
+    case 2:
+        if (auto* t = KidText(c, 0)) t->SetText(L"嵌套列表 · 第 " + n + L" 块");
+        if (auto* t = KidText(c, 2))
+            t->SetText(L"里面这层 ScrollView 自己会滚，滚到头才把滚轮交给外层。");
+        break;
+    case 3:
+        if (auto* t = KidText(c, 0)) t->SetText(L"传输进度 · 第 " + n + L" 块");
+        if (auto* t = KidText(c, 2))
+            t->SetText(L"高度和别的块差很多，滚动位置按实测高度累加。");
+        break;
+    default:
+        break;
+    }
+}
+
+void BuildVirtual() {
+    const float L = g.contentX, W = g.contentW;
+    float y = 108.f;
+
+    auto* s1 = Section(L"VirtualStack · 整页就是一个虚拟滚动列表");
+    Layout(s1, L, y, W);
+    y += 26.f;
+
+    auto* sv = Add(new ScrollView());
+    sv->SetFixedHeight(560.f);
+    sv->SetCard(true);
+
+    auto* vs = new VirtualStack();
+    vs->SetItemCount(60);
+    vs->SetGap(12.f);
+    vs->SetEstimate(150.f);
+    vs->SetKindProvider([](int i) { return i % 5; });
+    // 没量过之前先给个估值：不同种的块高度差得很多，估准了滚动条才不抖
+    vs->SetHeightProvider([](int i, float) -> float {
+        switch (i % 5) {
+        case 0: return 160.f;
+        case 1: return 190.f;
+        case 2: return 290.f;
+        case 3: return 130.f;
+        default: return 80.f;
+        }
+    });
+    vs->SetCreator([](int i) { return MakeBlock(i % 5); });
+    vs->SetBinder([](int i, Control* c) { BindBlock(i, i % 5, c); });
+    sv->SetContent(vs);
+    Layout(sv, L, y, W, 560.f);
+    {
+        wchar_t v[32] = {};
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_VS", v, 32) > 0)
+            sv->ScrollTo((float)_wtof(v));
+    }
+
+    // 右侧读数贴在页头下面（不塞进列表，才能一直看见）
+    const float rx = L + W - 210.f;
+    float ry = 108.f;
+    auto* live = Add(new StatText());
+    live->SetProvider([vs] {
+        return L"实例 " + std::to_wstring(vs->LiveCount()) + L" / 池 " +
+               std::to_wstring(vs->PoolCount());
+    });
+    live->Arrange(Rect(rx, ry, 200.f, 22.f));
+    ry += 24.f;
+    auto* range = Add(new StatText());
+    range->SetProvider([vs] {
+        return L"块 " + std::to_wstring(vs->FirstVisible() + 1) + L" - " +
+               std::to_wstring(vs->LastVisible());
+    });
+    range->Arrange(Rect(rx, ry, 200.f, 22.f));
+}
+
 void BuildIcons() {
     float L = g.contentX, W = g.contentW, y = 112.f;
-
     auto* status = Add(new Text());
     status->SetSecondary(true);
     status->SetText(L"");
@@ -1879,6 +2073,7 @@ void Build() {
             { L"结构与导航", L"list_24_regular" },
             { L"列表与滚动", L"data_trending_24_regular" },
             { L"图标", L"sparkle_24_regular" },
+            { L"虚拟滚动", L"apps_list_24_regular" },
             { L"设置", L"settings_24_regular" },
         };
         const int kCount = (int)(sizeof(kItems) / sizeof(kItems[0]));
@@ -1904,7 +2099,7 @@ void Build() {
 
     static const wchar_t* kTitles[] = {
         L"基础组件", L"输入组件", L"按钮家族", L"字段家族",
-        L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标", L"设置"
+        L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标", L"虚拟滚动", L"设置"
     };
     static const wchar_t* kSubs[] = {
         L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar / Border / Image",
@@ -1915,6 +2110,7 @@ void Build() {
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
         L"ListView（12,000 项槽位复用）/ ScrollView（裁切 + 平滑 + overlay 滚动条）",
         L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制",
+        L"VirtualStack · 卡片 / 按钮 / 选项 / 嵌套列表都是被回收的 item",
         L"深浅色 · 窗口底材质 · 浮层材质"
     };
     BuildHeader(kTitles[g.page], kSubs[g.page]);
@@ -1927,7 +2123,8 @@ void Build() {
     case 4: BuildOverlay(); break;
     case 6: BuildLists(); break;
     case 7: BuildIcons(); break;
-    case 8: BuildSettings(); break;
+    case 8: BuildVirtual(); break;
+    case 9: BuildSettings(); break;
     default: break;   // 占位页只有标题和副标题
     }
 
@@ -2216,7 +2413,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(g.page == 0 ? L"gallery.png" : L"gallery-input.png");
-        if (wp >= VK_F1 && wp <= VK_F8) {
+        if (wp >= VK_F1 && wp <= VK_F10) {
             int page = (int)(wp - VK_F1);
             if (page != g.page) {
                 g.page = page;

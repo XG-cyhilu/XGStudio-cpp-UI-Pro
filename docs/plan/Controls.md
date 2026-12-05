@@ -86,7 +86,7 @@
 | # | 控件 | 状态 | 说明 |
 | --- | --- | --- | --- |
 | 44 | Grid | 待做 | 行列定义、Star/Auto/Pixel、跨行列 |
-| 45 | StackPanel | 待做 | 水平/垂直，间距 |
+| 45 | StackPanel | 部分 | 垂直/水平、gap、内边距、卡片底；子控件由自身托管。无 Star 分配（Grid 才需要） |
 | 46 | WrapPanel | 待做 | 自动换行，行高取最大 |
 | 47 | Canvas | 待做 | 绝对定位，不参与测量 |
 | 48 | RelativePanel | 待做 | 相对约束（左/右/上/下/居中于） |
@@ -129,7 +129,7 @@
 | --- | --- | --- | --- |
 | 68 | ListView | 部分 | 虚拟化清单已落地（`VirtualList`：槽位复用，12,000 项约 8 个实例、选中、行 hover）；待补键盘导航、多选、拖拽排序 |
 | 69 | GridView | 待做 | 网格排布、项模板 |
-| 70 | ItemsRepeater | 待做 | 布局可插拔的重复器（上面 Layout 抽象的宿主） |
+| 70 | ItemsRepeater | 部分 | `VirtualStack`：item 是任意控件树，按可见区间创建/回收、变高缓存、按 kind 分池。缺布局插件化与锚点补偿 |
 | 71 | ItemsView | 待做 | 统一集合视图（列表/网格切换） |
 | 72 | FlipView | 待做 | 翻页、左右滑、循环 |
 | 73 | SemanticZoom | 待做 | 缩放切换两级视图 |

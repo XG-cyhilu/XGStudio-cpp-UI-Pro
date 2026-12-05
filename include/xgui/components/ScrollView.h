@@ -18,8 +18,10 @@ namespace xgui {
 class ScrollView : public Control {
 public:
     ScrollView();
+    // 拥有内容：SetContent 之后这个 ScrollView 负责 delete，宿主别再管。
+    // （嵌套滚动容器会层层套，所有权跟着"谁 SetContent 谁负责"最不容易漏。）
+    ~ScrollView() override;
 
-    // 不拥有内容，生命周期归宿主。内部会 AddChild，便于内容反查视口。
     void SetContent(Control* c);
     Control* Content() const { return content_; }
 
@@ -38,6 +40,9 @@ public:
     void ScrollToSmooth(float y);    // 走到 target_，由 Tick 追
     void ScrollBy(float dy);
     void ScrollIntoView(const Control* c);
+    // 内容自己算出了新高度（虚拟列表按实测行高回填时）：立刻同步滚动条与可滚范围。
+    // 不走 Measure 是为了避免在绘制途中重新量整棵树。
+    void SetContentHeight(float h);
 
     Size Measure(const Size& available, Renderer* renderer) override;
     void Arrange(const Rect& r) override;
