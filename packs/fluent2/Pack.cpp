@@ -161,15 +161,6 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("appbarseparator.thickness", 1.0, P);
     theme.SetNumber("appbarseparator.extent", 24.0, P);
 
-    // RatingControl
-    theme.SetColor("rating.star", Color::Hex(0xFF5C5C5C), P);
-    theme.SetColor("rating.star.filled", Color::Hex(0xFF0F6CBD), P);
-    theme.SetColor("rating.star.hover", Color::Hex(0xFF0F6CBD), P);
-    theme.SetColor("rating.star.disabled", Color::Hex(0xFFBDBDBD), P);
-    theme.SetColor("rating.focusRing", Color::Hex(0xFF1B1B1B), P);
-    theme.SetNumber("rating.star.size", 24.0, P);
-    theme.SetNumber("rating.gap", 8.0, P);
-
     // ---- M4 输入组件 ----
     // Button 基座（secondary 语义）。变体只覆盖差异，其余回落这里
     theme.SetColor("button.bg", Color::Hex(0xFFFFFFFF), P);

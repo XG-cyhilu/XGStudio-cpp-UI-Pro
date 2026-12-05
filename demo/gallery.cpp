@@ -16,7 +16,6 @@
 #include "xgui/components/Spinner.h"
 #include "xgui/components/Progress.h"
 #include "xgui/components/AppBar.h"
-#include "xgui/components/Rating.h"
 #include "xgui/components/Tag.h"
 #include "xgui/components/Text.h"
 #include "xgui/components/Image.h"
@@ -1156,36 +1155,6 @@ void BuildButtons() {
         placeBar(compact, x, y + 4.f, 40.f);
     }
     y += 48.f + 24.f;
-
-    // ---- RatingControl ----
-    auto* s9 = Section(L"RatingControl · 悬停预览整排微放大，点同一颗清零，键盘左右可调");
-    Layout(s9, L, y, W); y += 26.f;
-    x = L;
-    {
-        auto* r0 = Add(new RatingControl());
-        r0->SetValue(0);
-        r0->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
-        SetTip(r0, L"未评分");
-        x += 180.f;
-
-        auto* r3 = Add(new RatingControl());
-        r3->SetValue(3);
-        r3->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
-        SetTip(r3, L"3 星");
-        x += 180.f;
-
-        auto* r5 = Add(new RatingControl());
-        r5->SetValue(5);
-        r5->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
-        SetTip(r5, L"满星");
-        x += 180.f;
-
-        auto* rDis = Add(new RatingControl());
-        rDis->SetValue(4);
-        rDis->SetStateBit(ControlState::Disabled, true);
-        rDis->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
-    }
-    y += 24.f + 8.f;
 }
 
 // 第四页：字段家族
@@ -1668,7 +1637,7 @@ void Build() {
     static const wchar_t* kSubs[] = {
         L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar / Border / Image",
         L"Button / HyperlinkButton / Checkbox / Radio / Switch / Slider / Input",
-        L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton / AppBarButton / Rating",
+        L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton / AppBarButton",
         L"PasswordBox / NumberBox / AutoSuggestBox / TimePicker / DatePicker / ColorPicker",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",

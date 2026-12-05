@@ -44,14 +44,13 @@
 | 13 | Slider | 完成 | `Slider` | 拖动实时跟随、弹簧阻尼、吸附步进、方向键可调 |
 | 14 | ProgressRing | 完成 | `Spinner` | 不确定态旋转（非匀速）、确定态弧长过渡、尺寸档 |
 | 15 | ProgressBar | 完成 | — | 确定 / 不确定 / 暂停 / 错误 四态，Fluent 2 配色 |
-| 16 | RatingControl | 完成 | — | 星级 hover 预览、点击置灰、清除、键盘调节 注意 曾按要求删过，本计划按新清单恢复 |
+| 16 | RatingControl | 已移除 | — | 用户判定"没啥用"，整个控件连同 token、演示一起删掉 |
 | 17 | ToggleSwitch | 完成 | `Switch` | 滑块位移贝塞尔、on/off 文本位、按住拖动 |
 | 18 | PersonPicture | 完成 | `Avatar` | 图片 / 缩写 / 图标三种源、在线小圆点、尺寸档 |
 
 > **组 A 遗留（不影响"完成"，但要记着）**
 > - AppBarButton 的**溢出折叠**没做：画廊里的命令条是固定宽度，没有真正的溢出场景，等 CommandBar（#78）再做。
 > - PersonPicture **位图头像**没做：DrawList 还没有位图命令，现在只有缩写 / 图标 / 状态点三路。
-> - RatingControl 的 **caption 文本**（"3 颗星"）没做，Fluent 里它是可选项。
 
 ### 组 B · 文本与输入（19–26）
 
@@ -239,5 +238,5 @@
 | 日期 | 变更 |
 | --- | --- |
 | 2026-12-05 | 重写：按 WinUI Gallery 全量 86 项重排，状态对齐到当前代码，补 M6-M12 与 Layout 前置条件 |
-| 2026-12-05 | 组 A（1-18）全部完成：新增 AppBarButton / AppBarToggleButton / AppBarSeparator / ProgressRing / ProgressBar / RatingControl，补弧线/旋转绘制能力，画廊支持滚动 |
+| 2026-12-05 | 组 A（1-18）全部完成：新增 AppBarButton / AppBarToggleButton / AppBarSeparator / ProgressRing / ProgressBar，补弧线/旋转绘制能力，画廊支持滚动。RatingControl 当日按用户要求整体移除 |
 | 2026-12-05 | 组 B（19-26）全部完成：补位图管道（WIC → `Op::Bitmap`）、新增 Border / Image、TextBlock 加单行省略、图标按 ink 居中、新建图标总览页（10296 个 / 分页 / 搜索 / 点击复制） |

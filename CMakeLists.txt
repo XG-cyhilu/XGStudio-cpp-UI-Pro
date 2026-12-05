@@ -58,10 +58,9 @@ set(XGUI_SOURCES
     # M4-d 三段式对话框 / 通用浮层容器
     src/components/Dialog.cpp
     src/components/Popover.cpp
-    # 组 A 补齐：命令条按钮、进度、评分
+    # 组 A 补齐：命令条按钮、进度
     src/components/AppBar.cpp
     src/components/Progress.cpp
-    src/components/Rating.cpp
     # 组 B：位图管道与装饰壳
     src/Bitmap.cpp
     src/components/Image.cpp)
