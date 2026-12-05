@@ -9,6 +9,7 @@
 #include "xgui/Export.h"
 #include "xgui/Types.h"
 #include "xgui/DrawList.h"
+#include "xgui/Materials/Material.h"
 #include "xgui/ShadowTypes.h"
 
 #include <d2d1_1.h>
@@ -73,6 +74,22 @@ public:
     // 这个族名是不是我们挂进来的私有集合
     bool IsPrivateFamily(const std::wstring& family) const;
     uint32_t AddShadow(const ShadowSpec& spec);
+    // ---- 材质（Mica / MicaAlt / Acrylic）----
+    // 规格按参数哈希缓存，同一套参数反复注册返回同一个句柄，和 AddShadow 一个套路。
+    static constexpr uint32_t kNoMaterial = 0xFFFFFFFFu;
+    uint32_t AddMaterial(const MaterialSpec& spec);
+    const MaterialSpec* MaterialOf(uint32_t id) const;
+
+    // Mica 作为窗口基础层：每帧先铺在脏区下面，Acrylic 也就能糊到它。
+    // 传 kNoMaterial 关掉，画廊自己画底色。
+    void SetBackdrop(uint32_t material);
+    uint32_t Backdrop() const { return backdrop_; }
+    // 窗口激活态。规范要求 Mica 在非激活时退回中性色（不掺壁纸色）。
+    void SetBackdropActive(bool active);
+    bool BackdropActive() const { return backdropActive_; }
+    // 主题或壁纸变了：所有烘焙作废，下一帧重来。
+    void InvalidateMaterials();
+
     // 图片：按路径解码一次，返回句柄；同一路径重复调用命中缓存。
     uint32_t AddImageFile(const std::wstring& path);
     // 内存里的 BGRA 像素（自绘缩略图、图标位图）
@@ -126,10 +143,39 @@ private:
         uint64_t lastUse = 0;
     };
 
+    // 一个材质一套效果实例，互不干扰：不同 tint 的两个浮层要能同时存在。
+    struct MaterialEntry {
+        MaterialSpec spec;
+        Microsoft::WRL::ComPtr<ID2D1Bitmap1> baked;   // 烘焙结果，绘制时整张拉伸铺满
+        bool dirty = true;
+        // 配方链：src -> blur -> lumBlend -> colorBlend
+        Microsoft::WRL::ComPtr<ID2D1Effect> srcFx;    // BitmapSource：壁纸或快照
+        Microsoft::WRL::ComPtr<ID2D1Effect> blurFx;
+        Microsoft::WRL::ComPtr<ID2D1Effect> floodTint;
+        Microsoft::WRL::ComPtr<ID2D1Effect> tintOpacity;
+        Microsoft::WRL::ComPtr<ID2D1Effect> floodLum;
+        Microsoft::WRL::ComPtr<ID2D1Effect> lumOpacity;
+        Microsoft::WRL::ComPtr<ID2D1Effect> lumBlend;
+        Microsoft::WRL::ComPtr<ID2D1Effect> colorBlend;
+        Microsoft::WRL::ComPtr<ID2D1Effect> satFx;    // Mica 非激活态：饱和度拉到 0
+    };
+
     bool CreateDevices();
     bool CreateScene();
     void ExecuteCmds(const DrawList& list, const Rect& clip);
     void PrebakeShadows(const DrawList& list);
+    // 材质：建效果链 / 烘焙 / 帧首调度 / 铺底
+    bool BuildMaterialEffects(MaterialEntry& e);
+    bool BakeMaterial(uint32_t id);
+    bool BakeMicaLike(MaterialEntry& e);        // src/Materials/Mica/Mica.cpp
+    bool BakeAcrylic(MaterialEntry& e);         // src/Materials/Acrylic/Acrylic.cpp
+    void PrepareFrameMaterials(const DrawList& list);
+    void DrawBackdrop(const Rect& clip);
+    // 把 scene 的某块 DIP 区域拷进快照，返回可直接喂给效果的位图
+    ID2D1Bitmap* SnapshotScene(const Rect& dipRect);
+    // Acrylic 烘焙图的取样原点：本帧所有面板的并集
+    const Rect& MaterialUnion() const { return matUnion_; }
+    ID2D1BitmapBrush* NoiseBrush();
     ID2D1Geometry* RoundClipGeometry(const Rect& r, float radius);
     // 圆弧几何：以 (0,0) 为圆心，绘制时靠平移落位。半径/角度量化后缓存，
     // Spinner 每帧只转角度，量化到 2° 就能一直命中。
@@ -170,6 +216,18 @@ private:
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeSrc_;
     Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeDst_;
     UINT backCount_ = 2;
+
+    // ---- 材质 ----
+    std::vector<MaterialEntry> materials_;
+    std::unordered_map<uint32_t, uint32_t> materialKeys_;   // MaterialKeyHash -> id
+    uint32_t backdrop_ = 0xFFFFFFFFu;
+    bool backdropActive_ = true;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> snapBmp_;          // 本帧画面快照（CopyFromBitmap 从 scene_ 拷）
+    Rect matUnion_;                                         // 本帧 Acrylic 快照覆盖的 DIP 矩形（面板并集外扩模糊半径）
+    int snapW_ = 0, snapH_ = 0;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> noiseBmp_;          // 128×128 噪声，平铺用
+    Microsoft::WRL::ComPtr<ID2D1BitmapBrush> noiseBrush_;
+    bool materialsReady_ = false;
 
     std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;

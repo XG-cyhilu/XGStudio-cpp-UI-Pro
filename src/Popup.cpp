@@ -90,7 +90,14 @@ void Popup::PaintCard(DrawList& dl, const Rect& r, float radius, const Color& bg
         dl.FillRound(Rect(r.x - grow, r.y - grow + shadowOffset_, r.w + grow * 2.f, r.h + grow * 2.f),
                      radius + grow * 0.85f, Color::Black(a));
     }
-    dl.FillRound(r, radius, bg);
+    // 材质优先：Acrylic 自己就是一层"半透明的脸"，再盖一层不透明底色等于白做。
+    // 只留一档极薄的 veil 压住极端底色，保证文字对比度。
+    if (material_ != 0xFFFFFFFFu) {
+        dl.Backdrop(r, radius, material_);
+        if (bg.a > 0.f) dl.FillRound(r, radius, bg.WithAlpha(bg.a * 0.12f));
+    } else {
+        dl.FillRound(r, radius, bg);
+    }
     if (stroke.a > 0.f) dl.StrokeRound(r, radius, 1.f, stroke);
 }
 

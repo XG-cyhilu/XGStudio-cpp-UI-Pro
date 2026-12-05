@@ -63,7 +63,12 @@ set(XGUI_SOURCES
     src/components/Progress.cpp
     # 组 B：位图管道与装饰壳
     src/Bitmap.cpp
-    src/components/Image.cpp)
+    src/components/Image.cpp
+    # 材质：数据层 + Mica / MicaAlt / Acrylic 各自的输入与烘焙
+    src/Materials/Material.cpp
+    src/Materials/Mica/Mica.cpp
+    src/Materials/MicaAlt/MicaAlt.cpp
+    src/Materials/Acrylic/Acrylic.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})

@@ -88,6 +88,11 @@ public:
 
     const Rect& ClientRect() const { return client_; }
 
+    // 材质：浮层是 Acrylic 最典型的用武之地（磨砂玻璃、透出底下的内容）。
+    // 设了就由 PaintCard 负责垫底，卡片自己的底色要让位，否则材质白做。
+    void SetMaterial(uint32_t m) { material_ = m; }
+    uint32_t MaterialHandle() const { return material_; }
+
     // 投影垂直偏移：正值把整片投影往下推，上沿因此不留影、下沿更重。
     // 10~20 之间是这份规范里浮层的舒适区，菜单取 12、对话框取 16。
     void SetShadowOffset(float v) { shadowOffset_ = v; }
@@ -116,6 +121,7 @@ protected:
     float shadowSpread_ = 10.f;
     float shadowAlpha_ = 0.11f;
     float shadowOffset_ = 12.f;
+    uint32_t material_ = 0xFFFFFFFFu;
 
     float openSeconds_ = 0.18f;
     float closeSeconds_ = 0.10f;

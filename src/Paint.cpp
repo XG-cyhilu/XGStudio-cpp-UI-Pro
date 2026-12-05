@@ -295,8 +295,59 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
                             D2D1::RectF(0.f, 0.f, sz.width, sz.height));
             break;
         }
-        case Op::PushTransform: {
-            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
+        case Op::Backdrop: {
+            const Rect dest(k.f[0], k.f[1], k.f[2], k.f[3]);
+            if (dest.Empty()) break;
+            const float op = k.f[5] <= 0.f ? 1.f : Clampf(k.f[5], 0.f, 1.f);
+            const MaterialSpec* spec = (k.a < materials_.size()) ? &materials_[k.a].spec : nullptr;
+
+            bool drawn = false;
+            if (spec && k.a < materials_.size() && materials_[k.a].baked && !matUnion_.Empty()) {
+                // 烘焙图是按并集原点裁的，取样要减掉原点；面板超出并集时只画相交部分
+                const Rect& u = matUnion_;
+                const Rect hit = dest.Intersect(u);
+                if (!hit.Empty()) {
+                    ID2D1Bitmap* bmp = materials_[k.a].baked.Get();
+                    const D2D1_RECT_F src = D2D1::RectF(hit.x - u.x, hit.y - u.y,
+                                                       hit.R() - u.x, hit.B() - u.y);
+                    if (k.f[4] > 0.f) {
+                        ID2D1Geometry* geom = RoundClipGeometry(dest, k.f[4]);
+                        if (geom) {
+                            D2D1_LAYER_PARAMETERS1 lp = D2D1::LayerParameters1();
+                            lp.geometricMask = geom;
+                            lp.maskAntialiasMode = D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
+                            lp.maskTransform = D2D1::Matrix3x2F::Translation(dest.x, dest.y);
+                            dc_->PushLayer(lp, nullptr);
+                            dc_->DrawBitmap(bmp, hit.D2D(), op, D2D1_INTERPOLATION_MODE_LINEAR, src);
+                            dc_->PopLayer();
+                            drawn = true;
+                        }
+                    }
+                    if (!drawn) {
+                        dc_->DrawBitmap(bmp, hit.D2D(), op, D2D1_INTERPOLATION_MODE_LINEAR, src);
+                        drawn = true;
+                    }
+                }
+            }
+            // 没烘出来（材质没注册、效果链建不起来、面板超出预算）：退回纯色，
+            // 位置和圆角不变，不能让控件塌掉。
+            if (!drawn && spec) {
+                const Color fb = spec->fallback.WithAlpha(spec->fallback.a * op);
+                if (k.f[4] > 0.f && spec->kind != MaterialKind::Solid) {
+                    ID2D1SolidColorBrush* b = Brush(fb);
+                    if (b) {
+                        const float rx = (std::min)(k.f[4], dest.w * 0.5f);
+                        const float ry = (std::min)(k.f[4], dest.h * 0.5f);
+                        dc_->FillRoundedRectangle(D2D1::RoundedRect(dest.D2D(), rx, ry), b);
+                    }
+                } else {
+                    ID2D1SolidColorBrush* b = Brush(fb);
+                    if (b) dc_->FillRectangle(dest.D2D(), b);
+                }
+            }
+            break;
+        }
+        case Op::PushTransform: {            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
             dc_->GetTransform(&old);
             xforms_.push_back(old);
             D2D1_MATRIX_3X2_F s = D2D1::Matrix3x2F::Scale(k.f[0], k.f[1], D2D1::Point2F(k.f[2], k.f[3]));

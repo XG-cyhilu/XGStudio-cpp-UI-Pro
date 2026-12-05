@@ -295,6 +295,9 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
 
     // 阴影烘焙要切渲染目标，必须在 BeginDraw 之前完成
     PrebakeShadows(list);
+    // 材质同理：Mica 只在脏了才烘，Acrylic 每帧重烘一次（内容变了）。
+    // 顺序也重要——Acrylic 的快照必须是"本帧之前"的画面。
+    PrepareFrameMaterials(list);
 
     dc_->SetTarget(scene_.Get());
     dc_->BeginDraw();
@@ -302,6 +305,9 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
     dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     dc_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     dc_->PushAxisAlignedClip(clip.D2D(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+
+    // 窗口底：Mica 铺在脏区下面，Acrylic 才糊得到它
+    DrawBackdrop(clip);
 
     ExecuteCmds(list, clip);
 

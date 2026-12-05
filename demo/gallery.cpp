@@ -16,6 +16,9 @@
 #include "xgui/components/Spinner.h"
 #include "xgui/components/Progress.h"
 #include "xgui/components/AppBar.h"
+#include "xgui/Materials/Acrylic/Acrylic.h"
+#include "xgui/Materials/Mica/Mica.h"
+#include "xgui/Materials/MicaAlt/MicaAlt.h"
 #include "xgui/components/Tag.h"
 #include "xgui/components/Text.h"
 #include "xgui/components/Image.h"
@@ -95,6 +98,11 @@ struct Gallery {
     bool skipPresent = false;   // 基准测试用：跳过垂直同步，只量 CPU 与提交耗时
     Button* probeBtn = nullptr; // 第 3 页的"次按钮"，给截图模式挂悬停/按下态用
     Button* probePrimary = nullptr;   // 同一行的"主按钮"，用来看强调色按下有多深
+    // 材质句柄
+    uint32_t matMica = Renderer::kNoMaterial;
+    uint32_t matAcrylic = Renderer::kNoMaterial;
+    uint32_t matAcrylicPlain = Renderer::kNoMaterial;
+    Control* popAnchor = nullptr;   // 第 5 页"快捷设置"按钮，截图模式用来摊开 Popover
 };
 
 Gallery g;
@@ -1431,9 +1439,11 @@ void BuildOverlay() {
 
         g.popover = std::make_unique<Popover>();
         g.popover->AttachTheme(&g.theme);
+        g.popover->SetMaterial(g.matAcrylic);
         g.popover->SetContent(std::move(content));
         g.popover->SetCardWidth(240.f);
         g.popover->SetOwner(popBtn);
+        g.popAnchor = popBtn;
         popBtn->SetOnPress([popBtn] {
             if (g.popover->IsOpen()) { g.popover->Close(); return; }
             g.popover->SetAnchor(popBtn->Bounds());
@@ -1596,6 +1606,13 @@ void Build() {
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
 
+    // 材质句柄要先注册：下面构建页面时就要拿它去挂控件（Popover 等）。
+    // AddMaterial 按参数哈希命中缓存，反复 Build 不会堆句柄。
+    g.matMica = g.r.AddMaterial(MicaSpec(false));
+    g.matAcrylic = g.r.AddMaterial(AcrylicSpec(false));
+    g.matAcrylicPlain = g.r.AddMaterial(AcrylicPlainSpec(false));
+    g.r.SetBackdrop(g.matMica);
+
     // 左导航：条目顺序就是页码顺序，不要动，F1..F7 也靠它
     {
         struct ItemDef { const wchar_t* name; const wchar_t* icon; };
@@ -1705,7 +1722,9 @@ void ScrollTo(float y) {
 
 void Paint(const Rect& dirty) {
     g.dl.Reset();
-    g.dl.FillRect(g.client, kBg);
+    // 有 Mica 底就别自己填底色：透明处直接透出烘焙好的壁纸层，
+    // 自己盖一层会把材质白做
+    if (g.r.Backdrop() == Renderer::kNoMaterial) g.dl.FillRect(g.client, kBg);
 
     // 三层：内容层（裁到内容区，上沿压在页头下面）→ 页头 → 导航。
     // 上沿不裁的话，滚上去的第一行会糊在固定的标题上。
@@ -2091,6 +2110,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                             break;
                         }
                     }
+                }
+            }
+            // XGUI_SHOT_POP=1：摊开第 5 页那个 Popover，用来核对 Acrylic
+            {
+                wchar_t pb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_POP", pb, 8) > 0 && g.popover && g.popAnchor) {
+                    g.popover->SetAnchor(g.popAnchor->Bounds());
+                    g.popover->Open();
                 }
             }
             // XGUI_SHOT_MENU=1：直接开第一个下拉按钮的菜单，用来核对菜单入场

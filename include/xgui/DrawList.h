@@ -33,6 +33,7 @@ enum class Op : uint8_t {
     PushTranslate,
     PushRotate,
     PopTransform,
+    Backdrop,
 };
 
 struct Cmd {
@@ -208,6 +209,19 @@ public:
     void PopTransform() {
         Cmd k;
         k.op = Op::PopTransform;
+        cmds.push_back(k);
+    }
+
+    // 材质底：把注册过的 Acrylic 材质铺满 rect，圆角由渲染器裁。
+    // 命令执行时取的画面是"本帧开始之前"的内容，所以它必须先于控件自身内容出现，
+    // 和画底色一个道理。Mica 是窗口基础层，不走这条命令。
+    void Backdrop(const Rect& r, float radius, uint32_t material, float opacity = 1.f) {
+        Cmd k;
+        k.op = Op::Backdrop;
+        SetRect(k, r);
+        k.a = material;
+        k.f[4] = radius;
+        k.f[5] = opacity;
         cmds.push_back(k);
     }
 
