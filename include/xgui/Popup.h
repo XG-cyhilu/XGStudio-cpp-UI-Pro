@@ -55,9 +55,11 @@ public:
     bool Open();
     void Close();
     bool IsOpen() const { return open_; }
+    // 正在播退场动画：逻辑上已经关了，但还留在栈上把最后几帧画完
+    bool Closing() const { return closing_; }
 
-    // 进场进度 0..1：宿主拿它做淡入 + 沿锚点方向的 6px 滑入
-    float AnimT() const { return openM_.Value(); }
+    // 进场/退场进度 0..1：宿主拿它做淡入淡出 + 沿锚点方向的缩放
+    float AnimT() const { return closing_ ? closeM_.Value() : openM_.Value(); }
     bool Tick(float dt) override;
 
     // 浮层的尺寸由 MeasurePopup 定；Measure 只是满足基类接口
@@ -108,9 +110,11 @@ protected:
     bool dismissOutside_ = true;
     bool dismissOnEsc_ = true;
     bool open_ = false;
-    // 只做进场：关掉是立刻摘栈的，做退场动画要把"正在关门"的对象留在栈上，
-    // 交互和生命周期都会变复杂，收益不抵风险。
+    bool closing_ = false;
+    // 进场用减速曲线（0→1），退场用加速曲线（1→0），时长短一截：
+    // 关门比开门利索，这是 Fluent 的惯例，也是手感上该有的差别。
     Motion openM_;
+    Motion closeM_;
     Rect client_;
     std::function<void()> onClosed_;
     Control* owner_ = nullptr;
@@ -127,15 +131,18 @@ public:
     // 浮层开/关/尺寸变化后宿主怎么重绘：一般整屏，遮罩一进一出必须整屏
     void SetInvalidateHook(std::function<void(const Rect&)> fn) { invalidate_ = std::move(fn); }
 
-    bool Open(Popup* p);
+    void Open(Popup* p);
     void Close(Popup* p);
+    // 逐个播退场动画地清场（滚动、切页这类"整批收起"用这个）
+    void CloseAllAnimated();
     // 只摘栈不回调：Popup 析构时用，避免回调碰到已析构的对象
     void Detach(Popup* p);
     void CloseAll();
     void Relayout();
     Rect Relayout(Popup* p);   // 只重排一个，返回它的旧脏区
 
-    bool Empty() const { return stack_.empty(); }
+    // "没有活动浮层"：正在播退场动画的不算，否则收起的 100ms 里宿主会以为还有浮层
+    bool Empty() const { return Top() == nullptr; }
     int Count() const { return (int)stack_.size(); }
     Popup* Top() const;
     Popup* Find(const Point& p) const;
@@ -160,6 +167,9 @@ public:
 
 private:
     std::vector<Popup*> stack_;
+    // 本帧被摘掉的浮层留下的旧区域。Tick 之后马上有人调 Damage() 要重绘，
+    // 那时对象已经出栈了，不在这儿记一笔就会留下最后一帧的残影。
+    Rect lastTickDamage_;
     Renderer* r_ = nullptr;
     Rect client_;
     std::function<void(const Rect&)> invalidate_;

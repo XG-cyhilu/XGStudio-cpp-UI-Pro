@@ -10,6 +10,11 @@
 
 namespace xgui {
 
+namespace {
+// 退场比进场短：Fluent 里关门永远比开门利索，慢了就像 UI 在拖泥带水
+constexpr float kCloseSeconds = 0.10f;
+}
+
 // ---------------------------------------------------------------- Popup
 
 Popup::Popup(const char* name) : Control(name) {
@@ -17,7 +22,9 @@ Popup::Popup(const char* name) : Control(name) {
 }
 
 Popup::~Popup() {
-    if (open_) PopupHost::Instance().Detach(this);
+    // 无条件摘栈：正在播退场动画时 open_ 已经是 false 了，但对象仍然在栈上，
+    // 只按 open_ 判断会让栈里留下指针。Detach 找不到自己会直接返回。
+    PopupHost::Instance().Detach(this);
 }
 
 void Popup::PlaceTo(const Rect& client, const Size& want) {
@@ -88,7 +95,8 @@ void Popup::PaintCard(DrawList& dl, const Rect& r, float radius, const Color& bg
 
 bool Popup::Open() {
     if (open_) return true;
-    return PopupHost::Instance().Open(this);
+    PopupHost::Instance().Open(this);
+    return open_;
 }
 
 void Popup::Close() {
@@ -113,12 +121,23 @@ void PopupHost::Attach(Renderer* r, const Rect& client) {
     if (resized) Relayout();
 }
 
-bool PopupHost::Open(Popup* p) {
-    if (!p) return false;
+void PopupHost::Open(Popup* p) {
+    if (!p) return;
     for (Popup* q : stack_) {
-        if (q == p) return true;
+        if (q != p) continue;
+        if (p->closing_) {
+            // 退场还没放完又要开：从当前可见度接回进场，不能从 0 重来，否则闪一下
+            const float t = p->closeM_.Value();
+            p->closing_ = false;
+            p->open_ = true;
+            p->openM_.Jump(t);
+            p->openM_.Set(1.f, 0.167f, curves::decelerateMid);
+            Relayout(p);
+            if (invalidate_) invalidate_(p->Bounds().Inflate(40.f));
+        }
+        return;
     }
-    if (!r_) return false;
+    if (!r_) return;
 
     // 浮层自己没主题时从 owner 继承：否则 Style() 拿到空快照，颜色全是未初始化
     if (!p->GetTheme() && p->Owner() && p->Owner()->GetTheme()) {
@@ -136,20 +155,28 @@ bool PopupHost::Open(Popup* p) {
         if (p->Modal() || p->Scrim().a > 0.f) d = d.Union(client_);   // 遮罩是整屏的
         invalidate_(d);
     }
-    return true;
 }
 
+// 开始退场。不摘栈——对象得留在栈上把最后 100ms 画完，动画结束才由 Tick 移除。
+// 标记成 closing 的那一刻 open_ 就变 false：逻辑上已经关了，命中、键盘、子类的
+// "展开中"判断全部按关着走，只有绘制还看得到它。
 void PopupHost::Close(Popup* p) {
-    for (size_t i = 0; i < stack_.size(); ++i) {
-        if (stack_[i] != p) continue;
-        Rect old = p->Bounds().Inflate(40.f);
-        if (p->Modal()) old = old.Union(client_);
-        stack_.erase(stack_.begin() + static_cast<std::ptrdiff_t>(i));
-        p->open_ = false;
-        if (p->onClosed_) p->onClosed_();
-        if (invalidate_) invalidate_(old);
-        return;
-    }
+    if (!p || p->closing_ || !p->open_) return;
+    Rect old = p->Bounds().Inflate(40.f);
+    if (p->Modal() || p->Scrim().a > 0.f) old = old.Union(client_);
+    p->closing_ = true;
+    p->open_ = false;
+    // 从当前可见度接着退，进场还没放完就被关掉也不会跳一下
+    const float from = p->openM_.Value();
+    p->closeM_.Jump(from);
+    p->closeM_.Set(0.f, kCloseSeconds, curves::accelerateMid);
+    if (invalidate_) invalidate_(old);
+}
+
+void PopupHost::CloseAllAnimated() {
+    if (stack_.empty()) return;
+    for (auto it = stack_.rbegin(); it != stack_.rend(); ++it) Close(*it);
+    if (invalidate_) invalidate_(client_);
 }
 
 void PopupHost::Detach(Popup* p) {
@@ -189,11 +216,16 @@ Rect PopupHost::Relayout(Popup* p) {
 }
 
 Popup* PopupHost::Top() const {
-    return stack_.empty() ? nullptr : stack_.back();
+    // 正在退场的浮层已经"逻辑关闭"，不该再接输入
+    for (auto it = stack_.rbegin(); it != stack_.rend(); ++it) {
+        if (!(*it)->closing_) return *it;
+    }
+    return nullptr;
 }
 
 Popup* PopupHost::Find(const Point& p) const {
     for (auto it = stack_.rbegin(); it != stack_.rend(); ++it) {
+        if ((*it)->closing_) continue;
         if ((*it)->Bounds().Contains(p)) return *it;
     }
     return nullptr;
@@ -201,86 +233,83 @@ Popup* PopupHost::Find(const Point& p) const {
 
 bool PopupHost::ModalBlocking() const {
     for (Popup* p : stack_) {
-        if (p->Modal()) return true;
+        if (p->Modal() && !p->closing_) return true;
     }
     return false;
 }
 
 bool PopupHost::PointerDown(const Point& p, Control* hitControl) {
-    if (stack_.empty()) return false;
+    Popup* top = Top();
+    if (!top) return false;
 
     // 纯显示浮层（ToolTip：非模态 + 不响应"点外面关闭"）不参与命中拦截。
     // 否则鼠标停一会儿冒出提示后，对下面控件的第一次点击会被它悄悄吃掉，
     // 表现就是"带提示的按钮都得点两下"。
-    if (!stack_.back()->modal_ && !stack_.back()->dismissOutside_) return false;
+    if (!top->modal_ && !top->dismissOutside_) return false;
 
     Popup* hit = Find(p);
     if (hit) {
         // 只有最顶层吃输入；被盖住的下层浮层当不存在
-        if (hit != stack_.back()) return true;
+        if (hit != top) return true;
         hit->OnPointerDown(p);
         return true;
     }
 
     // 点回打开自己的那个控件：等同于"再点一下收起"。这里必须由浮层自己关掉并吞掉这次点击，
     // 否则 down 关掉、up 又落到控件上触发 OnActivate 把浮层重新打开——表现就是闪一下又弹出来。
-    if (hitControl && stack_.back()->Owner() == hitControl) {
-        Popup* top = stack_.back();
+    if (hitControl && top->Owner() == hitControl) {
         if (top->dismissOutside_) Close(top);
         return true;
     }
 
     // 点在浮层外面：只关最上面那一层（WinUI 的层级语义），且它允许外点关闭
-    Popup* top = stack_.back();
-    if (top->dismissOutside_) {
-        Close(top);
-    }
+    if (top->dismissOutside_) Close(top);
     // 不管关没关，这次点击都不往下传：否则点"外面"的同时会顺手点到下面的按钮
     return true;
 }
 
 bool PopupHost::PointerUp(const Point& p) {
-    if (stack_.empty()) return false;
-    Popup* top = stack_.back();
+    Popup* top = Top();
+    if (!top) return false;
     if (!top->modal_ && !top->dismissOutside_) return false;   // 纯显示浮层不吞抬起
     if (top->Bounds().Contains(p)) top->OnPointerUp(p);
     return true;
 }
 
 bool PopupHost::PointerMove(const Point& p) {
-    if (stack_.empty()) return false;
-    Popup* top = stack_.back();
+    Popup* top = Top();
+    if (!top) return false;
     if (!top->modal_ && !top->dismissOutside_) return false;   // 鼠标动一下就该由页面决定关不关提示
     top->OnPointerMove(p);
     return top->Bounds().Contains(p);
 }
 
 bool PopupHost::Wheel(const Point& p, float delta) {
-    if (stack_.empty()) return false;
-    Popup* top = stack_.back();
+    Popup* top = Top();
+    if (!top) return false;
     if (!top->rect_.Contains(p)) return false;
     return top->OnWheel(p, delta);
 }
 
 bool PopupHost::Key(int vk) {
-    if (stack_.empty()) return false;
+    Popup* top = Top();
+    if (!top) return false;
     for (auto it = stack_.rbegin(); it != stack_.rend(); ++it) {
+        if ((*it)->closing_) continue;
         if ((*it)->PopupKey(vk)) return true;
     }
     // Esc 兜底：没人认领就关最上面一层
-    if (vk == 0x1B) {
-        Popup* top = stack_.back();
-        if (top->dismissOnEsc_) {
-            Close(top);
-            return true;
-        }
+    if (vk == 0x1B && top->dismissOnEsc_) {
+        Close(top);
+        return true;
     }
     return true;   // 有浮层时键盘不外泄
 }
 
 bool PopupHost::Char(wchar_t ch) {
-    if (stack_.empty()) return false;
+    if (!Top()) return false;
     for (auto it = stack_.rbegin(); it != stack_.rend(); ++it) {
+        if ((*it)->closing_) continue;
         if ((*it)->PopupChar(ch)) return true;
     }
     return true;
@@ -314,15 +343,34 @@ void PopupHost::Paint(Renderer& r, DrawList& dl) {
 
 bool PopupHost::Tick(float dt) {
     bool moved = false;
-    for (Popup* p : stack_) {
+    lastTickDamage_ = Rect();
+    for (size_t i = 0; i < stack_.size();) {
+        Popup* p = stack_[i];
         if (p->openM_.Tick(dt)) moved = true;
+        if (p->closing_) {
+            const bool anim = p->closeM_.Tick(dt);
+            lastTickDamage_ = lastTickDamage_.Union(p->Bounds().Inflate(40.f));
+            if (!anim) {
+                // 退场放完了：这时才真正出栈、才回调。
+                // onClosed 里可能 reset 掉 unique_ptr，所以回调之后不能再碰 p。
+                Rect gone = p->Bounds().Inflate(40.f);
+                if (p->Modal() || p->Scrim().a > 0.f) gone = gone.Union(client_);
+                stack_.erase(stack_.begin() + static_cast<std::ptrdiff_t>(i));
+                p->closing_ = false;
+                if (p->onClosed_) p->onClosed_();
+                lastTickDamage_ = lastTickDamage_.Union(gone);
+                moved = true;
+                continue;
+            }
+            moved = true;
+        }
+        ++i;
     }
     return moved;
 }
 
 Rect PopupHost::Damage() const {
-    if (stack_.empty()) return Rect();
-    Rect d;
+    Rect d = lastTickDamage_;
     for (Popup* p : stack_) {
         d = d.Union(p->Bounds().Inflate(40.f));
         if (p->Modal() || p->Scrim().a > 0.f) d = d.Union(client_);

@@ -1721,7 +1721,8 @@ void ScrollTo(float y) {
     // 内联面板（AutoSuggestBox 的建议列表）挂在控件自己身上，天然跟着走，不在这里处理。
     HideTip();
     g.tipTarget = nullptr;
-    PopupHost::Instance().CloseAll();
+    // 用带退场动画的版本：浮层是缩小淡出的，不是"啪"一下没了
+    PopupHost::Instance().CloseAllAnimated();
     g.scrollY = y;
     ApplyScroll();
     Paint(g.client);
@@ -2162,6 +2163,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 for (Control* c : g.all) c->Tick(0.05f);
                 PopupHost::Instance().Tick(0.05f);
                 Paint(g.client);
+            }
+            // XGUI_SHOT_CLOSE=1：进场跑完之后再关掉，只推 XGUI_SHOT_TICKS 帧（默认 1），
+            // 用来抓退场中间态。退场全程 100ms，一帧 50ms，所以 n=1 大约走到一半。
+            {
+                wchar_t cb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_CLOSE", cb, 8) > 0) {
+                    int n = 1;
+                    wchar_t tk[8] = {};
+                    if (GetEnvironmentVariableW(L"XGUI_SHOT_TICKS", tk, 8) > 0) n = _wtoi(tk);
+                    if (n < 1) n = 1;
+                    PopupHost::Instance().CloseAllAnimated();
+                    for (int i = 0; i < n; ++i) {
+                        PopupHost::Instance().Tick(0.05f);
+                        Paint(g.client);
+                    }
+                }
             }
             // XGUI_SHOT_BENCH=n：连跑 n 帧全量重绘，把平均/最慢帧耗时写到 .bench.txt。
             // 控件多的时候光看画面判断不出卡不卡，这个数才是准的。
