@@ -246,7 +246,10 @@ public:
         label.align = 1;
         label.ellipsis = true;
 
-        const Color hoverBg = style.ColorOf("hover.bg", Color::Hex(0xFFF2F2F2));
+        // 页面底色就是 #F3F3F3，hover 千万不能用 #F2F2F2 这种同族灰，撞色等于没反馈：
+        // 这里走"浮起来"的路子——白底，选中再加一圈主色描边。
+        const Color hoverBg = Color::White();
+        const Color accent = style.ColorOf("accent", Color::Hex(0xFF0F6CBD));
         const Color nameFg = style.ColorOf("secondary", Color::Hex(0xFF5C5C5C));
         const Color iconFg = style.ColorOf("icon.color", Color::Hex(0xFF1B1B1B));
 
@@ -260,9 +263,10 @@ public:
             const Rect cell(rect_.x + cx * cellW_, rect_.y + cy * kRowH, cellW_, kRowH);
             const int idx = view_[i];
 
-            if (idx == hover_ || idx == pickedIdx_) {
-                dl.FillRound(Rect(cell.x + 4.f, cell.y + 4.f, cell.w - 8.f, cell.h - 8.f), 4.f,
-                             hoverBg);
+            if (idx == pickedIdx_ || idx == hover_) {
+                const Rect box(cell.x + 3.f, cell.y + 3.f, cell.w - 6.f, cell.h - 6.f);
+                dl.FillRound(box, 4.f, hoverBg);
+                if (idx == pickedIdx_) dl.StrokeRound(box, 4.f, 1.5f, accent);
             }
 
             uint32_t cp = 0;
@@ -285,6 +289,16 @@ public:
     void OnPointerMove(const Point& p) override {
         int idx = IndexAt(p);
         if (idx != hover_) { hover_ = idx; Invalidate(); }
+    }
+    // 网格自己处理命中和 hover，必须声明为可交互，否则 demo 的 HitAt 直接把它跳过
+    bool Interactive() const override { return true; }
+    int CursorKind() const override { return 1; }
+
+    // 给截图模式用：按格子序号触发一次"点击复制"
+    void ClickSlot(int slot) {
+        if (slot < 0 || slot >= PerPage()) return;
+        const int cx = slot % cols_, cy = slot / cols_;
+        OnPointerDown(Point(rect_.x + (cx + 0.5f) * cellW_, rect_.y + (cy + 0.5f) * kRowH));
     }
     void OnPointerDown(const Point& p) override {
         pickedIdx_ = IndexAt(p);
@@ -1518,7 +1532,14 @@ void BuildIcons() {
 
     auto* grid = Add(new IconGrid());
     g_iconGrid = grid;
-    grid->SetOnStatus([status](const std::wstring& s) { status->SetText(s); });
+    grid->SetOnStatus([status, prev, next](const std::wstring& s) {
+        status->SetText(s);
+        // 页码变了就顺手同步翻页按钮的禁用态，免得第一页还能点"上一页"
+        const int pc = g_iconGrid ? g_iconGrid->PageCount() : 1;
+        const int pg = g_iconGrid ? g_iconGrid->Page() : 0;
+        prev->SetStateBit(ControlState::Disabled, pg <= 0);
+        next->SetStateBit(ControlState::Disabled, pg >= pc - 1);
+    });
     grid->SetOnPick([](const std::wstring& name) { CopyToClipboard(name); });
     if (g_hasIcons) {
         grid->SetAll(g_icons.Names());
@@ -1526,6 +1547,12 @@ void BuildIcons() {
     }
     // 一屏 7 行，翻页而不是滚一堵墙
     grid->Arrange(Rect(L, y + 76.f, W, 7 * 68.f));
+
+    {
+        wchar_t pk[8] = {};
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_PICK", pk, 8) > 0)
+            grid->ClickSlot(_wtoi(pk));
+    }
 
     search->SetOnChange([=](const std::wstring& s) {
         if (g_iconGrid) g_iconGrid->SetFilter(s);
