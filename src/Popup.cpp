@@ -213,8 +213,13 @@ bool PopupHost::PointerDown(const Point& p, Control* hitControl) {
         return true;
     }
 
-    // 点回打开自己的那个控件：交给它 toggle，别当成"点外面"
-    if (hitControl && stack_.back()->Owner() == hitControl) return false;
+    // 点回打开自己的那个控件：等同于"再点一下收起"。这里必须由浮层自己关掉并吞掉这次点击，
+    // 否则 down 关掉、up 又落到控件上触发 OnActivate 把浮层重新打开——表现就是闪一下又弹出来。
+    if (hitControl && stack_.back()->Owner() == hitControl) {
+        Popup* top = stack_.back();
+        if (top->dismissOutside_) Close(top);
+        return true;
+    }
 
     // 点在浮层外面：只关最上面那一层（WinUI 的层级语义），且它允许外点关闭
     Popup* top = stack_.back();

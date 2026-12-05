@@ -194,9 +194,8 @@ bool ComboBox::DropOpen() const {
 
 void ComboBox::OnPointerDown(const Point& p) {
     (void)p;
-    if (HasState(ControlState::Disabled)) return;
-    if (DropOpen()) CloseDrop();
-    else OpenDrop();
+    // 这里不再 toggle：弹层开着时点回本控件由 PopupHost 负责收起并吞掉这次点击，
+    // 两边都 toggle 就会"关掉又被 up 打开"。打开动作统一走 OnActivate。
 }
 
 void ComboBox::OnActivate() {

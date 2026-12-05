@@ -311,10 +311,8 @@ void TimePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
 }
 
 void TimePicker::OnPointerDown(const Point& p) {
-    if (HasState(ControlState::Disabled)) return;
-    if (!HitBounds().Contains(p)) return;
-    if (FlyoutOpen()) CloseFlyout();
-    else OpenFlyout();
+    // 开关统一放在 OnActivate：down 里再 toggle 一次会被 up 的 OnActivate 反着来一遍
+    (void)p;
 }
 
 void TimePicker::OnActivate() {
@@ -721,10 +719,7 @@ void DatePicker::CloseFlyout() {
 }
 
 void DatePicker::OnPointerDown(const Point& p) {
-    if (HasState(ControlState::Disabled)) return;
-    if (!HitBounds().Contains(p)) return;
-    if (FlyoutOpen()) CloseFlyout();
-    else OpenFlyout();
+    (void)p;
 }
 
 void DatePicker::OnActivate() {
@@ -927,10 +922,7 @@ void ColorPicker::CloseFlyout() {
 }
 
 void ColorPicker::OnPointerDown(const Point& p) {
-    if (HasState(ControlState::Disabled)) return;
-    if (!HitBounds().Contains(p)) return;
-    if (FlyoutOpen()) CloseFlyout();
-    else OpenFlyout();
+    (void)p;
 }
 
 void ColorPicker::OnActivate() {
