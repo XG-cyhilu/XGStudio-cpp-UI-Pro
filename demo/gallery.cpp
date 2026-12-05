@@ -91,6 +91,8 @@ struct Gallery {
     float scrollY = 0.f;
     float scrollMax = 0.f;
     std::vector<Rect> baseRects;
+    // 页头不跟着滚：标题和副标题是"这个页面是什么"的定位锚，滚走就找不着北了
+    std::vector<Control*> pinned;
     bool skipPresent = false;   // 基准测试用：跳过垂直同步，只量 CPU 与提交耗时
 };
 
@@ -1484,6 +1486,22 @@ void BuildOverlay() {
         });
         SetTip(dlgBtn, L"模态对话框，Esc 取消");
     }
+    y += 52.f;
+
+    // ---- 滚动行为 ----
+    {
+        auto* s10 = Section(L"滚动 · 内容一动浮层就收起，不留悬在半空的下拉");
+        Layout(s10, L, y, W); y += 24.f;
+
+        auto* note = Add(new Text());
+        note->SetSecondary(true);
+        note->SetWrap(true);
+        note->SetText(
+            L"浮层是按屏幕坐标摆位的，锚点一滚就对不上，所以这一版的选择是\"滚了就收起\"；"
+            L"挂在控件身上的内联面板（比如 AutoSuggestBox 的建议列表）不受影响，跟着内容一起走。"
+            L"这一块是为了让本页可以滚动才加的说明文字。");
+        Layout(note, L, y, W - 120.f);
+    }
 }
 
 void CopyToClipboard(const std::wstring& s) {
@@ -1575,6 +1593,9 @@ void BuildHeader(const wchar_t* title, const wchar_t* sub) {
     d->SetText(sub);
     d->SetSecondary(true);
     Layout(d, g.contentX, 72.f, g.contentW);
+
+    g.pinned.push_back(t);
+    g.pinned.push_back(d);
 }
 
 void Build() {
@@ -1595,6 +1616,7 @@ void Build() {
     g.hoverCtrl = nullptr;
     g.tipWait = 0.f;
     g.tips.clear();
+    g.pinned.clear();
     g_iconGrid = nullptr;
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
@@ -1673,12 +1695,16 @@ void Build() {
 }
 
 // 内容区控件（左导航之外的都算）
-inline bool IsScrolled(const Control* c) { return c->Bounds().x >= g.contentX - 1.f; }
+inline bool IsScrolled(const Control* c) {
+    if (std::find(g.pinned.begin(), g.pinned.end(), c) != g.pinned.end()) return false;
+    return c->Bounds().x >= g.contentX - 1.f;
+}
 
 void ApplyScroll() {
     if (g.baseRects.size() != g.all.size()) return;
     for (size_t i = 0; i < g.all.size(); ++i) {
         Control* c = g.all[i];
+        if (std::find(g.pinned.begin(), g.pinned.end(), c) != g.pinned.end()) continue;
         const Rect& b = g.baseRects[i];
         if (b.x < g.contentX - 1.f) continue;
         if (b.y + b.h < 0.f) continue;
@@ -1689,6 +1715,13 @@ void ApplyScroll() {
 void ScrollTo(float y) {
     y = Clampf(y, 0.f, g.scrollMax);
     if (std::fabs(y - g.scrollY) < 0.01f) return;
+    // 真浮层（ComboBox 下拉、Menu、Popover、Dialog）按屏幕坐标摆位，跟不上内容滚动。
+    // 现在只有两个选择：跟着滚，或者滚一下就去掉。浮层跟着滚要么错位要么得重算锚点，
+    // 这里统一"滚了就收起"——先关再滚，免得关的时候按旧坐标重绘一次。
+    // 内联面板（AutoSuggestBox 的建议列表）挂在控件自己身上，天然跟着走，不在这里处理。
+    HideTip();
+    g.tipTarget = nullptr;
+    PopupHost::Instance().CloseAll();
     g.scrollY = y;
     ApplyScroll();
     Paint(g.client);
@@ -1698,14 +1731,15 @@ void Paint(const Rect& dirty) {
     g.dl.Reset();
     g.dl.FillRect(g.client, kBg);
 
-    // 两层：内容层先画并裁到内容区，导航后画盖在上面。
-    // 不裁的话滚上来的控件会盖住左边的导航。
-    const Rect clip(g.contentX - 12.f, 0.f, g.client.w - g.contentX + 12.f, g.client.h);
+    // 三层：内容层（裁到内容区，上沿压在页头下面）→ 页头 → 导航。
+    // 上沿不裁的话，滚上去的第一行会糊在固定的标题上。
+    const Rect clip(g.contentX - 12.f, 92.f, g.client.w - g.contentX + 12.f, g.client.h - 92.f);
     g.dl.PushClip(clip);
     // 带内联面板的控件（AutoSuggestBox 建议列表）留到最后画，否则会被排在它后面的兄弟压穿
     for (Control* c : g.all) if (IsScrolled(c) && !c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
     for (Control* c : g.all) if (IsScrolled(c) && c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
     g.dl.PopClip();
+    // 页头与左导航不参与滚动，也不吃内容层的裁剪
     for (Control* c : g.all) if (!IsScrolled(c) && !c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
     for (Control* c : g.all) if (!IsScrolled(c) && c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
 
@@ -2070,13 +2104,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             g.page = _wtoi(pageBuf);
             g.hiddenBars.clear();
             Build();
-            // XGUI_SHOT_SCROLL=n：先把内容往下滚 n DIP，用来核对长页面下半截
+            // XGUI_SHOT_SUGGEST=1：展开建议面板。放在滚动之前，才能验证"展开后再滚"的行为
+            {
+                wchar_t gb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SUGGEST", gb, 8) > 0) {
+                    for (Control* c : g.all) {
+                        if (auto* a = dynamic_cast<AutoSuggestBox*>(c)) {
+                            SetFocus(a);
+                            a->SetOpen(true);
+                            break;
+                        }
+                    }
+                }
+            }
+            // XGUI_SHOT_SCROLL=n：先把内容往下滚 n DIP，用来核对长页面下半截。
+            // 走 ScrollTo 而不是直接改 scrollY，这样"滚动收起浮层"的行为也一并被测到。
             {
                 wchar_t sb[16] = {};
-                if (GetEnvironmentVariableW(L"XGUI_SHOT_SCROLL", sb, 16) > 0) {
-                    g.scrollY = Clampf((float)_wtoi(sb), 0.f, g.scrollMax);
-                    ApplyScroll();
-                }
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SCROLL", sb, 16) > 0)
+                    ScrollTo((float)_wtoi(sb));
             }
             // XGUI_SHOT_TIP=1：把第一条提示直接挂出来，方便离线核对提示的外观
             {
@@ -2095,22 +2141,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             // XGUI_SHOT_ARROW=1：把第一个 DropDownButton 置成展开态，核对箭头翻转
             {
                 wchar_t ab[8] = {};
-                if (GetEnvironmentVariableW(L"XGUI_SHOT_ARROW", ab, 8) > 0) {                    for (Control* c : g.all) {
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_ARROW", ab, 8) > 0) {
+                    for (Control* c : g.all) {
                         if (auto* d = dynamic_cast<DropDownButton*>(c)) {
                             d->SetExpanded(true);
-                            break;
-                        }
-                    }
-                }
-            }
-            // XGUI_SHOT_SUGGEST=1：把第一个 AutoSuggestBox 的建议面板展开，核对层级
-            {
-                wchar_t gb[8] = {};
-                if (GetEnvironmentVariableW(L"XGUI_SHOT_SUGGEST", gb, 8) > 0) {
-                    for (Control* c : g.all) {
-                        if (auto* a = dynamic_cast<AutoSuggestBox*>(c)) {
-                            SetFocus(a);
-                            a->SetOpen(true);
                             break;
                         }
                     }
