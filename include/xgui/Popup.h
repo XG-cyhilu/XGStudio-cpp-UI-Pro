@@ -8,6 +8,7 @@
 #pragma once
 
 #include "xgui/Control.h"
+#include "xgui/Easing.h"
 
 #include <functional>
 #include <vector>
@@ -91,6 +92,17 @@ public:
     // 10~20 之间是这份规范里浮层的舒适区，菜单取 12、对话框取 16。
     void SetShadowOffset(float v) { shadowOffset_ = v; }
 
+    // 进出场时序。默认按 flyout 的 180/100ms 走；下拉这种"就地展开"的要更短，
+    // 否则和鼠标点击的节奏对不上，显得拖泥带水。
+    void SetTiming(float openSec, float closeSec,
+                   CubicBezier openCurve = curves::decelerateMin,
+                   CubicBezier closeCurve = curves::accelerateMid) {
+        openSeconds_ = openSec;
+        closeSeconds_ = closeSec;
+        openCurve_ = openCurve;
+        closeCurve_ = closeCurve;
+    }
+
 protected:
     // 子类的 style 可能在 OnStyleChanged 里重算尺寸，host 会在 Layout 前重建一次样式
     void PlaceTo(const Rect& client, const Size& want);
@@ -104,6 +116,11 @@ protected:
     float shadowSpread_ = 10.f;
     float shadowAlpha_ = 0.11f;
     float shadowOffset_ = 12.f;
+
+    float openSeconds_ = 0.18f;
+    float closeSeconds_ = 0.10f;
+    CubicBezier openCurve_ = curves::decelerateMin;
+    CubicBezier closeCurve_ = curves::accelerateMid;
 
     Rect anchor_;
     int placement_ = 0;

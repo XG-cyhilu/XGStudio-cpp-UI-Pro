@@ -156,6 +156,9 @@ void ComboBox::OpenDrop() {
         menu_ = std::make_unique<Menu>();
         // 下拉框的列表从横中线向上下展开，和菜单那种整块下滑不是一回事
         menu_->SetEnterStyle(Popup::EnterStyle::ExpandVertical);
+        // 就地展开本来就短，120ms 收尾；进出场都走对称的 S 曲线，
+        // 展开和收起像同一个动作倒放，而不是两种手感
+        menu_->SetTiming(0.12f, 0.08f, curves::easyEase, curves::easyEase);
         menu_->SetCheckGlyph(check_);
         menu_->SetMinWidth(rect_.w);
         for (size_t i = 0; i < items_.size(); ++i) {

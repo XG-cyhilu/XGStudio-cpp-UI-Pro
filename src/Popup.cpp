@@ -11,11 +11,7 @@
 namespace xgui {
 
 namespace {
-// 退场比进场短：Fluent 里关门永远比开门利索，慢了就像 UI 在拖泥带水
-constexpr float kCloseSeconds = 0.10f;
-// 进场时长。原来 0.167s 配 decelerateMid，前段太陡，第一帧就走掉大半，
-// 观感上只剩最后一点点在动。
-constexpr float kOpenSeconds = 0.18f;
+// 进出场时长现在挂在 Popup 上（Popup::SetTiming），这里只留滑入距离。
 // 滑入距离。Fluent 的浮层就是从上沿滑出十来像素，再多就成抽屉了。
 constexpr float kSlideDip = 10.f;
 }
@@ -136,7 +132,7 @@ void PopupHost::Open(Popup* p) {
             p->closing_ = false;
             p->open_ = true;
             p->openM_.Jump(t);
-            p->openM_.Set(1.f, kOpenSeconds, curves::decelerateMin);
+            p->openM_.Set(1.f, p->openSeconds_, p->openCurve_);
             Relayout(p);
             if (invalidate_) invalidate_(p->Bounds().Inflate(40.f));
         }
@@ -153,7 +149,7 @@ void PopupHost::Open(Popup* p) {
     // 开关状态直接压在控件上，子类 Paint 读它决定箭头方向之类
     p->open_ = true;
     p->openM_.Jump(0.f);
-    p->openM_.Set(1.f, kOpenSeconds, curves::decelerateMin);
+    p->openM_.Set(1.f, p->openSeconds_, p->openCurve_);
     Relayout(p);
     if (invalidate_) {
         Rect d = p->Bounds().Inflate(40.f);
@@ -174,7 +170,7 @@ void PopupHost::Close(Popup* p) {
     // 从当前可见度接着退，进场还没放完就被关掉也不会跳一下
     const float from = p->openM_.Value();
     p->closeM_.Jump(from);
-    p->closeM_.Set(0.f, kCloseSeconds, curves::accelerateMid);
+    p->closeM_.Set(0.f, p->closeSeconds_, p->closeCurve_);
     if (invalidate_) invalidate_(old);
 }
 
