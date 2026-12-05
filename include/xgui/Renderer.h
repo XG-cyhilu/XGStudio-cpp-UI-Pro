@@ -16,6 +16,7 @@
 #include <dcomp.h>
 #include <dwrite.h>
 #include <dxgi1_2.h>
+#include <wincodec.h>
 #include <wrl/client.h>
 
 #include <cstdint>
@@ -30,6 +31,7 @@ struct TextSpec {
     float size = 14.f;
     int weight = 400;             // 400 regular / 600 semibold
     bool wrap = false;
+    bool ellipsis = false;        // 单行超出宽度时用 … 收尾（TextBlock 的 TextTrimming）
     float lineHeight = 0.f;       // DIP，0 表示用字体默认
     float letterSpacing = 0.f;    // DIP
     int align = 0;                // 0 left / 1 center / 2 right
@@ -71,6 +73,12 @@ public:
     // 这个族名是不是我们挂进来的私有集合
     bool IsPrivateFamily(const std::wstring& family) const;
     uint32_t AddShadow(const ShadowSpec& spec);
+    // 图片：按路径解码一次，返回句柄；同一路径重复调用命中缓存。
+    uint32_t AddImageFile(const std::wstring& path);
+    // 内存里的 BGRA 像素（自绘缩略图、图标位图）
+    uint32_t AddImagePixels(const void* bgra, int w, int h, int stride = 0);
+    // 原始像素尺寸（DIP）。句柄无效返回 false。
+    bool ImageSize(uint32_t handle, float* w, float* h) const;
     // 该阴影规格需要外扩多少才能画全（3σ + 偏移 + 余量）。脏区必须用上它。
     float ShadowPad(uint32_t spec) const;
     Rect TextBounds(uint32_t handle) const;
@@ -184,6 +192,9 @@ private:
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry>> clipGeoms_;
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1PathGeometry>> arcGeoms_;
     Microsoft::WRL::ComPtr<ID2D1StrokeStyle> roundStroke_;
+    std::unordered_map<std::wstring, uint32_t> imageIds_;
+    std::vector<Microsoft::WRL::ComPtr<ID2D1Bitmap>> images_;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic_;
     std::vector<uint32_t> clipKinds_;
     std::vector<D2D1_MATRIX_3X2_F> xforms_;   // 变换栈，供浮层进场缩放入场用
     uint64_t clock_ = 0;

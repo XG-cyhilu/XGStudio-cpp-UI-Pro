@@ -19,6 +19,7 @@
 #include "xgui/components/Rating.h"
 #include "xgui/components/Tag.h"
 #include "xgui/components/Text.h"
+#include "xgui/components/Image.h"
 
 #include "xgui/components/Button.h"
 #include "xgui/components/Checkbox.h"
@@ -45,6 +46,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cwctype>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -88,6 +91,7 @@ struct Gallery {
     float scrollY = 0.f;
     float scrollMax = 0.f;
     std::vector<Rect> baseRects;
+    bool skipPresent = false;   // 基准测试用：跳过垂直同步，只量 CPU 与提交耗时
 };
 
 Gallery g;
@@ -140,6 +144,195 @@ float Layout(Control* c, float x, float y, float availW, float fixedH = -1.f) {
     return got.h;
 }
 
+// ---------------------------------------------------------------- 图标网格
+//
+// 一万多个图标不可能一次全铺：控件的 Measure/Arrange 是按个走的，铺满就是
+// 十几万次布局。所以这里一页只排 cols×12 个，翻页由外部按钮驱动，
+// 每格的名字 layout 与字形 handle 都缓存，滚动和重绘都不再重新量字。
+
+std::wstring ShortIconName(const std::wstring& full) {
+    std::wstring s = full;
+    const std::wstring pre = L"ic_fluent_";
+    if (s.rfind(pre, 0) == 0) s = s.substr(pre.size());
+    const std::wstring sfx = L"_24_regular";
+    if (s.size() > sfx.size() && s.compare(s.size() - sfx.size(), sfx.size(), sfx) == 0)
+        s = s.substr(0, s.size() - sfx.size());
+    for (wchar_t& c : s) if (c == L'_') c = L' ';
+    return s;
+}
+
+class IconGrid : public Control {
+public:
+    IconGrid() : Control("icongrid") { A11y().role = "grid"; }
+
+    void SetAll(std::vector<std::wstring> names) {
+        all_ = std::move(names);
+        short_.clear();
+        short_.reserve(all_.size());
+        for (const auto& n : all_) short_.push_back(ShortIconName(n));
+        view_.clear();
+        view_.reserve(all_.size());
+        for (size_t i = 0; i < all_.size(); ++i) view_.push_back((int)i);
+        text_.assign(all_.size(), 0u);
+        page_ = 0;
+        Invalidate();
+    }
+
+    void SetFilter(const std::wstring& q) {
+        filter_ = q;
+        for (wchar_t& c : filter_) c = (wchar_t)towlower(c);
+        view_.clear();
+        if (filter_.empty()) {
+            for (size_t i = 0; i < all_.size(); ++i) view_.push_back((int)i);
+        } else {
+            for (size_t i = 0; i < all_.size(); ++i) {
+                std::wstring low = short_[i];
+                for (wchar_t& c : low) c = (wchar_t)towlower(c);
+                if (low.find(filter_) != std::wstring::npos) view_.push_back((int)i);
+            }
+        }
+        page_ = 0;
+        if (onStatus_) Report();
+        Invalidate();
+    }
+
+    void SetOnStatus(std::function<void(const std::wstring&)> cb) { onStatus_ = std::move(cb); }
+    void SetOnPick(std::function<void(const std::wstring&)> cb) { onPick_ = std::move(cb); }
+    const std::wstring& Picked() const { return picked_; }
+
+    // 供外部翻页按钮用
+    int PageCount() const {
+        const int per = PerPage();
+        return (std::max)(1, ((int)view_.size() + per - 1) / per);
+    }
+    int Page() const { return page_; }
+    void SetPage(int p) {
+        p = (int)Clampf((float)p, 0.f, (float)(PageCount() - 1));
+        if (p == page_) return;
+        page_ = p;
+        hover_ = -1;
+        if (onStatus_) Report();
+        Invalidate();
+    }
+
+    void Report() const {
+        if (!onStatus_) return;
+        wchar_t buf[128];
+        swprintf_s(buf, L"%d 个图标 · 第 %d / %d 页%s",
+                   (int)view_.size(), page_ + 1, PageCount(),
+                   picked_.empty() ? L"" : L" · 已复制");
+        onStatus_(buf);
+    }
+
+    Size Measure(const Size& available, Renderer*) override {
+        cols_ = (std::max)(1, (int)(available.w / kMinColW));
+        cellW_ = available.w / (float)cols_;
+        return Size{ available.w, kRows * kRowH };
+    }
+
+    void Paint(Renderer& r, DrawList& dl, const StyleSnapshot& style) override {
+        if (rect_.Empty() || view_.empty()) return;
+        cols_ = (std::max)(1, (int)(rect_.w / kMinColW));
+        cellW_ = rect_.w / (float)cols_;
+
+        TextSpec glyph;
+        glyph.family = r.FamilyOfFile(style.TextOf("icon.file.regular", L"icons.ttf"));
+        glyph.size = 22.f;
+        glyph.align = 1;
+
+        TextSpec label;
+        label.family = L"Segoe UI";
+        label.size = 10.f;
+        label.align = 1;
+        label.ellipsis = true;
+
+        const Color hoverBg = style.ColorOf("hover.bg", Color::Hex(0xFFF2F2F2));
+        const Color nameFg = style.ColorOf("secondary", Color::Hex(0xFF5C5C5C));
+        const Color iconFg = style.ColorOf("icon.color", Color::Hex(0xFF1B1B1B));
+
+        const int per = PerPage();
+        const int base = page_ * per;
+        const int end = (std::min)((int)view_.size(), base + per);
+
+        for (int i = base; i < end; ++i) {
+            const int slot = i - base;
+            const int cx = slot % cols_, cy = slot / cols_;
+            const Rect cell(rect_.x + cx * cellW_, rect_.y + cy * kRowH, cellW_, kRowH);
+            const int idx = view_[i];
+
+            if (idx == hover_ || idx == pickedIdx_) {
+                dl.FillRound(Rect(cell.x + 4.f, cell.y + 4.f, cell.w - 8.f, cell.h - 8.f), 4.f,
+                             hoverBg);
+            }
+
+            uint32_t cp = 0;
+            if (!g_icons.Glyph(all_[idx], &cp)) continue;
+            const std::wstring meta(1, (wchar_t)cp);
+            uint32_t h = text_[idx];
+            if (h == 0) {
+                h = r.AddText(meta, glyph, 24.f);
+                // 名字和字形同批建，key 里带名字，换个图标就是另一条记录
+                text_[idx] = h;
+            }
+            Rect gb = r.TextBounds(h);
+            dl.Text(h, Rect(cell.x + (cellW_ - 24.f) * 0.5f, cell.y + 10.f, 24.f, gb.h), iconFg);
+            uint32_t th = r.AddText(short_[idx], label, cellW_ - 12.f);
+            Rect tb = r.TextBounds(th);
+            dl.Text(th, Rect(cell.x + 6.f, cell.y + 42.f, cellW_ - 12.f, tb.h), nameFg);
+        }
+    }
+
+    void OnPointerMove(const Point& p) override {
+        int idx = IndexAt(p);
+        if (idx != hover_) { hover_ = idx; Invalidate(); }
+    }
+    void OnPointerDown(const Point& p) override {
+        pickedIdx_ = IndexAt(p);
+        if (pickedIdx_ >= 0) {
+            picked_ = all_[pickedIdx_];
+            if (onPick_) onPick_(picked_);
+            if (onStatus_) Report();
+            Invalidate();
+        }
+    }
+    void OnPointerUp(const Point&) override {}
+
+private:
+    int PerPage() const { return (std::max)(1, cols_) * kRows; }
+
+    int IndexAt(const Point& p) const {
+        if (rect_.Empty() || view_.empty()) return -1;
+        const int cx = (int)((p.x - rect_.x) / cellW_);
+        const int cy = (int)((p.y - rect_.y) / kRowH);
+        if (cx < 0 || cx >= cols_ || cy < 0 || cy >= kRows) return -1;
+        const int slot = page_ * PerPage() + cy * cols_ + cx;
+        if (slot < 0 || slot >= (int)view_.size()) return -1;
+        return view_[slot];
+    }
+
+    static constexpr float kMinColW = 132.f;
+    static constexpr float kRowH = 68.f;
+    static constexpr int kRows = 7;
+
+    std::vector<std::wstring> all_;
+    std::vector<std::wstring> short_;
+    std::vector<int> view_;          // 过滤后的下标
+    std::vector<uint32_t> text_;     // 每格字形 layout，0 = 未建
+    std::wstring filter_;
+    std::wstring picked_;
+    std::function<void(const std::wstring&)> onStatus_;
+    std::function<void(const std::wstring&)> onPick_;
+    int cols_ = 4;
+    float cellW_ = 148.f;
+    int page_ = 0;
+    int hover_ = -1;
+    int pickedIdx_ = -1;
+    float glyphW_ = 0.f;
+};
+
+IconGrid* g_iconGrid = nullptr;
+
+
 void BuildFoundation() {
     float L = g.contentX, W = g.contentW, y = 108.f;
 
@@ -168,6 +361,25 @@ void BuildFoundation() {
             spec->SetAlign(2);
             Layout(spec, L + W - 88.f, y + 3.f, 88.f, 16.f);
             y += h;
+        }
+
+        // TextBlock 的 TextTrimming：宽度不够时按字符用 … 收尾，不是把字切掉
+        {
+            const wchar_t* kLong =
+                L"这一行刻意写得很长，用来验证 TextTrimming=CharacterEllipsis："
+                L"宽度不够时应当在最后一个放得下的字符后面补省略号，而不是硬裁半截字。";
+            auto* trim = Add(new Text());
+            trim->SetText(kLong);
+            trim->SetEllipsis(true);
+            trim->Arrange(Rect(L, y + 4.f, 340.f, 20.f));
+
+            auto* note = Add(new Text());
+            note->SetRole(TypeRole::Caption1);
+            note->SetSecondary(true);
+            note->SetText(L"Ellipsis · 340 宽");
+            note->SetAlign(2);
+            Layout(note, L + 348.f, y + 6.f, W - 348.f, 16.f);
+            y += 28.f;
         }
         y += 4.f;
     }
@@ -410,6 +622,68 @@ void BuildFoundation() {
             y += 26.f;
         }
         y += 6.f;
+    }
+
+    // ---- Border ----
+    {
+        auto* s11 = Section(L"Border · 背景 / 描边 / 圆角 / 内边距；ContentRect 给宿主算内层位置");
+        Layout(s11, L, y, W); y += 22.f;
+
+        struct BDef { const wchar_t* note; float radius; float thick; uint32_t bg; uint32_t bd; };
+        const BDef kB[] = {
+            { L"圆角 4 · 白底 1px 描边（卡片）", 4.f, 1.f, 0xFFFFFFFF, 0xFFE0E0E0 },
+            { L"圆角 6 · 品牌浅底 无描边", 6.f, 0.f, 0xFFEFF4FF, 0x00000000 },
+            { L"圆角 2 · 亚克力灰 1px 描边（小控件壳）", 2.f, 1.f, 0xCCEDEDED, 0x33000000 },
+        };
+        float x = L;
+        for (const auto& d : kB) {
+            auto* bd = Add(new Border());
+            bd->SetBackground(Color::Hex(d.bg));
+            bd->SetStroke(Color::Hex(d.bd));
+            bd->SetStrokeThickness(d.thick);
+            bd->SetRadius(d.radius);
+            bd->Arrange(Rect(x, y, 150.f, 72.f));
+
+            auto* note = Add(new Text());
+            note->SetRole(TypeRole::Caption1);
+            note->SetSecondary(true);
+            note->SetText(d.note);
+            note->SetWrap(true);
+            Layout(note, x, y + 78.f, 150.f);
+            x += 166.f;
+        }
+        y += 78.f + 44.f;
+    }
+
+    // ---- Image ----
+    {
+        auto* s12 = Section(L"Image · WIC 解码；Uniform 留白 / UniformToFill 裁切 / 无图占位");
+        Layout(s12, L, y, W); y += 22.f;
+
+        const wchar_t* kShot = L"D:\\XGstudio\\XGStudio-cpp-UI-Pro\\docs\\screenshots\\_p1new.png";
+        struct IDef { const wchar_t* note; Image::Stretch st; };
+        const IDef kI[] = {
+            { L"Uniform", Image::Stretch::Uniform },
+            { L"UniformToFill · 圆角 6 蒙版", Image::Stretch::UniformToFill },
+            { L"无源 → 占位", Image::Stretch::Uniform },
+        };
+        float x = L;
+        for (int i = 0; i < 3; ++i) {
+            auto* img = Add(new Image());
+            img->SetRadius(6.f);
+            img->SetStretch(kI[i].st);
+            if (i < 2) img->SetSource(kShot);
+            else img->SetSource(L"Z:\\nope\\not_here.png");
+            img->Arrange(Rect(x, y, 200.f, 132.f));
+
+            auto* note = Add(new Text());
+            note->SetRole(TypeRole::Caption1);
+            note->SetSecondary(true);
+            note->SetText(kI[i].note);
+            Layout(note, x, y + 138.f, 200.f);
+            x += 216.f;
+        }
+        y += 138.f + 28.f;
     }
 }
 
@@ -1198,6 +1472,66 @@ void BuildOverlay() {
     }
 }
 
+void CopyToClipboard(const std::wstring& s) {
+    if (!OpenClipboard(nullptr)) return;
+    EmptyClipboard();
+    const size_t bytes = (s.size() + 1) * sizeof(wchar_t);
+    if (HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+        if (void* p = GlobalLock(h)) {
+            memcpy(p, s.c_str(), bytes);
+            GlobalUnlock(h);
+            // 成功后所有权归系统，不能再 GlobalFree
+            if (!SetClipboardData(CF_UNICODETEXT, h)) GlobalFree(h);
+        } else {
+            GlobalFree(h);
+        }
+    }
+    CloseClipboard();
+}
+
+// 第七页：图标总览
+void BuildIcons() {
+    float L = g.contentX, W = g.contentW, y = 112.f;
+
+    auto* status = Add(new Text());
+    status->SetSecondary(true);
+    status->SetText(L"");
+    TextSpec st = status->Spec();
+    st.size = 12.f;
+    status->SetSpec(st);
+    // 不能用 Layout：空串量出来宽度是 0，后面填了字也画不出来
+    status->Arrange(Rect(L, y, 420.f, 20.f));
+
+    auto* search = Add(new Input());
+    search->SetPlaceholder(L"搜索：add / calendar / arrow / person");
+    search->Arrange(Rect(L, y + 28.f, 340.f, 32.f));
+
+    auto* prev = Add(new Button());
+    prev->SetText(L"上一页");
+    prev->SetOnPress([] { if (g_iconGrid) g_iconGrid->SetPage(g_iconGrid->Page() - 1); });
+    prev->Arrange(Rect(L + 356.f, y + 28.f, 88.f, 32.f));
+
+    auto* next = Add(new Button());
+    next->SetText(L"下一页");
+    next->SetOnPress([] { if (g_iconGrid) g_iconGrid->SetPage(g_iconGrid->Page() + 1); });
+    next->Arrange(Rect(L + 452.f, y + 28.f, 88.f, 32.f));
+
+    auto* grid = Add(new IconGrid());
+    g_iconGrid = grid;
+    grid->SetOnStatus([status](const std::wstring& s) { status->SetText(s); });
+    grid->SetOnPick([](const std::wstring& name) { CopyToClipboard(name); });
+    if (g_hasIcons) {
+        grid->SetAll(g_icons.Names());
+        grid->Report();
+    }
+    // 一屏 7 行，翻页而不是滚一堵墙
+    grid->Arrange(Rect(L, y + 76.f, W, 7 * 68.f));
+
+    search->SetOnChange([=](const std::wstring& s) {
+        if (g_iconGrid) g_iconGrid->SetFilter(s);
+    });
+}
+
 void Paint(const Rect& dirty);
 
 void BuildHeader(const wchar_t* title, const wchar_t* sub) {
@@ -1234,6 +1568,7 @@ void Build() {
     g.hoverCtrl = nullptr;
     g.tipWait = 0.f;
     g.tips.clear();
+    g_iconGrid = nullptr;
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
 
@@ -1248,6 +1583,7 @@ void Build() {
             { L"选择与浮层", L"layer_24_regular" },
             { L"结构与导航", L"list_24_regular" },
             { L"列表与滚动", L"data_trending_24_regular" },
+            { L"图标", L"sparkle_24_regular" },
         };
         const int kCount = (int)(sizeof(kItems) / sizeof(kItems[0]));
 
@@ -1272,16 +1608,17 @@ void Build() {
 
     static const wchar_t* kTitles[] = {
         L"基础组件", L"输入组件", L"按钮家族", L"字段家族",
-        L"选择与浮层", L"结构与导航", L"列表与滚动"
+        L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标"
     };
     static const wchar_t* kSubs[] = {
-        L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar",
+        L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar / Border / Image",
         L"Button / HyperlinkButton / Checkbox / Radio / Switch / Slider / Input",
         L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton / AppBarButton / Rating",
         L"PasswordBox / NumberBox / AutoSuggestBox / TimePicker / DatePicker / ColorPicker",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
-        L"ListView / GridView / ScrollView —— 待实现"
+        L"ListView / GridView / ScrollView —— 待实现",
+        L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制"
     };
     BuildHeader(kTitles[g.page], kSubs[g.page]);
 
@@ -1291,6 +1628,7 @@ void Build() {
     case 2: BuildButtons(); break;
     case 3: BuildFields(); break;
     case 4: BuildOverlay(); break;
+    case 7: BuildIcons(); break;
     default: break;   // 占位页只有标题和副标题
     }
 
@@ -1357,7 +1695,7 @@ void Paint(const Rect& dirty) {
 
     PopupHost::Instance().Paint(g.r, g.dl);   // 浮层永远压在最上面
     g.r.Draw(g.dl, dirty);
-    g.r.Present();
+    if (!g.skipPresent) g.r.Present();
 }
 
 // 命中：可交互的控件，或带悬停反馈的 Tag
@@ -1540,7 +1878,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         if (wp == VK_ESCAPE) PostQuitMessage(0);
         if (wp == VK_F12) g.r.SavePng(g.page == 0 ? L"gallery.png" : L"gallery-input.png");
-        if (wp >= VK_F1 && wp <= VK_F7) {
+        if (wp >= VK_F1 && wp <= VK_F8) {
             int page = (int)(wp - VK_F1);
             if (page != g.page) {
                 g.page = page;
@@ -1743,6 +2081,38 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 for (Control* c : g.all) c->Tick(0.05f);
                 PopupHost::Instance().Tick(0.05f);
                 Paint(g.client);
+            }
+            // XGUI_SHOT_BENCH=n：连跑 n 帧全量重绘，把平均/最慢帧耗时写到 .bench.txt。
+            // 控件多的时候光看画面判断不出卡不卡，这个数才是准的。
+            {
+                wchar_t bb[16] = {};
+                int n = 0;
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_BENCH", bb, 16) > 0) n = _wtoi(bb);
+                if (n > 0) {
+                    g.skipPresent = true;
+                    double sum = 0.0, worst = 0.0;
+                    for (int i = 0; i < n; ++i) {
+                        const auto t0 = std::chrono::high_resolution_clock::now();
+                        Paint(g.client);
+                        const auto t1 = std::chrono::high_resolution_clock::now();
+                        const double ms =
+                            std::chrono::duration<double, std::milli>(t1 - t0).count();
+                        sum += ms;
+                        if (ms > worst) worst = ms;
+                    }
+                    g.skipPresent = false;
+                    wchar_t out[MAX_PATH] = {};
+                    if (GetEnvironmentVariableW(L"XGUI_SHOT_BENCH_FILE", out, MAX_PATH) == 0)
+                        wcscpy_s(out, L".bench.txt");
+                    FILE* f = nullptr;
+                    if (_wfopen_s(&f, out, L"w") == 0 && f) {
+                        wchar_t line[192];
+                        swprintf_s(line, L"page=%d controls=%d frames=%d avg=%.3fms worst=%.3fms\n",
+                                   g.page, (int)g.all.size(), n, sum / n, worst);
+                        fputws(line, f);
+                        fclose(f);
+                    }
+                }
             }
             if (GetEnvironmentVariableW(L"XGUI_SHOT_FILE", fileBuf, MAX_PATH) > 0)
                 g.r.SavePng(fileBuf);

@@ -22,6 +22,8 @@ public:
 
     void SetSize(float px) { size_ = px; }
     float SizePx() const { return size_; }
+    // 单独指定颜色（默认走 icon.color token）
+    void SetColor(const Color& c) { color_ = c; }
 
     // 实心版。Fluent 用它在选中态和需要视觉重量的小图标上；
     // 没有加载 Filled 字体时自动回落 Regular，不会变成豆腐块。

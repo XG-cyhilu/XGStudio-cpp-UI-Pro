@@ -61,7 +61,10 @@ set(XGUI_SOURCES
     # 组 A 补齐：命令条按钮、进度、评分
     src/components/AppBar.cpp
     src/components/Progress.cpp
-    src/components/Rating.cpp)
+    src/components/Rating.cpp
+    # 组 B：位图管道与装饰壳
+    src/Bitmap.cpp
+    src/components/Image.cpp)
 
 if (XGUI_BUILD_SHARED)
     add_library(xgui SHARED ${XGUI_SOURCES})

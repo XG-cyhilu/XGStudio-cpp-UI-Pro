@@ -29,6 +29,8 @@ public:
     TypeRole Role() const { return role_; }
 
     void SetWrap(bool on) { spec_.wrap = on; }
+    // 单行超出时用 … 收尾（对应 WinUI 的 TextTrimming=CharacterEllipsis）
+    void SetEllipsis(bool on) { spec_.ellipsis = on; }
     void SetAlign(int align) { spec_.align = align; }   // 0 left / 1 center / 2 right
     void SetMaxWidth(float w) { maxWidth_ = w; }
     void SetSpec(const TextSpec& s) { spec_ = s; fontFromToken_ = false; }

@@ -234,6 +234,31 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             dc_->SetTransform(old);
             break;
         }
+        case Op::Bitmap: {
+            if (k.a >= images_.size() || !images_[k.a]) break;
+            const Rect dest(k.f[0], k.f[1], k.f[2], k.f[3]);
+            if (dest.Empty()) break;
+            ID2D1Bitmap* bmp = images_[k.a].Get();
+            const D2D1_SIZE_F sz = bmp->GetSize();
+            // 圆角：用几何蒙版层裁一次，比圆角矩形四块拼要干净
+            if (k.f[4] > 0.f) {
+                ID2D1Geometry* geom = RoundClipGeometry(dest, k.f[4]);
+                if (geom) {
+                    D2D1_LAYER_PARAMETERS1 lp = D2D1::LayerParameters1();
+                    lp.geometricMask = geom;
+                    lp.maskAntialiasMode = D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
+                    lp.maskTransform = D2D1::Matrix3x2F::Translation(dest.x, dest.y);
+                    dc_->PushLayer(lp, nullptr);
+                    dc_->DrawBitmap(bmp, dest.D2D(), 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                                    D2D1::RectF(0.f, 0.f, sz.width, sz.height));
+                    dc_->PopLayer();
+                    break;
+                }
+            }
+            dc_->DrawBitmap(bmp, dest.D2D(), 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                            D2D1::RectF(0.f, 0.f, sz.width, sz.height));
+            break;
+        }
         case Op::PushTransform: {
             D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
             dc_->GetTransform(&old);

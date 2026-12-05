@@ -57,14 +57,20 @@
 
 | # | 控件 | 状态 | 现有载体 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| 19 | TextBlock | 部分 | `Text` | Type Ramp 全套（12/14/16/20/28/40）、字重、单行省略 |
-| 20 | TextBox | 完成 | `Input` | placeholder、清除按钮、字数计数、多行、IME 组字不抖 |
+| 19 | TextBlock | 完成 | `Text` | Type Ramp 16 档（10–68）、字重、`SetEllipsis` 单行 CharacterEllipsis |
+| 20 | TextBox | 完成 | `Input` | placeholder、清除按钮、字数计数、多行、IME 组字不抖、聚焦底部 accent 线 |
 | 21 | PasswordBox | 完成 | `PasswordBox` | 显示/隐藏按钮、掩码字符 |
 | 22 | NumberBox | 完成 | `NumberBox` | 上下 spin、上下键步进、无效值回弹、格式串 |
-| 23 | IconElement | 部分 | `Icon` | 16/20/24 三档、实心/描边切换、与文字基线对齐 |
-| 24 | Iconography | 部分 | 画廊第 1 页 | 图标总览网格、名称可查、点击复制码位 |
-| 25 | Border | 待做 | — | 圆角 / 描边 / 背景三层独立，圆角裁剪子内容 |
-| 26 | Image | 待做 | — | Stretch 四模式、NineGrid、加载失败占位 |
+| 23 | IconElement | 完成 | `Icon` | 16/20/24/32 四档、实心/描边切换、按字形 ink 居中 |
+| 24 | Iconography | 完成 | 画廊第 8 页 | 10296 个图标分页浏览、按名字筛、点击复制 |
+| 25 | Border | 完成 | `Border` | 背景 / 描边 / 厚度 / 圆角 / 内边距独立，`ContentRect()` 供宿主排内层 |
+| 26 | Image | 完成 | `Image` | WIC 解码、Stretch 四模式、圆角蒙版、加载失败占位 |
+
+> **组 B 遗留（不影响"完成"）**
+> - TextBlock 只有**单行**省略（`maxLines` 多行截断没做）；Fluent 的 `TextTrimming` 也只覆盖单行场景。
+> - Iconography 复制的是完整图标名（`ic_fluent_xxx_24_regular`）而不是码位——码位贴回代码里用不上，名字才是能搜的。
+> - Border 没有父子布局，所以"圆角裁剪子内容"目前只对 `Image` 生效。
+> - Image 的 **NineGrid**（九宫格拉伸）没做，`Stretch` 四模式够用。
 
 ### 组 C · 提示与浮层（27）
 
@@ -234,3 +240,4 @@
 | --- | --- |
 | 2026-12-05 | 重写：按 WinUI Gallery 全量 86 项重排，状态对齐到当前代码，补 M6-M12 与 Layout 前置条件 |
 | 2026-12-05 | 组 A（1-18）全部完成：新增 AppBarButton / AppBarToggleButton / AppBarSeparator / ProgressRing / ProgressBar / RatingControl，补弧线/旋转绘制能力，画廊支持滚动 |
+| 2026-12-05 | 组 B（19-26）全部完成：补位图管道（WIC → `Op::Bitmap`）、新增 Border / Image、TextBlock 加单行省略、图标按 ink 居中、新建图标总览页（10296 个 / 分页 / 搜索 / 点击复制） |

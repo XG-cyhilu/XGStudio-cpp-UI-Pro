@@ -162,9 +162,9 @@ IDWriteTextFormat* Renderer::Format(const TextSpec& spec) {
 
 uint32_t Renderer::AddText(const std::wstring& text, const TextSpec& spec, float maxWidth) {
     wchar_t buf[192];
-    swprintf_s(buf, L"%s|%.2f|%d|%d|%.2f|%.2f|%d|%.2f",
+    swprintf_s(buf, L"%s|%.2f|%d|%d|%.2f|%.2f|%d|%.2f|%d",
                spec.family.c_str(), spec.size, spec.weight, spec.wrap ? 1 : 0,
-               spec.lineHeight, spec.letterSpacing, spec.align, maxWidth);
+               spec.lineHeight, spec.letterSpacing, spec.align, maxWidth, spec.ellipsis ? 1 : 0);
     std::wstring key(buf);
     key.push_back(L'\x1F');
     key.append(text);
@@ -186,6 +186,15 @@ uint32_t Renderer::AddText(const std::wstring& text, const TextSpec& spec, float
     if (FAILED(dwrite_->CreateTextLayout(text.c_str(), (UINT32)text.size(), fmt,
                                          maxWidth, 1e6f, &layout)))
         return 0;
+    if (spec.ellipsis) {
+        // 单行省略：DirectWrite 的 trimming 只在"放不下"时生效，
+        // 正好对上 TextBlock 的 TextTrimming=CharacterEllipsis
+        Microsoft::WRL::ComPtr<IDWriteInlineObject> sign;
+        if (SUCCEEDED(dwrite_->CreateEllipsisTrimmingSign(fmt, &sign))) {
+            DWRITE_TRIMMING tr = { DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0 };
+            layout->SetTrimming(&tr, sign.Get());
+        }
+    }
     if (spec.letterSpacing != 0.f) {
         Microsoft::WRL::ComPtr<IDWriteTextLayout1> l1;
         if (SUCCEEDED(layout.As(&l1)) && l1) {

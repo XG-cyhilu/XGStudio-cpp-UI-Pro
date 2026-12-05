@@ -5,6 +5,7 @@
 
 #include "xgui/IconSet.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -93,6 +94,16 @@ bool IconSet::Glyph(const std::wstring& name, uint32_t* codepoint, bool filled) 
     if (!codepoint) return false;
     if (filled && Lookup(filled_, name, codepoint)) return true;
     return Lookup(map_, name, codepoint);
+}
+
+const std::vector<std::wstring>& IconSet::Names() const {
+    if (namesBuilt_) return names_;
+    namesBuilt_ = true;
+    names_.reserve(map_.size());
+    for (const auto& kv : map_) names_.push_back(kv.first);
+    // 名字排序：图标画廊按字母序排，每次打开位置都一样
+    std::sort(names_.begin(), names_.end());
+    return names_;
 }
 
 } // namespace xgui

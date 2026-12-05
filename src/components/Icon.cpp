@@ -27,7 +27,9 @@ void Icon::OnStyleChanged() {
 
 Size Icon::Measure(const Size& available, Renderer* r) {
     (void)r;
-    float box = size_ * 1.2f;
+    // 图标是方的：布局尺寸就是字号本身，不是 1.2 倍。
+    // 给大了以后所有"按图标宽居中"的父控件都会算偏。
+    float box = size_;
     return Size{ (std::min)(box, available.w), (std::min)(box, available.h) };
 }
 
@@ -47,14 +49,15 @@ void Icon::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     spec.family = fam;
     spec.size = size_;
     spec.weight = 400;
-    spec.align = 1;
+    spec.align = 0;
 
-    uint32_t h = renderer.AddText(glyph_, spec, rect_.w);
+    uint32_t h = renderer.AddText(glyph_, spec, size_);
     Rect b = renderer.TextBounds(h);
     if (b.w <= 0.f) return;
 
-    // spec.align = 1，layout 宽度就是 rect_.w，横向已经居中
-    dl.Text(h, Rect(rect_.x, detail::CenterY(rect_, b.h), rect_.w, b.h), color_);
+    // 按字形实际 ink 居中。align=1 会让 DirectWrite 在 box 里再排一次，
+    // 而图标 ink 只有约 0.75em，那一层居中就是"图标整体偏右"的来源。
+    dl.Text(h, Rect(rect_.CX() - b.w * 0.5f, rect_.CY() - b.h * 0.5f, b.w, b.h), color_);
 }
 
 } // namespace xgui

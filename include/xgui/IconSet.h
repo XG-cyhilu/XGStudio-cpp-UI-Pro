@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace xgui {
 
@@ -30,9 +31,14 @@ public:
     // filled 为 true 时查 Fill 套；查不到再回落到 Regular（免得一半图标消失）
     bool Glyph(const std::wstring& name, uint32_t* codepoint, bool filled = false) const;
 
+    // 排好序的名字表（首次调用时构建）。图标画廊靠它枚举，不关心加载顺序。
+    const std::vector<std::wstring>& Names() const;
+
 private:
     std::unordered_map<std::wstring, uint32_t> map_;
     std::unordered_map<std::wstring, uint32_t> filled_;
+    mutable std::vector<std::wstring> names_;
+    mutable bool namesBuilt_ = false;
     bool loaded_ = false;
     bool loadedFilled_ = false;
 };

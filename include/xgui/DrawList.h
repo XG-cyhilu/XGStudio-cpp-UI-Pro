@@ -27,6 +27,7 @@ enum class Op : uint8_t {
     Line,
     Circle,
     Arc,
+    Bitmap,
     PushTransform,
     PushRotate,
     PopTransform,
@@ -161,6 +162,17 @@ public:
         cmds.push_back(k);
     }
 
+    // 位图：把句柄对应的整张图画进 dest。圆角靠渲染器的图层蒙版裁，
+    // 不做九宫格（Image 控件自己按 Stretch 算 dest，九宫格以后再说）。
+    void Bitmap(uint32_t handle, const Rect& dest, float radius = 0.f) {
+        Cmd k;
+        k.op = Op::Bitmap;
+        SetRect(k, dest);
+        k.a = handle;
+        k.f[4] = radius;
+        cmds.push_back(k);
+    }
+
     // 绕 pivot 旋转（角度制，顺时针为正）。下拉箭头翻转、旋转指示器用。
     void PushRotate(float deg, const Point& pivot) {
         Cmd k;
@@ -194,6 +206,7 @@ public:
             float pad = k.f[2] + k.f[5];
             return Rect(k.f[0] - pad, k.f[1] - pad, pad * 2.f, pad * 2.f);
         }
+        if (k.op == Op::Bitmap) return Rect(k.f[0], k.f[1], k.f[2], k.f[3]);
         return Rect(k.f[0], k.f[1], k.f[2], k.f[3]);
     }
 
