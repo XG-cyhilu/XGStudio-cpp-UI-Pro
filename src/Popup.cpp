@@ -13,6 +13,10 @@ namespace xgui {
 namespace {
 // 退场比进场短：Fluent 里关门永远比开门利索，慢了就像 UI 在拖泥带水
 constexpr float kCloseSeconds = 0.10f;
+// 进场时长。原来 0.167s 配 decelerateMid（前段极快），第一帧就已经长到 94%，
+// 矮一点的菜单只剩"往下铺开"的感觉，缩放完全看不出来。改成长一点、两头都收的
+// easyEase，缩放才有过程。
+constexpr float kOpenSeconds = 0.22f;
 }
 
 // ---------------------------------------------------------------- Popup
@@ -131,7 +135,7 @@ void PopupHost::Open(Popup* p) {
             p->closing_ = false;
             p->open_ = true;
             p->openM_.Jump(t);
-            p->openM_.Set(1.f, 0.167f, curves::decelerateMid);
+            p->openM_.Set(1.f, kOpenSeconds, curves::easyEase);
             Relayout(p);
             if (invalidate_) invalidate_(p->Bounds().Inflate(40.f));
         }
@@ -148,7 +152,7 @@ void PopupHost::Open(Popup* p) {
     // 开关状态直接压在控件上，子类 Paint 读它决定箭头方向之类
     p->open_ = true;
     p->openM_.Jump(0.f);
-    p->openM_.Set(1.f, 0.167f, curves::decelerateMid);
+    p->openM_.Set(1.f, kOpenSeconds, curves::easyEase);
     Relayout(p);
     if (invalidate_) {
         Rect d = p->Bounds().Inflate(40.f);
@@ -332,7 +336,11 @@ void PopupHost::Paint(Renderer& r, DrawList& dl) {
         const Rect rc = p->rect_;
         float oy = (rc.h > 0.f) ? (p->Anchor().y - rc.y) / rc.h : 0.5f;
         oy = Clampf(oy, 0.f, 1.f);
-        const float s = 0.90f + 0.10f * t;
+        // 缩放幅度按高度反算：固定百分比放在矮菜单上只有十来个像素，被缓动摊掉
+        // 之后基本看不出，只剩下"从上面滑下来"。这里保证每种浮层都长出差不多 20px
+        float grow = 24.f / (std::max)(rc.h, 1.f);
+        grow = Clampf(grow, 0.10f, 0.16f);
+        const float s = (1.f - grow) + grow * t;
         dl.PushTransform(s, s, Point(rc.CX(), rc.y + rc.h * oy));
         dl.PushLayer((std::min)(1.f, t * 1.6f));
         p->Paint(r, dl, p->Style());

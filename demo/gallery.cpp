@@ -2124,6 +2124,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                     }
                 }
             }
+            // XGUI_SHOT_MENU=1：直接开第一个下拉按钮的菜单，用来核对菜单入场
+            {
+                wchar_t mb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_MENU", mb, 8) > 0 && g.popMenu) {
+                    for (Control* c : g.all) {
+                        if (auto* d = dynamic_cast<DropDownButton*>(c)) {
+                            g.popMenu->SetAnchor(d->Bounds());
+                            g.popMenu->Open();
+                            d->SetExpanded(true);
+                            break;
+                        }
+                    }
+                }
+            }
             // XGUI_SHOT_STATE=hover|press：把"次按钮"挂成对应状态，离线核对悬停/按下色。
             // 状态动画靠下面的 Tick 推到稳态，不用额外处理。
             {
