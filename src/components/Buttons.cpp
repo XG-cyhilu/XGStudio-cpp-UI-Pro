@@ -295,6 +295,13 @@ void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
     }
     if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
 
+    // 底边和普通按钮同一条处理：整条压深 8%，按下时收回去。
+    // 画在分隔线之后，好让底边那一像素连成一条，而不是被竖线切成两段。
+    if (!dis && stroke.a > 0.f) {
+        const float k = 0.92f + 0.08f * PressT();
+        dl.Underline(rect_, r, Color(stroke.r * k, stroke.g * k, stroke.b * k, stroke.a), 1.f);
+    }
+
     // 主段内容：图标 + 文本，居中于主段
     Rect mr = MainRect();
     float contentW = 0.f;
