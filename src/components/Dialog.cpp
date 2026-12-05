@@ -20,7 +20,7 @@ Dialog::Dialog() : Popup("dialog") {
     TabIndex = -1;
     shadowAlpha_ = 0.16f;
     shadowSpread_ = 18.f;
-    shadowOffset_ = 6.f;
+    shadowOffset_ = 16.f;
     titleSpec_.lineHeight = 26.f;
     textSpec_.lineHeight = 20.f;
     btnSpec_.lineHeight = 20.f;

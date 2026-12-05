@@ -19,7 +19,7 @@ ToolTip::ToolTip() : Popup("tooltip") {
     SetCenterOnAnchor(true);   // 提示框以控件中线对齐，而不是左边缘对齐
     shadowAlpha_ = 0.10f;
     shadowSpread_ = 8.f;
-    shadowOffset_ = 2.f;
+    shadowOffset_ = 8.f;
     spec_.lineHeight = 16.f;
 }
 

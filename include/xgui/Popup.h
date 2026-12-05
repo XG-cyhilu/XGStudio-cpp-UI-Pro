@@ -87,6 +87,10 @@ public:
 
     const Rect& ClientRect() const { return client_; }
 
+    // 投影垂直偏移：正值把整片投影往下推，上沿因此不留影、下沿更重。
+    // 10~20 之间是这份规范里浮层的舒适区，菜单取 12、对话框取 16。
+    void SetShadowOffset(float v) { shadowOffset_ = v; }
+
 protected:
     // 子类的 style 可能在 OnStyleChanged 里重算尺寸，host 会在 Layout 前重建一次样式
     void PlaceTo(const Rect& client, const Size& want);
@@ -99,7 +103,7 @@ protected:
     // Fluent 2 的浮层投影很收：light-dismiss 那种灰雾一大就显脏
     float shadowSpread_ = 10.f;
     float shadowAlpha_ = 0.11f;
-    float shadowOffset_ = 2.f;
+    float shadowOffset_ = 12.f;
 
     Rect anchor_;
     int placement_ = 0;
