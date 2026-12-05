@@ -1837,6 +1837,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_ERASEBKGND:
         return 1;
+    case WM_ACTIVATE:
+        // Mica 跟着窗口激活态走：失焦去饱和、回到前台复原
+        if (g.r.Ready()) {
+            g.r.SetBackdropActive(LOWORD(wp) != WA_INACTIVE);
+            Paint(g.client);
+        }
+        return 0;
     case WM_SIZE:
         if (wp != SIZE_MINIMIZED && g.r.Ready()) {
             RECT rc; GetClientRect(hwnd, &rc);
@@ -2098,6 +2105,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         if (GetEnvironmentVariableW(L"XGUI_SHOT_PAGE", pageBuf, 16) > 0) {
             g.page = _wtoi(pageBuf);
             g.hiddenBars.clear();
+            // 截图时窗口没被激活，材质要按"激活态"出图，否则截出来是灰的。
+            // XGUI_SHOT_INACTIVE=1 反过来，专门截非激活态做对照。
+            {
+                wchar_t ib[8] = {};
+                const bool inactive = GetEnvironmentVariableW(L"XGUI_SHOT_INACTIVE", ib, 8) > 0;
+                g.r.SetBackdropActive(!inactive);
+            }
             Build();
             // XGUI_SHOT_SUGGEST=1：展开建议面板。放在滚动之前，才能验证"展开后再滚"的行为
             {
