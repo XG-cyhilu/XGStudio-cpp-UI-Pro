@@ -4,19 +4,20 @@
 // 材质：Mica（含 Alt）与 Acrylic 的参数描述。
 // 这里只有数据，不带任何渲染资源——真正的 effect 链和烘焙在渲染器里。
 //
-// 配方来自两份参考实现：
+// 配方参考两份实现：
 //   D:\dev\GitHubClone\d2d-mica
 //   microsoft-ui-xaml\controls\dev\Materials\Acrylic
 //
-//   backdrop（先 SOURCE_OVER 到不透明底）
+//   backdrop（先 Clear 不透明底）
 //     -> GaussianBlur
-//     -> Blend LUMINOSITY(上一步, Flood(亮度色 @ luminosityOpacity))
-//     -> Blend COLOR(上一步, Flood(tint 色 @ tintOpacity))
-//     -> Composite SOURCE_OVER(上一步, Noise 平铺 @ noiseOpacity)
+//     -> CrossFade(Flood(tint 色), 上一步, weight = tintOpacity)
+//     -> Noise 平铺 @ noiseOpacity（Mica 在绘制时铺，Acrylic 烘进图里）
 //
+// 参考实现用的是 Blend LUMINOSITY + Blend COLOR，但 Direct2D 的 Blend 不吃输入 alpha、
+// LUMINOSITY 会把深色高饱和背景 clip 成脏色，所以这里只留一层线性插值。
 // 两条硬约束：
 //  1) 模糊前必须垫不透明底，否则等于跟透明混合，糊了个寂寞；
-//  2) 先 LUMINOSITY 后 COLOR，反了会把阴影和深色块透出来。
+//  2) 权重交给 CrossFade，注意它的 WEIGHT 是第一个输入的权重（与文档相反）。
 
 #pragma once
 
@@ -36,11 +37,9 @@ enum class MaterialKind : uint8_t {
 struct MaterialSpec {
     MaterialKind kind = MaterialKind::Solid;
 
-    // 染色层：先用它的亮度压平背景明暗，再用它的色相染回去
+    // 染色：按 tintOpacity 往这个颜色淡入，同时把底图的明暗对比压掉同样的比例
     Color tint = Color::White();
     float tintOpacity = 0.f;
-    Color luminosity = Color::White();
-    float luminosityOpacity = 1.f;
 
     // 模糊。0 表示不糊，只叠色（Acrylic 在某些环境下会退化成这个）
     float blurSigma = 0.f;
@@ -59,11 +58,9 @@ inline uint32_t MaterialKeyHash(const MaterialSpec& s) {
     auto q = [](float v) { return (uint32_t)(Clampf(v, 0.f, 8.f) * 1000.f + 0.5f); };
     uint32_t h = (uint32_t)s.kind;
     h = h * 1000003u + q(s.tintOpacity);
-    h = h * 1000003u + q(s.luminosityOpacity);
     h = h * 1000003u + q(s.blurSigma);
     h = h * 1000003u + q(s.noiseOpacity);
     h = h * 1000003u + s.tint.Key();
-    h = h * 1000003u + s.luminosity.Key();
     h = h * 1000003u + s.fallback.Key();
     h = h * 1000003u + (uint32_t)(s.bakeWidth + 0.5f);
     return h;

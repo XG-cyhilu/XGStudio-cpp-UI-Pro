@@ -15,6 +15,7 @@
 #include <d2d1effects_2.h>
 #include <wincodec.h>
 
+#include <cmath>
 #include <string>
 
 namespace xgui {
@@ -33,27 +34,31 @@ std::wstring DesktopWallpaperPath() {
 MaterialSpec MicaSpec(bool dark) {
     MaterialSpec s;
     s.kind = MaterialKind::Mica;
-    // 数值照 Fluent 2 的 Mica 主题资源：浅色 #F3F3F3 / 0.50，深色 #202020 / 0.80
+    // 数值照 Fluent 2 的 Mica 主题资源：浅色 #F3F3F3 / 深色 #202020。
+    // 但权重必须比官方资源高得多（0.85 / 0.88，官方是 0.50 / 0.80）：
+    // Win11 的 Mica 底色是 DWM 给出的"已匀化"壁纸色，我们直接糊原图，
+    // 只剩 0.5 的话壁纸的亮斑、色块会整块留在窗口底上。0.85 之后只余一层淡色晕。
     s.tint = dark ? Color::Hex(0xFF202020) : Color::Hex(0xFFF3F3F3);
-    s.tintOpacity = dark ? 0.80f : 0.50f;
-    s.luminosity = s.tint;
-    s.luminosityOpacity = 1.0f;
-    s.blurSigma = 9.f;          // 640 宽尺度上的值，不是 DIP
+    s.tintOpacity = dark ? 0.88f : 0.85f;
+    s.bakeWidth = 640.f;
+    // sigma 必须按"占宽度的比例"换算，不能直接抄像素值。
+    // 参考实现（d2d-mica）在 1920 宽的壁纸原图上跑 sigma 80，即宽度的 1/24；
+    // 我们烘在 640 宽的缩略图上，等效值就是 640/24 ≈ 27。
+    // 之前写 9（1/71）糊得太轻，壁纸的亮斑和轮廓全留在窗口底上，看着像张模糊壁纸。
+    s.blurSigma = s.bakeWidth / 24.f;
     s.noiseOpacity = 0.02f;
     s.fallback = dark ? Color::Hex(0xFF202020) : Color::Hex(0xFFF3F3F3);
-    s.bakeWidth = 640.f;
     return s;
 }
 
 MaterialSpec MicaFallbackSpec(bool dark, const Color& desktopColor) {
     MaterialSpec s = MicaSpec(dark);
     s.tint = desktopColor;
-    s.luminosity = desktopColor;
     s.blurSigma = 0.f;          // 没有壁纸就没有可糊的东西
     return s;
 }
 
-// 两种 Mica 共用这条烘焙路径：读壁纸 -> 缩到烘焙尺寸 -> blur -> 两次 blend。
+// 两种 Mica 共用这条烘焙路径：读壁纸 -> 缩到烘焙尺寸 -> blur -> 向 tint 色淡入。
 bool Renderer::BakeMicaLike(MaterialEntry& e) {
     if (!dc_) return false;
 

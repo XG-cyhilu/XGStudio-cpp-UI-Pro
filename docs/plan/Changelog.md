@@ -12,4 +12,4 @@
 | 2026-12-05 | 计划文档拆分为 `docs/plan/` 下的 README / Controls / Milestones / Changelog / Materials |
 | 2026-12-05 | 材质落地：Mica / MicaAlt / Acrylic 三条烘焙链、`Op::Backdrop`、Popover 挂 Acrylic、整窗 Mica、`WM_ACTIVATE` 去饱和 |
 | 2026-12-05 | 深色主题：`ApplyFluent2Dark` 覆盖全部颜色 token（WinUI Dark 取值），Pickers / flyout 补齐缺失 token；画廊加设置页（深浅色 / 窗口底三档 / Acrylic 开关），顺手把一批硬编码颜色改成 token |
-| 2026-12-05 | 材质两处修正：染色权重从 Flood alpha 改到 CrossFade（原来 Blend 不吃 alpha，`tintOpacity` / `luminosityOpacity` 全废，Acrylic 看起来"没效果"）；噪点从 640 宽烘焙图挪到绘制期 1:1 平铺（原来被放大 1.7 倍，颗粒过粗）；Acrylic 模糊 sigma 15 提到 28 |
+| 2026-12-05 | 材质返工：整条链收敛成 blur + CrossFade 向 tint 淡入（Blend 的 LUMINOSITY / COLOR 全删，前者在深色高饱和壁纸上 clip 成脏色、后者压暗画面、两者都不吃输入 alpha）；sigma 按宽度 / 24 换算（9 → 27，"看不清壁纸轮廓"的关键）；Mica 权重 0.85 / 0.88、MicaAlt 0.75 / 0.82、Acrylic 0.55 / 0.72；噪点从烘焙图挪到绘制期 1:1 平铺；Acrylic blurSigma 15 → 28 |

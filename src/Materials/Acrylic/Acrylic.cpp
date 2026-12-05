@@ -21,11 +21,11 @@ namespace xgui {
 MaterialSpec AcrylicSpec(bool dark) {
     MaterialSpec s;
     s.kind = MaterialKind::Acrylic;
-    // Fluent 2 的 Acrylic 资源：tint 权重几乎为零，视觉全靠 luminosity 那一层
+    // Fluent 2 的 Acrylic 资源：TintColor #FCFCFC / TintOpacity 0.0 / TintLuminosityOpacity 0.85。
+    // 官方那 0.85 是把背景"提亮到接近白"的亮度替换，这条链里用不了（见 Material.cpp 的注释），
+    // 折成等价的轻微白色淡入——玻璃必须比周围亮一点点，否则一压在白卡片上就显得发脏。
     s.tint = dark ? Color::Hex(0xFF2C2C2C) : Color::Hex(0xFFFCFCFC);
-    s.tintOpacity = dark ? 0.15f : 0.00f;
-    s.luminosity = s.tint;
-    s.luminosityOpacity = dark ? 0.96f : 0.85f;
+    s.tintOpacity = dark ? 0.72f : 0.55f;
     s.blurSigma = 28.f;          // 1:1 烘焙，WinUI 的 BlurRadius 30 在这个尺度上刚好
     s.noiseOpacity = 0.02f;
     s.fallback = dark ? Color::Hex(0xFF2C2C2C) : Color::Hex(0xFFF9F9F9);

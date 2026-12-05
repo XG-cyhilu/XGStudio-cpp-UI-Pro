@@ -152,9 +152,6 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Effect> srcFx;    // BitmapSource：壁纸或快照
         Microsoft::WRL::ComPtr<ID2D1Effect> blurFx;
         Microsoft::WRL::ComPtr<ID2D1Effect> floodTint;
-        Microsoft::WRL::ComPtr<ID2D1Effect> floodLum;
-        Microsoft::WRL::ComPtr<ID2D1Effect> lumBlend;
-        Microsoft::WRL::ComPtr<ID2D1Effect> lumFade;   // 按 luminosityOpacity 回混，blend 不吃 alpha
         Microsoft::WRL::ComPtr<ID2D1Effect> tintFade;  // 按 tintOpacity 向 tint 色淡入，末端取图
         Microsoft::WRL::ComPtr<ID2D1Effect> satFx;    // Mica 非激活态：饱和度拉到 0
     };

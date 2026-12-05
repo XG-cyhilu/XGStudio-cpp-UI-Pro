@@ -15,54 +15,65 @@ Mica 是"一张静态图"，Acrylic 是"每帧最多一次的实时计算"。两
 
 ## 2. 配方
 
-两份参考实现（`D:\dev\GitHubClone\d2d-mica`、`microsoft-ui-xaml\controls\dev\Materials\Acrylic`）
-用的是同一条链，但**不能照抄**——参考实现把权重塞在 Flood 的 alpha 里，而 Direct2D 的
-Blend 效果根本不消费输入 alpha，照抄出来就是一片纯色（见 7.4）。实际这条链是：
+参考实现（`D:\dev\GitHubClone\d2d-mica`、`microsoft-ui-xaml\controls\dev\Materials\Acrylic`）
+的链路是 blur → Blend LUMINOSITY → Blend COLOR → Composite(noise)，但**直接照抄做不出
+Mica 的观感**，踩了三个坑（详见第 7 节）：
+
+- Blend 系效果不吃输入 alpha，把权重塞进 Flood 的 `TintOpacity` / `TintLuminosityOpacity`
+  等于没写，出来是一片纯色；
+- LUMINOSITY 在深色高饱和壁纸上是"先 SetLum 再 clip"，结果是发光的脏色块；
+- COLOR 在 premultiplied 上会把 alpha 一起乘掉，越混越暗。
+
+所以这条链改成只用 CrossFade 的纯线性插值：
 
 ```
 backdrop（不透明底由绘制前 Clear(fallback) 提供）
   -> GaussianBlur(border = HARD, optimization = SPEED)
-  -> Blend LUMINOSITY(上一步, Flood(亮度色))      // 压平明暗
-  -> CrossFade(上一步, 输出, luminosityOpacity)   // 按权重回混
-  -> CrossFade(上一步, Flood(tint 色), tintOpacity)  // 染色
-  -> 绘制时 Noise 平铺 @ 0.02（不烘进图里）
+  -> CrossFade(Flood(tint 色), 上一步, weight = tintOpacity)   // 压平 + 染色
+  -> 绘制时 Noise 平铺 @ 0.02（Mica）、烘焙时叠（Acrylic，1:1）
 ```
 
-四条硬约束：
+三条硬约束：
 
 1. **模糊之前必须垫不透明底**。WinUI 里写得很直白：直接糊带透明的 backdrop 等于跟透明
    混合，模糊基本失效。我们的 scene 是 per-pixel alpha，不做这步会在控件边缘露黑。
-2. **先压平明暗，再染色**。第一步用 tint 的亮度把背景的明暗结构拉平（阴影、深色块
-   不再透出来），第二步才往 tint 色上染。顺序反了，材质会显得脏。
-3. **权重只能用 CrossFade 做，不能塞进 Flood 的 alpha**。Blend 按 100% 混，Flood 给
-   0.5 也一样，出来的是一张死图；而且 premultiplied 下还会把 alpha 乘进去越混越暗。
-4. **噪声不烘、绘制时铺**。烘进缩略图再拉伸，一颗噪点会被放大成 1.7 颗，糊成一团斑
+2. **权重只能用 CrossFade 做**，且 `D2D1_CROSSFADE_PROP_WEIGHT` 实测是**第一个输入**
+   的权重（与 MSDN 描述相反）：0 = 全取输入 0，1 = 全取输入 1。输入 0 放 tint、
+   权重直接给 `tintOpacity`，"往 tint 色淡入多少"就是一个数，语义不会绕。
+3. **噪声不烘、绘制时铺**。烘进缩略图再拉伸，一颗噪点会被放大成 1.7 颗，糊成一团斑
    （见 7.5）。噪声用 BitmapBrush 的 WRAP 在最终分辨率上 1:1 平铺，0.02 的不透明度，
    再多就脏。
 
-注意 WinUI 源码里 `BlendEffectMode::Luminosity` 和 `Color` 两个枚举名是反的（源码注释
-自己写了）。我们直接用 Direct2D 的 `D2D1_BLEND_MODE_LUMINOSITY`，语义是 W3C 标准，
-**不需要翻转**。
+"按比例往 tint 色淡入"这一个动作同时干了两件事：把壁纸的明暗压平（对比度乘 1-tintOpacity），
+也把壁纸的色度按同一比例收掉。这正是 Fluent 的 Mica 底色看上去"只剩一层色晕"的原因。
 
 ## 3. 参数
 
-照官方主题资源，不要自己发挥：
+Tint 色照官方主题资源，权重必须调高（原因见下）：
 
-| | Tint | TintOpacity | LuminosityOpacity | Blur |
-| --- | --- | --- | --- | --- |
-| Mica 浅色 | `#F3F3F3` | 0.50 | 1.00 | 见 4.1 |
-| Mica 深色 | `#202020` | 0.80 | 1.00 | 见 4.1 |
-| Mica Alt 浅色 | `#F3F3F3` | 0.35 | 1.00 | 同 Mica |
-| Mica Alt 深色 | `#202020` | 0.65 | 1.00 | 同 Mica |
-| Acrylic 浅色 | `#FCFCFC` | 0.00 | 0.85 | sigma 28 |
-| Acrylic 深色 | `#2C2C2C` | 0.15 | 0.96 | sigma 28 |
+| | Tint | TintOpacity | Blur |
+| --- | --- | --- | --- |
+| Mica 浅色 | `#F3F3F3` | 0.85（官方 0.50） | 宽度 / 24 |
+| Mica 深色 | `#202020` | 0.88（官方 0.80） | 宽度 / 24 |
+| Mica Alt 浅色 | `#F3F3F3` | 0.75 | 宽度 / 24 |
+| Mica Alt 深色 | `#202020` | 0.82 | 宽度 / 24 |
+| Acrylic 浅色 | `#FCFCFC` | 0.55 | sigma 28 |
+| Acrylic 深色 | `#2C2C2C` | 0.72 | sigma 28 |
 
-Acrylic 的 tint 权重几乎为零，视觉上几乎全靠 luminosity 那一层——它保留背景的色相，
-压掉的是明暗结构。
+**为什么官方 0.50 在我们要写 0.85**：Win11 的 Mica 底色不是"糊出来的壁纸"，是 DWM
+给的一份已经匀化、已经压过对比的低频色。我们直接糊原图，只留 0.5 的话，壁纸的亮斑、
+暗角和色块都会整块留在窗口底上——看起来就是"一张模糊的壁纸"，而不是 Mica。0.85 之后
+壁纸只剩一层极淡的色晕，和系统里的观感对得上。
 
-Blur 的换算：Acrylic 在 1:1 分辨率上烘焙，sigma 直接取 WinUI `BlurRadius` 的一半偏上
-（30 的一半是 15，实测 15 太清、能读出背后的字，取 28 才接近 Fluent 的雾感）。
-Mica 在 640 宽的缩略图上糊，sigma 9 折算到全窗大约 15。
+Acrylic 同理：官方的 0.0 / 0.85 是"亮度替换 85%"，这条链里换成 0.55 的白色淡入，
+玻璃比周围内容亮一点点，压在白卡片上不发脏。
+
+Blur 的换算：**sigma 必须按宽度比例算，不能抄像素值**。参考实现在 1920 宽的壁纸原图上
+用 sigma 80，即宽度 / 24；我们的烘焙图是 640 宽，等效值就是 27。之前写 9（宽度 / 71）
+糊得太轻，是"Mica 不像 Mica"的直接原因。
+
+Acrylic 在 1:1 分辨率上烘焙，sigma 取 WinUI `BlurRadius` 的一半偏上（30 的一半是 15，
+实测 15 太清、能读出背后的字，取 28 才接近 Fluent 的雾感）。
 
 ## 4. 实现
 
@@ -71,14 +82,14 @@ Mica 在 640 宽的缩略图上糊，sigma 9 折算到全窗大约 15。
 1. `SPI_GETDESKWALLPAPER` 取壁纸路径，WIC 解码；缩放不另起 WIC scaler，直接给
    `BitmapSource` 设 `D2D1_BITMAPSOURCE_PROP_SCALE`，两轴各自算到 640×360。模糊成本
    随之降两个数量级，视觉上没有区别（Mica 本来就看不到细节）。
-2. 跑完整条色链（blur + luminosity + crossfade + tint），输出一张**固定尺寸**的位图。
+2. 跑完整条色链（blur + crossfade tint），输出一张**固定尺寸**的位图。
    噪声不烘（那会把颗粒放大 1.7 倍），见 4.3。
 3. 绘制时 `DrawImage` 铺满客户区，缩放即可；然后在同一裁剪区上 1:1 叠一遍噪声。
 
 因此**窗口尺寸变化不重烘**，只是拉伸。真正触发重烘的只有：
 
 - 壁纸变了（`WM_SETTINGCHANGE` 且 `wParam == SPI_SETDESKWALLPAPER`）
-- 主题变了（tint 和 luminosity 色变）
+- 主题变了（tint 色变）
 - 窗口激活态变了（规范要求非激活时退回中性色，不掺壁纸色）
 
 重烘一次 640 长边的整条链在 1ms 以内，用户察觉不到。
@@ -201,12 +212,17 @@ control->SetMaterialHandle(h);          // 直接句柄
 8. 壁纸可能是纯色（没有文件），此时直接用 `GetSysColor(COLOR_DESKTOP)` 当前景色。
 9. **Blend 效果不吃输入的 alpha**。参考实现把 `tintOpacity` / `luminosityOpacity` 塞在
    Flood 的 alpha 里，在 Direct2D 上完全无效——它按 100% 混，材质退化成纯色，"开材质"和
-   "关材质"几乎没区别（Acrylic 就被当成"没效果"）。权重必须落在 CrossFade 上：
-   `out = lerp(输入, blend 结果, opacity)`。而且 Flood 必须给 alpha = 1，否则
-   premultiplied 下 alpha 被一起乘掉，整张图越混越暗。
-10. **`D2D1_BLEND_MODE_COLOR` 在 premultiplied 输入上会把图压暗**（实测整窗塌成深灰蓝）。
-   染色别用 COLOR 混合，直接 CrossFade 向 tint 色淡入，权重是真正的线性插值，视觉上无差。
-11. **噪声不能在缩略图上烘**。640×360 的烘焙图被拉伸到 1084×761，一颗噪声变成 1.7 颗，
+   "关材质"几乎没区别（Acrylic 就被当成"没效果"）。权重必须落在 CrossFade 上。
+10. **`D2D1_BLEND_MODE_COLOR` 在 premultiplied 输入上会把图压暗**（实测整窗塌成深灰蓝），
+    染色别用 COLOR 混合。
+11. **LUMINOSITY 在深色高饱和壁纸上会"发光"**。它是 SetLum 之后 clip：星空那种暗而饱和的
+    蓝色被强行拉到 0.95 亮度，色度保留不住，clip 出一块块脏色。这条也正是"不像 Mica"的
+    一半原因，最后整条 Blend 都拿掉了。
+12. **`D2D1_CROSSFADE_PROP_WEIGHT` 是第一个输入的权重**，与 MSDN 的说法相反。
+    按文档把 tint 放第二个输入、权重给 0.85，得到的是一整窗壁纸（实测踩过）。
+13. **sigma 必须按宽度比例算**。参考实现是"1920 宽 / sigma 80"，照抄 9 到 640 宽的烘焙图
+    上等于只糊了 1/7，壁纸轮廓全在。
+14. **噪声不能在缩略图上烘**。640×360 的烘焙图被拉伸到 1084×761，一颗噪声变成 1.7 颗，
     再经线性插值糊成斑——这就是"Mica 噪点过大"的原因。噪声挪到 `DrawBackdrop`，在最终
     分辨率上 1:1 平铺（这也是 DrawImage 拉伸之外唯一一层逐像素开销）。Acrylic 的烘焙本来
     就是 1:1，噪声留在烘焙里即可。
@@ -221,7 +237,8 @@ control->SetMaterialHandle(h);          // 直接句柄
 - `Op::Backdrop` + 圆角蒙版 + 降级纯色 + 4 个面板预算
 - Popover 挂 Acrylic；画廊整窗 Mica；`WM_ACTIVATE` 接激活态去饱和
 - 深色主题（`ApplyFluent2Dark`）+ 设置页（深浅色 / 窗口底三档 / Acrylic 开关）
-- 权重走 CrossFade（`tintOpacity` / `luminosityOpacity` 真正生效）
+- 整条链收敛到 blur + CrossFade tint（去掉 Blend LUMINOSITY / COLOR）
+- tintOpacity 按"从原图浮出来的观感"重定（Mica 0.85 / 0.88），sigma 按宽度 / 24 换算
 - 噪声改绘制期 1:1 平铺，颗粒不再被放大
 
 待办：

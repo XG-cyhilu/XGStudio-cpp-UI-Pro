@@ -79,9 +79,6 @@ bool Renderer::BuildMaterialEffects(MaterialEntry& e) {
     if (!make(CLSID_D2D1BitmapSource, e.srcFx)) return false;
     if (!make(CLSID_D2D1GaussianBlur, e.blurFx)) return false;
     if (!make(CLSID_D2D1Flood, e.floodTint)) return false;
-    if (!make(CLSID_D2D1Flood, e.floodLum)) return false;
-    if (!make(CLSID_D2D1Blend, e.lumBlend)) return false;
-    if (!make(CLSID_D2D1CrossFade, e.lumFade)) return false;
     if (!make(CLSID_D2D1CrossFade, e.tintFade)) return false;
     if (!make(CLSID_D2D1Saturation, e.satFx)) return false;
 
@@ -93,28 +90,18 @@ bool Renderer::BuildMaterialEffects(MaterialEntry& e) {
     e.blurFx->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
                        (std::max)(0.01f, s.blurSigma));
 
-    // 染色：flood 给纯色。这里必须是不透明色块——Blend 不吃 alpha，
-    // 给它 0.5 的 flood，输出连 alpha 一起乘掉，整张图会发暗。
-    // 权重一律交给后面的 CrossFade。
+    // 染色：flood 给不透明纯色，权重交给 CrossFade 做线性插值。
+    // 不用 Blend 系的 LUMINOSITY / COLOR：两者都不吃输入 alpha，而且 LUMINOSITY 会把
+    // 深色高饱和壁纸"提亮后 clip"成一块块发光的脏色，正是之前 Mica 不像 Mica 的原因。
+    // "按比例往 tint 色淡入"既压平了明暗，也把壁纸的色度按 (1 - tintOpacity) 收掉了。
+    //
+    // 注意 CrossFade 的 WEIGHT 实测是**第一个输入**的权重（与 MSDN 描述的相反，
+    // 一次 0.85 的实验直接把整窗画成了壁纸本身）。所以输入 0 放 tint，
+    // 权重直接就是 tintOpacity：0 = 全壁纸，1 = 纯 tint。
     e.floodTint->SetValue(D2D1_FLOOD_PROP_COLOR, s.tint.WithAlpha(1.f).D2D());
-    e.floodLum->SetValue(D2D1_FLOOD_PROP_COLOR, s.luminosity.WithAlpha(1.f).D2D());
-
-    // 先压平明暗（LUMINOSITY，把壁纸的明暗对比压到 tint 的亮度上），
-    // 再按 tintOpacity 往 tint 色淡入。Blend 不吃输入的 alpha，所以权重
-    // 一律交给 CrossFade 做，不要指望 Flood 的 alpha。
-    e.lumBlend->SetValue(D2D1_BLEND_PROP_MODE, D2D1_BLEND_MODE_LUMINOSITY);
-    e.lumBlend->SetInputEffect(0, e.blurFx.Get());
-    e.lumBlend->SetInputEffect(1, e.floodLum.Get());
-    e.lumFade->SetValue(D2D1_CROSSFADE_PROP_WEIGHT, Clampf(s.luminosityOpacity, 0.f, 1.f));
-    e.lumFade->SetInputEffect(0, e.blurFx.Get());
-    e.lumFade->SetInputEffect(1, e.lumBlend.Get());
-
-    // 染色不套 COLOR 混合：D2D 的 COLOR 在 premultiplied 输入上会把 alpha 一起
-    // 乘进去，越混越暗（实测整窗直接塌成深灰）。改成"按 tintOpacity 向 tint 色淡入"，
-    // 视觉上和 Fluent 的染色几乎无差，且权重是真正的线性插值。
     e.tintFade->SetValue(D2D1_CROSSFADE_PROP_WEIGHT, Clampf(s.tintOpacity, 0.f, 1.f));
-    e.tintFade->SetInputEffect(0, e.lumFade.Get());
-    e.tintFade->SetInputEffect(1, e.floodTint.Get());
+    e.tintFade->SetInputEffect(0, e.floodTint.Get());
+    e.tintFade->SetInputEffect(1, e.blurFx.Get());
 
     // 两种材质的输入不一样：
     //   Mica   壁纸 -> [去饱和] -> blur
