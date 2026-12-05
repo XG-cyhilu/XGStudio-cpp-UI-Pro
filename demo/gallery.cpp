@@ -484,7 +484,7 @@ void BuildButtons() {
     uint32_t chevron = 0, check = 0, undo = 0, redo = 0, gear = 0, sort = 0, filter = 0, download = 0;
     if (g_hasIcons) {
         g_icons.Glyph(L"chevron_down_24_regular", &chevron);
-        g_icons.Glyph(L"checkmark_24_regular", &check);
+        if (!g_icons.Glyph(L"checkmark_24_regular", &check)) check = 62101;
         g_icons.Glyph(L"arrow_undo_24_regular", &undo);
         g_icons.Glyph(L"arrow_redo_24_regular", &redo);
         g_icons.Glyph(L"settings_24_regular", &gear);
@@ -825,7 +825,7 @@ void BuildOverlay() {
     uint32_t bInfo = 0, bOk = 0, bWarn = 0, bErr = 0, bClose = 0;
     if (g_hasIcons) {
         g_icons.Glyph(L"chevron_down_24_regular", &chevron);
-        g_icons.Glyph(L"checkmark_24_regular", &check);
+        if (!g_icons.Glyph(L"checkmark_24_regular", &check)) check = 62101;
         g_icons.Glyph(L"copy_24_regular", &copy);
         g_icons.Glyph(L"edit_24_regular", &edit);
         g_icons.Glyph(L"share_24_regular", &share);
@@ -848,6 +848,11 @@ void BuildOverlay() {
         cb->SetSelected(1);
         cb->SetOnChange([](int i) { OutputDebugStringW((L"combo picked " + std::to_wstring(i) + L"\n").c_str()); });
         cb->Arrange(Rect(L, y, 220.f, 32.f));
+        // 截图调试：XGUI_SHOT_OPEN=1 时把第一个下拉展开，方便离线核对展开态
+        {
+            wchar_t ob[8] = {};
+            if (GetEnvironmentVariableW(L"XGUI_SHOT_OPEN", ob, 8) > 0) cb->OpenDrop();
+        }
     }
     {
         auto* cb2 = Add(new ComboBox());
@@ -1398,6 +1403,33 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     Build();
     Paint(g.client);
     ShowWindow(hwnd, SW_SHOW);
+
+    // 无干扰截图模式：XGUI_SHOT_PAGE=5 XGUI_SHOT_FILE=out.png
+    // 不抢前台焦点、直接跑一帧存 PNG 就退出，省得反复用真实鼠标点窗口。
+    {
+        wchar_t pageBuf[16] = {};
+        wchar_t fileBuf[MAX_PATH] = {};
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_PAGE", pageBuf, 16) > 0) {
+            g.page = _wtoi(pageBuf);
+            g.hiddenBars.clear();
+            Build();
+            // 展开动画要先推到位，否则第一帧 alpha=0，浮层看着像没打开
+            for (int i = 0; i < 12; ++i) {
+                PopupHost::Instance().Tick(0.05f);
+                Paint(g.client);
+            }
+            if (GetEnvironmentVariableW(L"XGUI_SHOT_FILE", fileBuf, MAX_PATH) > 0)
+                g.r.SavePng(fileBuf);
+            DestroyWindow(hwnd);
+            return 0;
+        }
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_FILE", fileBuf, MAX_PATH) > 0) {
+            Paint(g.client);
+            g.r.SavePng(fileBuf);
+            DestroyWindow(hwnd);
+            return 0;
+        }
+    }
 
     auto last = std::chrono::steady_clock::now();
     bool running = true;

@@ -98,9 +98,24 @@ void Menu::OnStyleChanged() {
     shortcutSpec_.size = s.Number("menu.shortcut.size", 12.f);
 }
 
+bool Menu::HasIconColumn() const {
+    if (!checkGlyph_) {
+        for (const Item& it : items_) {
+            if (!it.separator && it.glyph) return true;
+        }
+        return false;
+    }
+    // 有勾选字形时，只要有一项被勾就要留槽；否则勾会压到文字上
+    for (const Item& it : items_) {
+        if (!it.separator && (it.glyph || it.checked)) return true;
+    }
+    return false;
+}
+
 Size Menu::MeasurePopup(Renderer* r, const Rect& client) {
     float contentW = 0.f;
     float h = padV_ * 2.f;
+    const float iconCol = HasIconColumn() ? iconSize_ + gap_ : 0.f;
     for (size_t i = 0; i < items_.size(); ++i) {
         const Item& it = items_[i];
         if (it.separator) {
@@ -108,7 +123,7 @@ Size Menu::MeasurePopup(Renderer* r, const Rect& client) {
             continue;
         }
         h += rowH_;
-        float w = rowPadX_ * 2.f + iconSize_ + gap_;
+        float w = rowPadX_ * 2.f + iconCol;
         if (r && !it.text.empty()) {
             uint32_t handle = r->AddText(it.text, spec_, 1e6f);
             w += r->TextBounds(handle).w;
@@ -173,7 +188,8 @@ void Menu::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
         }
 
         float x = row.x + rowPadX_;
-        // 槽位：勾选优先，没有勾再放图标
+        // 槽位：勾选优先，没有勾再放图标；整张菜单都没有这类内容时不占位
+        const float iconCol = HasIconColumn() ? iconSize_ + gap_ : 0.f;
         if (it.checked && checkGlyph_) {
             TextSpec cs = iconSpec;
             cs.size = iconSize_ - 2.f;
@@ -188,7 +204,7 @@ void Menu::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
             dl.Text(gh, Rect(x, detail::CenterY(row, gb.h), iconSize_, gb.h),
                     it.enabled ? itemFg_ : itemFgDisabled_);
         }
-        x += iconSize_ + gap_;
+        x += iconCol;
 
         Color fg = !it.enabled ? itemFgDisabled_ : (it.danger ? dangerFg_ : itemFg_);
         if (!it.text.empty()) {

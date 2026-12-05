@@ -67,6 +67,7 @@ private:
     };
 
     int IndexAt(const Point& p) const;
+    bool HasIconColumn() const;
     float RowTop(size_t i) const;
     void Activate(int idx);
 
