@@ -282,7 +282,8 @@ void TimePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
     const float r = EffectiveRadius(radius_, rect_.w, rect_.h);
 
     Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bg_));
-    Color stroke = dis ? Color::Hex(0xFFE5E5E5) : (hov ? strokeHover_ : stroke_);
+    Color stroke = dis ? Style().ColorOf("timepicker.stroke.disabled", Color::Hex(0xFFE5E5E5))
+                       : (hov ? strokeHover_ : stroke_);
     dl.FillRound(rect_, r, bg);
     dl.StrokeRound(rect_, r, 1.f, stroke);
     if (HasState(ControlState::Focused)) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
@@ -300,7 +301,7 @@ void TimePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
         uint32_t h = renderer.AddText(ch, g, g.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(x + (iconSize_ - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
-                dis ? fgDisabled_ : Color::Hex(0xFF5C5C5C));
+                dis ? fgDisabled_ : Style().ColorOf("timepicker.icon", Color::Hex(0xFF5C5C5C)));
         x += (std::max)(iconSize_, b.w) + gap_;
     }
 
@@ -660,7 +661,8 @@ void DatePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
     const float r = EffectiveRadius(radius_, rect_.w, rect_.h);
 
     Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bg_));
-    Color stroke = dis ? Color::Hex(0xFFE5E5E5) : (hov ? strokeHover_ : stroke_);
+    Color stroke = dis ? Style().ColorOf("datepicker.stroke.disabled", Color::Hex(0xFFE5E5E5))
+                       : (hov ? strokeHover_ : stroke_);
     dl.FillRound(rect_, r, bg);
     dl.StrokeRound(rect_, r, 1.f, stroke);
     if (HasState(ControlState::Focused)) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
@@ -678,7 +680,7 @@ void DatePicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
         uint32_t h = renderer.AddText(ch, g, g.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(x + (iconSize_ - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
-                dis ? fgDisabled_ : Color::Hex(0xFF5C5C5C));
+                dis ? fgDisabled_ : Style().ColorOf("datepicker.icon", Color::Hex(0xFF5C5C5C)));
         x += (std::max)(iconSize_, b.w) + gap_;
     }
 
@@ -875,7 +877,8 @@ void ColorPicker::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) 
     const float r = EffectiveRadius(radius_, rect_.w, rect_.h);
 
     Color bg = dis ? bgDisabled_ : (prs ? bgPressed_ : (hov ? bgHover_ : bg_));
-    Color stroke = dis ? Color::Hex(0xFFE5E5E5) : (hov ? strokeHover_ : stroke_);
+    Color stroke = dis ? Style().ColorOf("colorpicker.stroke.disabled", Color::Hex(0xFFE5E5E5))
+                       : (hov ? strokeHover_ : stroke_);
     dl.FillRound(rect_, r, bg);
     dl.StrokeRound(rect_, r, 1.f, stroke);
     if (HasState(ControlState::Focused)) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);

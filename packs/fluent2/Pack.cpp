@@ -468,7 +468,357 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("dialog.padding", 24.0, P);
     theme.SetNumber("dialog.title.size", 18.0, P);
     theme.SetNumber("dialog.text.size", 13.0, P);
+    // 深色主题要用的细项（浅色值）：控件里原来写死在这几处，得先有 token 才能跟着换
+    theme.SetColor("combo.chevron", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("combo.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("input.icon", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("input.icon.hover", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("numberbox.button.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("bar.close.fg.hover", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("timepicker.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
+    theme.SetColor("timepicker.icon", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("datepicker.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
+    theme.SetColor("datepicker.icon", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("splitbutton.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
+
+    // 选择器家族（TimePicker / DatePicker / ColorPicker 及其下拉面板）
+    theme.SetColor("flyout.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("flyout.stroke", Color::Hex(0xFFE0E0E0), P);
+    theme.SetColor("flyout.row.hover", Color::Hex(0x0F000000), P);
+    theme.SetColor("flyout.row.selected", Color::Hex(0x190F6CBD), P);
+    theme.SetColor("flyout.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("flyout.fg.muted", Color::Hex(0xFF8A8A8A), P);
+
+    theme.SetColor("timepicker.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("timepicker.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("timepicker.bg.pressed", Color::Hex(0xFFEDEDED), P);
+    theme.SetColor("timepicker.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("timepicker.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("timepicker.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("timepicker.stroke", Color::Hex(0xFFD1D1D1), P);
+    theme.SetColor("timepicker.stroke.hover", Color::Hex(0xFF9E9E9E), P);
+    theme.SetColor("timepicker.focus", Color::Hex(0xFF1B1B1B), P);
+
+    theme.SetColor("datepicker.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("datepicker.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("datepicker.bg.pressed", Color::Hex(0xFFEDEDED), P);
+    theme.SetColor("datepicker.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("datepicker.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("datepicker.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("datepicker.stroke", Color::Hex(0xFFD1D1D1), P);
+    theme.SetColor("datepicker.stroke.hover", Color::Hex(0xFF9E9E9E), P);
+    theme.SetColor("datepicker.focus", Color::Hex(0xFF1B1B1B), P);
+
+    theme.SetColor("colorpicker.bg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("colorpicker.bg.hover", Color::Hex(0xFFF5F5F5), P);
+    theme.SetColor("colorpicker.bg.pressed", Color::Hex(0xFFEDEDED), P);
+    theme.SetColor("colorpicker.bg.disabled", Color::Hex(0xFFF0F0F0), P);
+    theme.SetColor("colorpicker.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("colorpicker.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("colorpicker.stroke", Color::Hex(0xFFD1D1D1), P);
+    theme.SetColor("colorpicker.stroke.hover", Color::Hex(0xFF9E9E9E), P);
+    theme.SetColor("colorpicker.focus", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("colorpicker.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
+
     theme.SetNumber("dialog.button.height", 32.0, P);
+}
+
+void ApplyFluent2Dark(Theme& theme) {
+    // 几何、字号、字重两份共用，先按浅色铺一遍，下面只换颜色。
+    // 同 Origin 后写覆盖前写，所以浅色/深色来回切结果都是确定的。
+    ApplyFluent2(theme);
+    const Origin P = Origin::Preset;
+
+    // ---- 表面与文本 ----
+    // Fluent 2 深色：窗口底 #202020、卡片 #2B2B2B、强调色 #60CDFF（其上用黑字）
+    theme.SetColor("surface.base", Color::Hex(0xFF202020), P);
+    theme.SetColor("surface.card", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("surface.overlay", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("surface.accent", Color::Hex(0xFF60CDFF), P);
+
+    theme.SetColor("text.primary", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("text.secondary", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("text.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("text.onAccent", Color::Hex(0xFF000000), P);
+
+    theme.SetColor("stroke.subtle", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("focus.ring", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("icon.color", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("divider.color", Color::Hex(0xFF2E2E2E), P);
+
+    // ---- Badge / Tag / Avatar / Skeleton ----
+    theme.SetColor("badge.bg", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("badge.fg", Color::Hex(0xFF000000), P);
+
+    theme.SetColor("tag.bg", Color::Hex(0xFF2E2E2E), P);
+    theme.SetColor("tag.bg.hover", Color::Hex(0xFF363636), P);
+    theme.SetColor("tag.bg.selected", Color::Hex(0xFF1F3A52), P);
+    theme.SetColor("tag.fg", Color::Hex(0xFFE8E8E8), P);
+    theme.SetColor("tag.fg.selected", Color::Hex(0xFF9CD6FF), P);
+
+    theme.SetColor("avatar.bg", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("avatar.fg", Color::Hex(0xFF000000), P);
+
+    theme.SetColor("skeleton.bg", Color::Hex(0xFF2E2E2E), P);
+
+    // ---- 进度 ----
+    theme.SetColor("spinner.color", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("spinner.track", Color::Hex(0x1FFFFFFF), P);
+    theme.SetColor("progressring.color", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("progressring.track", Color::Hex(0x24FFFFFF), P);
+    theme.SetColor("progressbar.color", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("progressbar.track", Color::Hex(0xFF3A3A3A), P);
+    theme.SetColor("progressbar.error", Color::Hex(0xFFFF99A4), P);
+
+    // ---- AppBar ----
+    theme.SetColor("appbar.bg.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("appbar.bg.pressed", Color::Hex(0x0AFFFFFF), P);
+    theme.SetColor("appbar.bg.checked", Color::Hex(0x2960CDFF), P);
+    theme.SetColor("appbar.bg.checked.hover", Color::Hex(0x3D60CDFF), P);
+    theme.SetColor("appbar.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("appbar.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("appbar.fg.checked", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("appbar.focusRing", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("appbarseparator.color", Color::Hex(0xFF3D3D3D), P);
+
+    // ---- Button ----
+    theme.SetColor("button.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("button.bg.hover", Color::Hex(0xFF323232), P);
+    // 深色底按下是"再压暗一点"，不是变亮
+    theme.SetColor("button.bg.pressed", Color::Hex(0xFF232323), P);
+    theme.SetColor("button.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("button.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("button.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("button.fg.pressed", Color::Hex(0xFFA6A6A6), P);
+    theme.SetColor("button.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("button.stroke.hover", Color::Hex(0xFF4A4A4A), P);
+    theme.SetColor("button.stroke.disabled", Color::Hex(0xFF2E2E2E), P);
+    theme.SetColor("button.focusRing", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("button.primary.bg", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("button.primary.bg.hover", Color::Hex(0xFF4FC3F7), P);
+    // 按下比 hover 再深一档，但别掉进洞里（浅色主题同款教训）
+    theme.SetColor("button.primary.bg.pressed", Color::Hex(0xFF3DAEE0), P);
+    theme.SetColor("button.primary.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("button.primary.fg", Color::Hex(0xFF000000), P);
+    theme.SetColor("button.primary.fg.pressed", Color::Hex(0xFF000000), P);
+    theme.SetColor("button.primary.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+
+    theme.SetColor("button.subtle.bg.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("button.subtle.bg.pressed", Color::Hex(0x0AFFFFFF), P);
+    theme.SetColor("button.transparent.bg.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("button.transparent.bg.pressed", Color::Hex(0x0AFFFFFF), P);
+
+    theme.SetColor("button.checked.bg", Color::Hex(0x2960CDFF), P);
+    theme.SetColor("button.checked.bg.hover", Color::Hex(0x3D60CDFF), P);
+    theme.SetColor("button.checked.bg.pressed", Color::Hex(0x1F60CDFF), P);
+    theme.SetColor("button.checked.fg", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("button.checked.stroke", Color::Hex(0xFF60CDFF), P);
+
+    // ---- 链接 ----
+    theme.SetColor("link.fg", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("link.fg.hover", Color::Hex(0xFF9CD6FF), P);
+    theme.SetColor("link.fg.visited", Color::Hex(0xFFC3A7FF), P);
+    theme.SetColor("link.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+
+    // ---- Checkbox / Radio / Switch / Slider ----
+    theme.SetColor("checkbox.bg", Color::Hex(0xFF1C1C1C), P);
+    theme.SetColor("checkbox.bg.hover", Color::Hex(0xFF262626), P);
+    theme.SetColor("checkbox.bg.pressed", Color::Hex(0xFF1A1A1A), P);
+    theme.SetColor("checkbox.bg.checked", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("checkbox.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("checkbox.border", Color::Hex(0xFF8A8A8A), P);
+    theme.SetColor("checkbox.border.hover", Color::Hex(0xFFB0B0B0), P);
+    theme.SetColor("checkbox.border.disabled", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("checkbox.check.color", Color::Hex(0xFF000000), P);
+    theme.SetColor("checkbox.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("checkbox.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("checkbox.focusRing", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("radio.bg", Color::Hex(0xFF1C1C1C), P);
+    theme.SetColor("radio.bg.hover", Color::Hex(0xFF262626), P);
+    theme.SetColor("radio.bg.pressed", Color::Hex(0xFF1A1A1A), P);
+    theme.SetColor("radio.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("radio.border", Color::Hex(0xFF8A8A8A), P);
+    theme.SetColor("radio.border.hover", Color::Hex(0xFFB0B0B0), P);
+    theme.SetColor("radio.border.disabled", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("radio.dot", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("radio.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("radio.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("radio.focusRing", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("switch.track", Color::Hex(0xFF3A3A3A), P);
+    theme.SetColor("switch.track.hover", Color::Hex(0xFF444444), P);
+    theme.SetColor("switch.track.pressed", Color::Hex(0xFF303030), P);
+    theme.SetColor("switch.track.on", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("switch.track.on.hover", Color::Hex(0xFF4FC3F7), P);
+    theme.SetColor("switch.track.on.pressed", Color::Hex(0xFF3DAEE0), P);
+    theme.SetColor("switch.track.disabled", Color::Hex(0xFF2A2A2A), P);
+    theme.SetColor("switch.thumb", Color::Hex(0xFFD6D6D6), P);
+    theme.SetColor("switch.thumb.on", Color::Hex(0xFF000000), P);
+    theme.SetColor("switch.thumb.disabled", Color::Hex(0xFF7A7A7A), P);
+    theme.SetColor("switch.border", Color::Hex(0xFF8A8A8A), P);
+    theme.SetColor("switch.border.on", Color::Hex(0xFF60CDFF), P);
+
+    theme.SetColor("slider.track", Color::Hex(0xFF3A3A3A), P);
+    theme.SetColor("slider.track.hover", Color::Hex(0xFF444444), P);
+    theme.SetColor("slider.fill", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("slider.fill.hover", Color::Hex(0xFF4FC3F7), P);
+    theme.SetColor("slider.fill.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("slider.thumb", Color::Hex(0xFFE8E8E8), P);
+    theme.SetColor("slider.thumb.hover", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("slider.thumb.border", Color::Hex(0xFF1C1C1C), P);
+
+    // ---- Input / Search / Spin / Field ----
+    theme.SetColor("input.bg", Color::Hex(0xFF1F1F1F), P);
+    theme.SetColor("input.bg.hover", Color::Hex(0xFF262626), P);
+    theme.SetColor("input.bg.focus", Color::Hex(0xFF1F1F1F), P);
+    theme.SetColor("input.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("input.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("input.stroke.hover", Color::Hex(0xFF5A5A5A), P);
+    theme.SetColor("input.stroke.focus", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("input.stroke.disabled", Color::Hex(0xFF2E2E2E), P);
+    theme.SetColor("input.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("input.fg.placeholder", Color::Hex(0xFF8A8A8A), P);
+    theme.SetColor("input.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("input.accent", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("input.sel", Color::Hex(0x4D60CDFF), P);
+    theme.SetColor("input.caret", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("search.icon", Color::Hex(0xFFB0B0B0), P);
+    theme.SetColor("search.clear", Color::Hex(0xFFB0B0B0), P);
+    theme.SetColor("spin.button", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("spin.button.hover", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("field.label", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("field.helper", Color::Hex(0xFF8A8A8A), P);
+    theme.SetColor("field.error", Color::Hex(0xFFFF99A4), P);
+
+    // ---- SplitButton / NumberBox / Suggest ----
+    theme.SetColor("splitbutton.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("splitbutton.bg.hover", Color::Hex(0xFF323232), P);
+    theme.SetColor("splitbutton.bg.pressed", Color::Hex(0xFF232323), P);
+    theme.SetColor("splitbutton.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("splitbutton.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("splitbutton.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("splitbutton.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("splitbutton.stroke.hover", Color::Hex(0xFF4A4A4A), P);
+    theme.SetColor("splitbutton.focusRing", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("numberbox.button", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("numberbox.button.hover", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("suggest.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("suggest.stroke", Color::Hex(0xFF3A3A3A), P);
+    theme.SetColor("suggest.item.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("suggest.fg", Color::Hex(0xFFFFFFFF), P);
+
+    // ---- 导航 ----
+    theme.SetColor("nav.bg", Color::Hex(0xFF262626), P);
+    theme.SetColor("nav.item.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("nav.item.selected", Color::Hex(0x1F60CDFF), P);
+    theme.SetColor("nav.item.fg", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("nav.item.fg.selected", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("nav.accent", Color::Hex(0xFF60CDFF), P);
+
+    // ---- 浮层 / 菜单 / 下拉 / 提示 ----
+    theme.SetColor("popup.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("popup.stroke", Color::Hex(0x1FFFFFFF), P);
+    theme.SetColor("menu.item.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("menu.item.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("menu.item.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("menu.check.fg", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("menu.danger.fg", Color::Hex(0xFFFF99A4), P);
+    theme.SetColor("menu.sep", Color::Hex(0x1FFFFFFF), P);
+
+    theme.SetColor("combo.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("combo.bg.hover", Color::Hex(0xFF323232), P);
+    theme.SetColor("combo.bg.pressed", Color::Hex(0xFF232323), P);
+    theme.SetColor("combo.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("combo.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("combo.fg.placeholder", Color::Hex(0xFF8A8A8A), P);
+    theme.SetColor("combo.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("combo.stroke.hover", Color::Hex(0xFF5A5A5A), P);
+    theme.SetColor("combo.focusRing", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("bar.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("bar.fg.sub", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("bar.close.fg", Color::Hex(0xFFB0B0B0), P);
+    theme.SetColor("bar.action.fg", Color::Hex(0xFF60CDFF), P);
+    // 深色下消息条是"压低明度 + 保住语义色"，不是把浅色底直接反相
+    theme.SetColor("bar.info.bg", Color::Hex(0xFF17293A), P);
+    theme.SetColor("bar.info.accent", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("bar.success.bg", Color::Hex(0xFF12291A), P);
+    theme.SetColor("bar.success.accent", Color::Hex(0xFF6CCB5F), P);
+    theme.SetColor("bar.warning.bg", Color::Hex(0xFF2E2415), P);
+    theme.SetColor("bar.warning.accent", Color::Hex(0xFFFCE100), P);
+    theme.SetColor("bar.error.bg", Color::Hex(0xFF2C1618), P);
+    theme.SetColor("bar.error.accent", Color::Hex(0xFFFF99A4), P);
+
+    theme.SetColor("tooltip.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("tooltip.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("tooltip.stroke", Color::Hex(0xFF3D3D3D), P);
+
+    theme.SetColor("dialog.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("dialog.title.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("dialog.text.fg", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("dialog.scrim", Color::Hex(0x66000000), P);
+    theme.SetColor("dialog.primary.bg", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("dialog.primary.bg.hover", Color::Hex(0xFF4FC3F7), P);
+    theme.SetColor("dialog.primary.fg", Color::Hex(0xFF000000), P);
+    theme.SetColor("dialog.close.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("dialog.close.bg.hover", Color::Hex(0xFF383838), P);
+    theme.SetColor("dialog.close.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("dialog.close.stroke", Color::Hex(0xFF3D3D3D), P);
+
+    // 细项（浅色段里那批）
+    theme.SetColor("combo.chevron", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("combo.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("input.icon", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("input.icon.hover", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("numberbox.button.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("bar.close.fg.hover", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("timepicker.stroke.disabled", Color::Hex(0xFF2E2E2E), P);
+    theme.SetColor("timepicker.icon", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("datepicker.stroke.disabled", Color::Hex(0xFF2E2E2E), P);
+    theme.SetColor("datepicker.icon", Color::Hex(0xFFC7C7C7), P);
+    theme.SetColor("splitbutton.stroke.disabled", Color::Hex(0xFF2E2E2E), P);
+
+    // 选择器家族
+    theme.SetColor("flyout.bg", Color::Hex(0xFF2B2B2B), P);
+    theme.SetColor("flyout.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("flyout.row.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("flyout.row.selected", Color::Hex(0x2960CDFF), P);
+    theme.SetColor("flyout.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("flyout.fg.muted", Color::Hex(0xFF8A8A8A), P);
+
+    theme.SetColor("timepicker.bg", Color::Hex(0xFF1F1F1F), P);
+    theme.SetColor("timepicker.bg.hover", Color::Hex(0xFF262626), P);
+    theme.SetColor("timepicker.bg.pressed", Color::Hex(0xFF1A1A1A), P);
+    theme.SetColor("timepicker.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("timepicker.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("timepicker.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("timepicker.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("timepicker.stroke.hover", Color::Hex(0xFF5A5A5A), P);
+    theme.SetColor("timepicker.focus", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("datepicker.bg", Color::Hex(0xFF1F1F1F), P);
+    theme.SetColor("datepicker.bg.hover", Color::Hex(0xFF262626), P);
+    theme.SetColor("datepicker.bg.pressed", Color::Hex(0xFF1A1A1A), P);
+    theme.SetColor("datepicker.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("datepicker.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("datepicker.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("datepicker.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("datepicker.stroke.hover", Color::Hex(0xFF5A5A5A), P);
+    theme.SetColor("datepicker.focus", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("colorpicker.bg", Color::Hex(0xFF1F1F1F), P);
+    theme.SetColor("colorpicker.bg.hover", Color::Hex(0xFF262626), P);
+    theme.SetColor("colorpicker.bg.pressed", Color::Hex(0xFF1A1A1A), P);
+    theme.SetColor("colorpicker.bg.disabled", Color::Hex(0xFF242424), P);
+    theme.SetColor("colorpicker.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("colorpicker.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("colorpicker.stroke", Color::Hex(0xFF3D3D3D), P);
+    theme.SetColor("colorpicker.stroke.hover", Color::Hex(0xFF5A5A5A), P);
+    theme.SetColor("colorpicker.focus", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("colorpicker.stroke.disabled", Color::Hex(0xFF2E2E2E), P);
 }
 
 

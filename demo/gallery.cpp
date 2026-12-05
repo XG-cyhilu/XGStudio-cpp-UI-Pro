@@ -103,14 +103,21 @@ struct Gallery {
     uint32_t matAcrylic = Renderer::kNoMaterial;
     uint32_t matAcrylicPlain = Renderer::kNoMaterial;
     Control* popAnchor = nullptr;   // 第 5 页"快捷设置"按钮，截图模式用来摊开 Popover
+
+    // 外观设置（第 9 页）
+    bool dark = false;
+    bool themeDark = false;   // 主题当前真正铺的是哪一套，避免每次 Build 都重铺
+    int backdropKind = 0;     // 0 = Mica，1 = Mica Alt，2 = 关闭
+    bool acrylicOn = true;
+    Control* probeSwitch = nullptr;
 };
 
 Gallery g;
 IconSet g_icons;
 bool g_hasIcons = false;
 
-const Color kBg = Color::Hex(0xFFF3F3F3);
-const Color kSection = Color::Hex(0xFF6B6B6B);
+const Color kBg = Color::Hex(0xFFF3F3F3);          // 浅色兜底，实际取 surface.base
+const Color kSection = Color::Hex(0xFF6B6B6B);     // 仅演示页脚的说明文字
 
 void SetTip(Control* c, const wchar_t* text) {
     if (!c) return;
@@ -153,6 +160,30 @@ float Layout(Control* c, float x, float y, float availW, float fixedH = -1.f) {
     Size got{ (std::min)(want.w, availW), fixedH > 0.f ? fixedH : want.h };
     c->Arrange(Rect(x, y, got.w, got.h));
     return got.h;
+}
+
+// ---------------------------------------------------------------- 外观
+
+// 主题色 + 材质句柄：Build 每次都要走一遍（页面重建后控件要拿新句柄），
+// 设置页改完也走这里，然后靠 needRebuild 让主循环整页重建。
+void ApplyThemeColors() {
+    if (g.themeDark == g.dark) return;
+    g.themeDark = g.dark;
+    if (g.dark) ApplyFluent2Dark(g.theme);
+    else ApplyFluent2(g.theme);
+}
+
+void RegisterMaterials() {
+    const bool hasBackdrop = g.backdropKind != 2;
+    g.matMica = !hasBackdrop ? Renderer::kNoMaterial
+                             : g.r.AddMaterial(g.backdropKind == 1 ? MicaAltSpec(g.dark) : MicaSpec(g.dark));
+    // 句柄总是注册：关掉 Acrylic 只是不挂到控件，规格留在表里，
+    // 免得反复开关堆一串句柄。
+    g.matAcrylic = g.r.AddMaterial(AcrylicSpec(g.dark));
+    g.matAcrylicPlain = g.r.AddMaterial(AcrylicPlainSpec(g.dark));
+    if (!g.acrylicOn) g.matAcrylic = Renderer::kNoMaterial;
+    g.r.SetBackdrop(g.matMica);
+    g.r.InvalidateMaterials();
 }
 
 // ---------------------------------------------------------------- 图标网格
@@ -1505,6 +1536,110 @@ void CopyToClipboard(const std::wstring& s) {
 }
 
 // 第七页：图标总览
+// 设置页：深浅色 + 材质开关。改完不在这里重建（回调正在控件自己的代码里跑），
+// 统一置 needRebuild 交给主循环。
+void BuildSettings() {
+    const float L = g.contentX;
+    const float W = 560.f;
+    float y = 112.f;
+
+    // ---- 外观 ----
+    auto* s1 = Section(L"外观 · 深浅色");
+    Layout(s1, L, y, W); y += 24.f;
+    {
+        Radio* modes[2] = {};
+        float x = L;
+        for (int i = 0; i < 2; ++i) {
+            auto* rd = Add(new Radio());
+            rd->SetLabel(i == 0 ? L"浅色" : L"深色");
+            rd->SetChecked((i == 1) == g.dark);
+            Size want = rd->Measure(Size{ 160.f, 40.f }, &g.r);
+            rd->Arrange(Rect(x, y, want.w, 20.f));
+            x += want.w + 28.f;
+            modes[i] = rd;
+        }
+        for (auto* r1 : modes) {
+            r1->SetOnSelect([r1, modes]() {
+                for (auto* r2 : modes) if (r2 != r1) r2->SetChecked(false);
+                g.dark = (r1 == modes[1]);
+                ApplyThemeColors();
+                RegisterMaterials();
+                g.needRebuild = true;
+            });
+        }
+    }
+    y += 20.f + 24.f;
+
+    // ---- 窗口底材质 ----
+    auto* s2 = Section(L"窗口底材质");
+    Layout(s2, L, y, W); y += 24.f;
+    {
+        uint32_t chevron = 0, check = 0;
+        if (g_hasIcons) {
+            g_icons.Glyph(L"chevron_down_24_regular", &chevron);
+            g_icons.Glyph(L"checkmark_24_regular", &check);
+        }
+        auto* cb = Add(new ComboBox());
+        cb->SetGlyphs(chevron, check);
+        cb->SetItems({ L"Mica", L"Mica Alt", L"关闭（纯色）" });
+        cb->SetSelected(g.backdropKind);
+        cb->SetOnChange([](int i) {
+            g.backdropKind = i;
+            RegisterMaterials();
+            g.needRebuild = true;
+        });
+        cb->Arrange(Rect(L, y, 260.f, 32.f));
+    }
+    y += 32.f + 10.f;
+    {
+        auto* note = Add(new Text());
+        note->SetSecondary(true);
+        note->SetText(L"Mica 糊一次壁纸铺满整窗，缩放窗口不重算；"
+                      L"Mica Alt 让壁纸色更明显，用于带选项卡的窗口。");
+        Layout(note, L, y, W);
+        y += 20.f + 24.f;
+    }
+
+    // ---- 浮层材质 ----
+    auto* s3 = Section(L"浮层材质");
+    Layout(s3, L, y, W); y += 24.f;
+    {
+        auto* sw = Add(new Switch());
+        sw->SetOn(g.acrylicOn);
+        sw->SetOnChange([](bool on) {
+            g.acrylicOn = on;
+            RegisterMaterials();
+            g.needRebuild = true;
+        });
+        sw->Arrange(Rect(L, y + 2.f, 40.f, 20.f));
+        g.probeSwitch = sw;
+
+        auto* label = Add(new Text());
+        label->SetText(L"Acrylic（浮层与卡片）");
+        Layout(label, L + 52.f, y, W - 52.f);
+    }
+    y += 24.f + 10.f;
+    {
+        auto* note = Add(new Text());
+        note->SetSecondary(true);
+        note->SetText(L"Acrylic 每帧只糊浮层自己那一块，成本跟面板面积走。"
+                      L"关掉之后浮层退回不透明卡片色。");
+        Layout(note, L, y, W);
+        y += 20.f + 24.f;
+    }
+
+    // ---- 说明 ----
+    auto* s4 = Section(L"说明");
+    Layout(s4, L, y, W); y += 24.f;
+    {
+        auto* note = Add(new Text());
+        note->SetSecondary(true);
+        note->SetText(L"材质是渲染器级能力：任何控件都能用 DrawList::Backdrop 挂一层，"
+                      L"现在接的是窗口底（Mica）和第 5 页的 Popover（Acrylic）。");
+        Layout(note, L, y, W);
+    }
+}
+
 void BuildIcons() {
     float L = g.contentX, W = g.contentW, y = 112.f;
 
@@ -1606,12 +1741,9 @@ void Build() {
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
 
-    // 材质句柄要先注册：下面构建页面时就要拿它去挂控件（Popover 等）。
-    // AddMaterial 按参数哈希命中缓存，反复 Build 不会堆句柄。
-    g.matMica = g.r.AddMaterial(MicaSpec(false));
-    g.matAcrylic = g.r.AddMaterial(AcrylicSpec(false));
-    g.matAcrylicPlain = g.r.AddMaterial(AcrylicPlainSpec(false));
-    g.r.SetBackdrop(g.matMica);
+    // 主题色与材质句柄必须先落地：下面构建页面时就要拿它去挂控件（Popover 等）。
+    ApplyThemeColors();
+    RegisterMaterials();
 
     // 左导航：条目顺序就是页码顺序，不要动，F1..F7 也靠它
     {
@@ -1625,6 +1757,7 @@ void Build() {
             { L"结构与导航", L"list_24_regular" },
             { L"列表与滚动", L"data_trending_24_regular" },
             { L"图标", L"sparkle_24_regular" },
+            { L"设置", L"settings_24_regular" },
         };
         const int kCount = (int)(sizeof(kItems) / sizeof(kItems[0]));
 
@@ -1649,7 +1782,7 @@ void Build() {
 
     static const wchar_t* kTitles[] = {
         L"基础组件", L"输入组件", L"按钮家族", L"字段家族",
-        L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标"
+        L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标", L"设置"
     };
     static const wchar_t* kSubs[] = {
         L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar / Border / Image",
@@ -1659,7 +1792,8 @@ void Build() {
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
         L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
         L"ListView / GridView / ScrollView —— 待实现",
-        L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制"
+        L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制",
+        L"深浅色 · 窗口底材质 · 浮层材质"
     };
     BuildHeader(kTitles[g.page], kSubs[g.page]);
 
@@ -1670,6 +1804,7 @@ void Build() {
     case 3: BuildFields(); break;
     case 4: BuildOverlay(); break;
     case 7: BuildIcons(); break;
+    case 8: BuildSettings(); break;
     default: break;   // 占位页只有标题和副标题
     }
 
@@ -1724,7 +1859,8 @@ void Paint(const Rect& dirty) {
     g.dl.Reset();
     // 有 Mica 底就别自己填底色：透明处直接透出烘焙好的壁纸层，
     // 自己盖一层会把材质白做
-    if (g.r.Backdrop() == Renderer::kNoMaterial) g.dl.FillRect(g.client, kBg);
+    if (g.r.Backdrop() == Renderer::kNoMaterial)
+        g.dl.FillRect(g.client, g.theme.ColorOf("surface.base", kBg));
 
     // 三层：内容层（裁到内容区，上沿压在页头下面）→ 页头 → 导航。
     // 上沿不裁的话，滚上去的第一行会糊在固定的标题上。
@@ -2105,6 +2241,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         if (GetEnvironmentVariableW(L"XGUI_SHOT_PAGE", pageBuf, 16) > 0) {
             g.page = _wtoi(pageBuf);
             g.hiddenBars.clear();
+            // 外观初值也可以用环境变量压：XGUI_SHOT_DARK / XGUI_SHOT_BD / XGUI_SHOT_AC
+            {
+                wchar_t b[8] = {};
+                g.dark = GetEnvironmentVariableW(L"XGUI_SHOT_DARK", b, 8) > 0;
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_BD", b, 8) > 0) g.backdropKind = _wtoi(b);
+                g.acrylicOn = !(GetEnvironmentVariableW(L"XGUI_SHOT_AC", b, 8) > 0 && _wtoi(b) == 0);
+            }
             // 截图时窗口没被激活，材质要按"激活态"出图，否则截出来是灰的。
             // XGUI_SHOT_INACTIVE=1 反过来，专门截非激活态做对照。
             {

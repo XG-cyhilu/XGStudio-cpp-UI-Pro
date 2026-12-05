@@ -57,6 +57,8 @@ void ComboBox::OnStyleChanged() {
     bgDisabled_ = s.ColorOf("combo.bg.disabled", Color::Hex(0xFFF5F5F5));
     fg_ = s.ColorOf("combo.fg", Color::Hex(0xFF1B1B1B));
     fgPlaceholder_ = s.ColorOf("combo.fg.placeholder", Color::Hex(0xFF8A8A8A));
+    fgDisabled_ = s.ColorOf("combo.fg.disabled", Color::Hex(0xFFBDBDBD));
+    chevronColor_ = s.ColorOf("combo.chevron", Color::Hex(0xFF5C5C5C));
     stroke_ = s.ColorOf("combo.stroke", Color::Hex(0xFFD6D6D6));
     strokeHover_ = s.ColorOf("combo.stroke.hover", Color::Hex(0xFFB4B4B4));
     focusRing_ = s.ColorOf("combo.focusRing", Color::Hex(0xFF1B1B1B));
@@ -124,7 +126,7 @@ void ComboBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
         uint32_t gh = renderer.AddText(ch, cs, cs.size);
         Rect gb = renderer.TextBounds(gh);
         dl.Text(gh, Rect(right - chevronSize_, detail::CenterY(rect_, gb.h), chevronSize_, gb.h),
-                dis ? Color::Hex(0xFFBDBDBD) : Color::Hex(0xFF5C5C5C));
+                dis ? fgDisabled_ : chevronColor_);
         right -= chevronSize_ + gap_;
     }
 

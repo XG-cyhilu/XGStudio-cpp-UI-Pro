@@ -61,7 +61,8 @@ private:
     uint32_t chevron_ = 0;
     uint32_t check_ = 0;
 
-    Color bg_, bgHover_, bgPressed_, bgDisabled_, fg_, fgPlaceholder_, stroke_, strokeHover_, focusRing_;
+    Color bg_, bgHover_, bgPressed_, bgDisabled_, fg_, fgPlaceholder_, fgDisabled_, chevronColor_,
+        stroke_, strokeHover_, focusRing_;
     float radius_ = 4.f, padH_ = 12.f, minH_ = 32.f, chevronSize_ = 12.f, gap_ = 8.f;
     TextSpec spec_;
     std::wstring iconFile_;

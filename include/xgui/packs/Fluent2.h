@@ -13,4 +13,8 @@ namespace xgui {
 
 XGUI_API void ApplyFluent2(Theme& theme);
 
+// 深色版：先按浅色铺一遍（几何、字号两份共用），再把颜色整体换掉。
+// 同 Origin 后写覆盖前写，所以浅色 -> 深色 -> 浅色来回切都是确定的。
+XGUI_API void ApplyFluent2Dark(Theme& theme);
+
 } // namespace xgui

@@ -65,9 +65,12 @@ void PasswordBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
     std::wstring ch(1, (wchar_t)cp);
     uint32_t h = renderer.AddText(ch, g, g.size);
     Rect b = renderer.TextBounds(h);
+    const StyleSnapshot& st = Style();
     dl.Text(h, Rect(revealRect_.x + (r - b.w) * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h),
-            HasState(ControlState::Disabled) ? Color::Hex(0xFFBDBDBD)
-                                             : (hovEye_ ? Color::Hex(0xFF1B1B1B) : Color::Hex(0xFF5C5C5C)));
+            HasState(ControlState::Disabled)
+                ? st.ColorOf("input.fg.disabled", Color::Hex(0xFFBDBDBD))
+                : (hovEye_ ? st.ColorOf("input.icon.hover", Color::Hex(0xFF1B1B1B))
+                           : st.ColorOf("input.icon", Color::Hex(0xFF5C5C5C))));
 }
 
 // ---------------------------------------------------------------- NumberBox
@@ -157,7 +160,7 @@ void NumberBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& sty
         uint32_t h = renderer.AddText(ch, g, g.size);
         Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(box.x + (box.w - b.w) * 0.5f, detail::CenterY(box, b.h), b.w, b.h),
-                dis ? Color::Hex(0xFFBDBDBD) : arrowColor_);
+                dis ? Style().ColorOf("numberbox.button.disabled", Color::Hex(0xFFBDBDBD)) : arrowColor_);
     };
     arrow(u, 62135);   // chevron_up
     arrow(d, 62116);   // chevron_down

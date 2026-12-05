@@ -110,7 +110,7 @@ protected:
 
     Color bgRest_, bgHover_, bgPressed_, bgDisabled_;
     Color bgDropRest_, bgDropHover_, bgDropPressed_;
-    Color fg_, fgDisabled_, stroke_, strokeHover_, focusRing_;
+    Color fg_, fgDisabled_, stroke_, strokeHover_, strokeDisabled_, focusRing_;
     float radius_ = 4.f, padH_ = 12.f, minH_ = 32.f, gap_ = 8.f, iconSize_ = 16.f;
     float dropW_ = 32.f, arrowSize_ = 12.f;
     Motion dropM_;   // 下拉段展开程度，箭头翻角用

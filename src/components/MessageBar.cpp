@@ -150,7 +150,7 @@ void MessageBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& st
             uint32_t gh = renderer.AddText(ch, cs, cs.size);
             Rect gb = renderer.TextBounds(gh);
             dl.Text(gh, Rect(cr.x + (cr.w - gb.w) * 0.5f, cr.y + (cr.h - gb.h) * 0.5f, gb.w, gb.h),
-                    hotClose_ ? Color::Hex(0xFF1B1B1B) : closeFg_);
+                    hotClose_ ? Style().ColorOf("bar.close.fg.hover", Color::Hex(0xFF1B1B1B)) : closeFg_);
         }
     }
 

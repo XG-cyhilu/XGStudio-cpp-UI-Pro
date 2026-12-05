@@ -215,6 +215,7 @@ void SplitButton::OnStyleChanged() {
     fgDisabled_ = L.col("fg.disabled", Color::Hex(0xFFBDBDBD));
     stroke_ = L.col("stroke", Color::Hex(0xFFD1D1D1));
     strokeHover_ = L.col("stroke.hover", Color::Hex(0xFFBDBDBD));
+    strokeDisabled_ = L.col("stroke.disabled", Color::Hex(0xFFE5E5E5));
     focusRing_ = L.col("focusRing", Color::Hex(0xFF1B1B1B));
     radius_ = L.num("radius", 4.f);
     padH_ = L.num("paddingH", 12.f);
@@ -260,7 +261,7 @@ void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
     const bool prsMain = prs && !downInDrop_;
 
     Color fg = dis ? fgDisabled_ : fg_;
-    Color stroke = dis ? Color::Hex(0xFFE5E5E5) : ((hov || prs) ? strokeHover_ : stroke_);
+    Color stroke = dis ? strokeDisabled_ : ((hov || prs) ? strokeHover_ : stroke_);
     float r = EffectiveRadius(radius_, rect_.w, rect_.h);
 
     // 整块底（圆角），再单独盖下拉段，避免接缝处出现直角
