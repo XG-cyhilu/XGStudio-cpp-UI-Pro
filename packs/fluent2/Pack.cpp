@@ -196,9 +196,13 @@ void ApplyFluent2(Theme& theme) {
 
     theme.SetColor("button.primary.bg", Color::Hex(0xFF0F6CBD), P);
     theme.SetColor("button.primary.bg.hover", Color::Hex(0xFF115EA3), P);
-    theme.SetColor("button.primary.bg.pressed", Color::Hex(0xFF0C3B5E), P);
+    // Fluent 官方的 AccentFillColorTertiary 是 #0C3B5E，压得太狠，按下的一瞬间
+    // 整块按钮像掉进洞里。这里停在 hover 往下再走一步的位置
+    theme.SetColor("button.primary.bg.pressed", Color::Hex(0xFF0E5290), P);
     theme.SetColor("button.primary.bg.disabled", Color::Hex(0xFFF0F0F0), P);
     theme.SetColor("button.primary.fg", Color::Hex(0xFFFFFFFF), P);
+    // 强调色底上不能跟着变浅灰，白字要保住
+    theme.SetColor("button.primary.fg.pressed", Color::Hex(0xFFFFFFFF), P);
     theme.SetColor("button.primary.fg.disabled", Color::Hex(0xFFBDBDBD), P);
     theme.SetColor("button.primary.stroke", Color::Transparent(), P);
     theme.SetColor("button.primary.stroke.hover", Color::Transparent(), P);

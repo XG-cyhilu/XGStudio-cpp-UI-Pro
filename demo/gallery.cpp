@@ -95,6 +95,7 @@ struct Gallery {
     std::vector<Control*> pinned;
     bool skipPresent = false;   // 基准测试用：跳过垂直同步，只量 CPU 与提交耗时
     Button* probeBtn = nullptr; // 第 3 页的"次按钮"，给截图模式挂悬停/按下态用
+    Button* probePrimary = nullptr;   // 同一行的"主按钮"，用来看强调色按下有多深
 };
 
 Gallery g;
@@ -1080,6 +1081,7 @@ void BuildButtons() {
             b->SetText(it.t);
             b->SetVariant(it.v);
             if (it.v[0] == 's' && it.v[1] == 'e') g.probeBtn = b;
+            if (it.v[0] == 'p' && it.v[1] == 'r') g.probePrimary = b;
             x += place(b, x, y, 200.f) + 12.f;
         }
     }
@@ -1621,6 +1623,7 @@ void Build() {
     g.pinned.clear();
     g_iconGrid = nullptr;
     g.probeBtn = nullptr;
+    g.probePrimary = nullptr;
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
 
@@ -2125,11 +2128,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             // 状态动画靠下面的 Tick 推到稳态，不用额外处理。
             {
                 wchar_t st[16] = {};
-                if (GetEnvironmentVariableW(L"XGUI_SHOT_STATE", st, 16) > 0 && g.probeBtn) {
-                    if (wcscmp(st, L"press") == 0)
-                        g.probeBtn->SetStateBit(ControlState::Pressed, true);
-                    else if (wcscmp(st, L"hover") == 0)
-                        g.probeBtn->SetStateBit(ControlState::Hovered, true);
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_STATE", st, 16) > 0) {
+                    bool press = wcscmp(st, L"press") == 0;
+                    bool hover = wcscmp(st, L"hover") == 0;
+                    if (press || hover) {
+                        // 次按钮和主按钮一起挂，同一张图里能直接比两种底色的按压
+                        for (Button* b : { g.probeBtn, g.probePrimary }) {
+                            if (!b) continue;
+                            b->SetStateBit(press ? ControlState::Pressed : ControlState::Hovered, true);
+                        }
+                    }
                 }
             }
             // XGUI_SHOT_SCROLL=n：先把内容往下滚 n DIP，用来核对长页面下半截。
