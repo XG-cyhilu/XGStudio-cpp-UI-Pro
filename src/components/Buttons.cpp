@@ -283,9 +283,15 @@ void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
         dl.FillRound(Rect(dr.R() - rr, dr.y, rr, dr.h), r, dbg);
     }
     if (stroke.a > 0.f) dl.StrokeRound(rect_, r, 1.f, stroke);
-    // 分隔线：1px 落在 X.5 上才实，落在整数坐标会被摊成两条半透明的边
+    // 分隔线：1px，颜色跟外框同源，从上边一直贯到下边。
+    // 两个方向都按设备像素吸附，落在半像素上会被摊成两条半透明边，
+    // 看着既比边框粗又比边框浅。
     if (stroke.a > 0.f) {
-        dl.FillRect(Rect(dr.x - 0.5f, rect_.y + 6.f, 1.f, rect_.h - 12.f), stroke);
+        const float sc = renderer.Scale() > 0.f ? renderer.Scale() : 1.f;
+        const float lx = std::round((dr.x - 0.5f) * sc) / sc;
+        const float ty = std::round(rect_.y * sc) / sc;
+        const float th = std::round(rect_.h * sc) / sc;
+        dl.FillRect(Rect(lx, ty, 1.f, th), stroke);
     }
     if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
 
