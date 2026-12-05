@@ -10,6 +10,7 @@
 #include "xgui/Renderer.h"
 
 #include <d2d1_1helper.h>
+#include <d2d1effects.h>      // CLSID_D2D1CrossFade
 #include <d2d1effects_2.h>
 
 #include <cmath>
@@ -68,7 +69,7 @@ void Renderer::InvalidateMaterials() {
 }
 
 bool Renderer::BuildMaterialEffects(MaterialEntry& e) {
-    if (e.colorBlend) return true;
+    if (e.tintFade) return true;
     if (!dc_) return false;
 
     auto make = [this](const IID& clsid, Microsoft::WRL::ComPtr<ID2D1Effect>& out) {
@@ -78,11 +79,10 @@ bool Renderer::BuildMaterialEffects(MaterialEntry& e) {
     if (!make(CLSID_D2D1BitmapSource, e.srcFx)) return false;
     if (!make(CLSID_D2D1GaussianBlur, e.blurFx)) return false;
     if (!make(CLSID_D2D1Flood, e.floodTint)) return false;
-    if (!make(CLSID_D2D1Opacity, e.tintOpacity)) return false;
     if (!make(CLSID_D2D1Flood, e.floodLum)) return false;
-    if (!make(CLSID_D2D1Opacity, e.lumOpacity)) return false;
     if (!make(CLSID_D2D1Blend, e.lumBlend)) return false;
-    if (!make(CLSID_D2D1Blend, e.colorBlend)) return false;
+    if (!make(CLSID_D2D1CrossFade, e.lumFade)) return false;
+    if (!make(CLSID_D2D1CrossFade, e.tintFade)) return false;
     if (!make(CLSID_D2D1Saturation, e.satFx)) return false;
 
     const MaterialSpec& s = e.spec;
@@ -93,22 +93,28 @@ bool Renderer::BuildMaterialEffects(MaterialEntry& e) {
     e.blurFx->SetValue(D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
                        (std::max)(0.01f, s.blurSigma));
 
-    // 染色：flood 给纯色，透明度单独交给 Opacity
+    // 染色：flood 给纯色。这里必须是不透明色块——Blend 不吃 alpha，
+    // 给它 0.5 的 flood，输出连 alpha 一起乘掉，整张图会发暗。
+    // 权重一律交给后面的 CrossFade。
     e.floodTint->SetValue(D2D1_FLOOD_PROP_COLOR, s.tint.WithAlpha(1.f).D2D());
-    e.tintOpacity->SetValue(D2D1_OPACITY_PROP_OPACITY, Clampf(s.tintOpacity, 0.f, 1.f));
-    e.tintOpacity->SetInputEffect(0, e.floodTint.Get());
-
     e.floodLum->SetValue(D2D1_FLOOD_PROP_COLOR, s.luminosity.WithAlpha(1.f).D2D());
-    e.lumOpacity->SetValue(D2D1_OPACITY_PROP_OPACITY, Clampf(s.luminosityOpacity, 0.f, 1.f));
-    e.lumOpacity->SetInputEffect(0, e.floodLum.Get());
 
-    // 先压平明暗（LUMINOSITY），再染回色相（COLOR）。顺序反了会透出阴影。
+    // 先压平明暗（LUMINOSITY，把壁纸的明暗对比压到 tint 的亮度上），
+    // 再按 tintOpacity 往 tint 色淡入。Blend 不吃输入的 alpha，所以权重
+    // 一律交给 CrossFade 做，不要指望 Flood 的 alpha。
     e.lumBlend->SetValue(D2D1_BLEND_PROP_MODE, D2D1_BLEND_MODE_LUMINOSITY);
     e.lumBlend->SetInputEffect(0, e.blurFx.Get());
-    e.lumBlend->SetInputEffect(1, e.lumOpacity.Get());
-    e.colorBlend->SetValue(D2D1_BLEND_PROP_MODE, D2D1_BLEND_MODE_COLOR);
-    e.colorBlend->SetInputEffect(0, e.lumBlend.Get());
-    e.colorBlend->SetInputEffect(1, e.tintOpacity.Get());
+    e.lumBlend->SetInputEffect(1, e.floodLum.Get());
+    e.lumFade->SetValue(D2D1_CROSSFADE_PROP_WEIGHT, Clampf(s.luminosityOpacity, 0.f, 1.f));
+    e.lumFade->SetInputEffect(0, e.blurFx.Get());
+    e.lumFade->SetInputEffect(1, e.lumBlend.Get());
+
+    // 染色不套 COLOR 混合：D2D 的 COLOR 在 premultiplied 输入上会把 alpha 一起
+    // 乘进去，越混越暗（实测整窗直接塌成深灰）。改成"按 tintOpacity 向 tint 色淡入"，
+    // 视觉上和 Fluent 的染色几乎无差，且权重是真正的线性插值。
+    e.tintFade->SetValue(D2D1_CROSSFADE_PROP_WEIGHT, Clampf(s.tintOpacity, 0.f, 1.f));
+    e.tintFade->SetInputEffect(0, e.lumFade.Get());
+    e.tintFade->SetInputEffect(1, e.floodTint.Get());
 
     // 两种材质的输入不一样：
     //   Mica   壁纸 -> [去饱和] -> blur
@@ -281,6 +287,16 @@ void Renderer::DrawBackdrop(const Rect& clip) {
     const D2D1_SIZE_F sz = e.baked->GetSize();
     dc_->DrawBitmap(e.baked.Get(), client.D2D(), 1.f, D2D1_INTERPOLATION_MODE_LINEAR,
                     D2D1::RectF(0.f, 0.f, sz.width, sz.height));
+
+    // 颗粒必须在最终分辨率上铺：烘进 640 宽的缩略图再拉伸，一颗噪声会变成 1.7 颗大点。
+    // 这是 Mica 唯一的逐像素开销，WRAP 平铺、DIP 1:1。
+    if (e.spec.noiseOpacity > 0.f) {
+        if (ID2D1BitmapBrush* nb = NoiseBrush()) {
+            nb->SetOpacity(e.spec.noiseOpacity);
+            nb->SetTransform(D2D1::Matrix3x2F::Identity());
+            dc_->FillRectangle(clip.D2D(), nb);
+        }
+    }
 }
 
 } // namespace xgui

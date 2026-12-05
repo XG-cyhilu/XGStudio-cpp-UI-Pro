@@ -26,7 +26,7 @@ MaterialSpec AcrylicSpec(bool dark) {
     s.tintOpacity = dark ? 0.15f : 0.00f;
     s.luminosity = s.tint;
     s.luminosityOpacity = dark ? 0.96f : 0.85f;
-    s.blurSigma = 15.f;          // Composition 的 BlurAmount 30 折半
+    s.blurSigma = 28.f;          // 1:1 烘焙，WinUI 的 BlurRadius 30 在这个尺度上刚好
     s.noiseOpacity = 0.02f;
     s.fallback = dark ? Color::Hex(0xFF2C2C2C) : Color::Hex(0xFFF9F9F9);
     return s;
@@ -79,7 +79,7 @@ bool Renderer::BakeAcrylic(MaterialEntry& e) {
     // 会自然淡出成底色，不会发黑。
     dc_->Clear(e.spec.fallback.WithAlpha(1.f).D2D());
     Microsoft::WRL::ComPtr<ID2D1Image> out;
-    e.colorBlend->GetOutput(&out);
+    e.tintFade->GetOutput(&out);
     dc_->DrawImage(out.Get(), D2D1::Point2F(0.f, 0.f),
                    D2D1::RectF(0.f, 0.f, (float)w, (float)h), D2D1_INTERPOLATION_MODE_LINEAR);
     if (e.spec.noiseOpacity > 0.f) {

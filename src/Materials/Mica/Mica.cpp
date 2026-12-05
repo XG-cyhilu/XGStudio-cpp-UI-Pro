@@ -107,15 +107,12 @@ bool Renderer::BakeMicaLike(MaterialEntry& e) {
     dc_->BeginDraw();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
     dc_->Clear(e.spec.fallback.WithAlpha(1.f).D2D());   // 不透明底，保证投影/边缘不露黑
-    dc_->DrawImage(e.colorBlend.Get(), D2D1::Point2F(0.f, 0.f), D2D1::RectF(0.f, 0.f, (float)w, (float)h),
+    Microsoft::WRL::ComPtr<ID2D1Image> out;
+    e.tintFade->GetOutput(&out);
+    dc_->DrawImage(out.Get(), D2D1::Point2F(0.f, 0.f), D2D1::RectF(0.f, 0.f, (float)w, (float)h),
                    D2D1_INTERPOLATION_MODE_LINEAR);
-    if (e.spec.noiseOpacity > 0.f) {
-        if (ID2D1BitmapBrush* nb = NoiseBrush()) {
-            nb->SetOpacity(e.spec.noiseOpacity);
-            nb->SetTransform(D2D1::Matrix3x2F::Identity());
-            dc_->FillRectangle(D2D1::RectF(0.f, 0.f, (float)w, (float)h), nb);
-        }
-    }
+    // 噪声不烘在这张 640 宽的图里：它会被拉伸到窗口尺寸，颗粒跟着变大变糊。
+    // 由 DrawBackdrop 在最终分辨率上 1:1 铺一遍。
     const HRESULT hr = dc_->EndDraw();
     dc_->SetTarget(nullptr);
 
