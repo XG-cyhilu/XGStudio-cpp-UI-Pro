@@ -28,6 +28,10 @@ public:
 
     // 优先方向：0 下 / 1 上 / 2 右 / 3 左。放不下时自动翻到对侧。
     void SetPlacement(int dir) { placement_ = dir; }
+    // 进场方式。菜单是一整块从锚点那侧滑进来；下拉框的列表则要从横中线
+    // 向上向下同时展开，两种手感完全不同，不能共用一套。
+    enum class EnterStyle { Slide, ExpandVertical };
+    void SetEnterStyle(EnterStyle s) { enter_ = s; }
     void SetGap(float g) { gap_ = g; }
     void SetFlip(bool f) { flip_ = f; }
     // 上下摆放时是否以锚点水平中线对齐（ToolTip 要居中，菜单要左对齐）
@@ -111,6 +115,7 @@ protected:
     bool dismissOnEsc_ = true;
     bool open_ = false;
     bool closing_ = false;
+    EnterStyle enter_ = EnterStyle::Slide;
     // 进场用减速曲线（0→1），退场用加速曲线（1→0），时长短一截：
     // 关门比开门利索，这是 Fluent 的惯例，也是手感上该有的差别。
     Motion openM_;

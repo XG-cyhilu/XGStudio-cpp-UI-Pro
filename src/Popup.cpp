@@ -332,12 +332,17 @@ void PopupHost::Paint(Renderer& r, DrawList& dl) {
             p->Paint(r, dl, p->Style());
             continue;
         }
-        // 进场：整块从锚点那一侧滑进来，配合淡入。不做缩放——浮层缩放时
-        // 只有贴着锚点的那条边不动，看着像帘子从上往下拉开，而不是"滑出来"。
+        // 进场两种：菜单整块从锚点那侧滑进来；下拉框的列表绕横中线上线同时展开。
+        // 后者如果用滑动，列表就会从控件上沿往下铺，跟菜单混成一回事了。
         const Rect rc = p->rect_;
-        const bool below = rc.CY() >= p->Anchor().CY();
-        const float slide = kSlideDip * (1.f - t) * (below ? -1.f : 1.f);
-        dl.PushTranslate(0.f, slide);
+        if (p->enter_ == Popup::EnterStyle::ExpandVertical) {
+            const float sy = 0.18f + 0.82f * t;
+            dl.PushTransform(1.f, sy, Point(rc.CX(), rc.CY()));
+        } else {
+            const bool below = rc.CY() >= p->Anchor().CY();
+            const float slide = kSlideDip * (1.f - t) * (below ? -1.f : 1.f);
+            dl.PushTranslate(0.f, slide);
+        }
         dl.PushLayer((std::min)(1.f, t * 1.6f));
         p->Paint(r, dl, p->Style());
         dl.PopLayer();

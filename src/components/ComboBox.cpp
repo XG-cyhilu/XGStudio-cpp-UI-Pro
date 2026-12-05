@@ -154,6 +154,8 @@ void ComboBox::OpenDrop() {
     if (items_.empty()) return;
     if (!menu_) {
         menu_ = std::make_unique<Menu>();
+        // 下拉框的列表从横中线向上下展开，和菜单那种整块下滑不是一回事
+        menu_->SetEnterStyle(Popup::EnterStyle::ExpandVertical);
         menu_->SetCheckGlyph(check_);
         menu_->SetMinWidth(rect_.w);
         for (size_t i = 0; i < items_.size(); ++i) {
