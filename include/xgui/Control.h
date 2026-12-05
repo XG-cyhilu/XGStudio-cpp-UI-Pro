@@ -144,6 +144,9 @@ public:
     // ---- 交互 ----
     // 参与命中测试的控件返回 true；纯展示组件（Text/Divider）保持 false。
     virtual bool Interactive() const { return false; }
+    // 展开中的内联面板（建议列表这类非 PopupHost 浮层）。返回 true 时宿主应该
+    // 把它排到最后再画一遍，否则按 Add 顺序画就会被后面的兄弟控件压穿。
+    virtual bool WantsOverlay() const { return false; }
     // 光标：0 箭头 / 1 手型 / 2 文本插入
     virtual int CursorKind() const { return 0; }
     virtual void OnPointerDown(const Point&) {}

@@ -1702,9 +1702,12 @@ void Paint(const Rect& dirty) {
     // 不裁的话滚上来的控件会盖住左边的导航。
     const Rect clip(g.contentX - 12.f, 0.f, g.client.w - g.contentX + 12.f, g.client.h);
     g.dl.PushClip(clip);
-    for (Control* c : g.all) if (IsScrolled(c)) c->Paint(g.r, g.dl, c->Style());
+    // 带内联面板的控件（AutoSuggestBox 建议列表）留到最后画，否则会被排在它后面的兄弟压穿
+    for (Control* c : g.all) if (IsScrolled(c) && !c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
+    for (Control* c : g.all) if (IsScrolled(c) && c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
     g.dl.PopClip();
-    for (Control* c : g.all) if (!IsScrolled(c)) c->Paint(g.r, g.dl, c->Style());
+    for (Control* c : g.all) if (!IsScrolled(c) && !c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
+    for (Control* c : g.all) if (!IsScrolled(c) && c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
 
     // 滚动条：内容超出视口才出现，4px 宽、贴右侧
     if (g.scrollMax > 0.f) {
@@ -1727,6 +1730,11 @@ void Paint(const Rect& dirty) {
 
 // 命中：可交互的控件，或带悬停反馈的 Tag
 Control* HitAt(const Point& p) {
+    // 展开中的内联面板画在最上面，命中也要压过别人，不然点建议项会被下面的控件截走
+    for (Control* c : g.all) {
+        if (!c->WantsOverlay()) continue;
+        if (c->HitBounds().Contains(p)) return c;
+    }
     Control* best = nullptr;
     for (Control* c : g.all) {
         if (!c->HitBounds().Contains(p)) continue;
@@ -2087,10 +2095,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             // XGUI_SHOT_ARROW=1：把第一个 DropDownButton 置成展开态，核对箭头翻转
             {
                 wchar_t ab[8] = {};
-                if (GetEnvironmentVariableW(L"XGUI_SHOT_ARROW", ab, 8) > 0) {
-                    for (Control* c : g.all) {
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_ARROW", ab, 8) > 0) {                    for (Control* c : g.all) {
                         if (auto* d = dynamic_cast<DropDownButton*>(c)) {
                             d->SetExpanded(true);
+                            break;
+                        }
+                    }
+                }
+            }
+            // XGUI_SHOT_SUGGEST=1：把第一个 AutoSuggestBox 的建议面板展开，核对层级
+            {
+                wchar_t gb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SUGGEST", gb, 8) > 0) {
+                    for (Control* c : g.all) {
+                        if (auto* a = dynamic_cast<AutoSuggestBox*>(c)) {
+                            SetFocus(a);
+                            a->SetOpen(true);
                             break;
                         }
                     }

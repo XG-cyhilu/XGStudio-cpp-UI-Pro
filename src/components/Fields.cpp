@@ -173,7 +173,17 @@ Rect AutoSuggestBox::HitBounds() const {
     return Rect(rect_.x, rect_.y, rect_.w, rect_.h + gapY_ + h);
 }
 
-Rect AutoSuggestBox::DamageBounds(const Renderer&) const { return HitBounds().Inflate(4.f); }
+// 脏区必须按"面板可能占的地方"算，不能只在开着的时候算：
+// 收起的瞬间面板那块区域要重绘，否则下面被压住的控件会留一片残影。
+Rect AutoSuggestBox::DamageBounds(const Renderer&) const {
+    Rect b = rect_;
+    if (!items_.empty()) {
+        const float h = (std::min)((float)items_.size() * itemH_ + panelPad_ * 2.f,
+                                   itemH_ * 8.f + panelPad_ * 2.f);
+        b = b.Union(Rect(rect_.x, rect_.B() + gapY_, rect_.w, h));
+    }
+    return b.Inflate(4.f);
+}
 
 void AutoSuggestBox::OnStyleChanged() {
     Input::OnStyleChanged();
@@ -296,8 +306,19 @@ void AutoSuggestBox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot
     float visible = (std::min)((float)items_.size() * itemH_, itemH_ * 8.f);
     Rect panel(rect_.x, rect_.B() + gapY_, rect_.w, visible + panelPad_ * 2.f);
 
-    dl.FillRound(panel, 4.f, panelBg_);
-    dl.StrokeRound(panel, 4.f, 1.f, panelStroke_);
+    // 投影：Fluent 2 的 flyout 必须离面。参数克制一点，重了整块看着脏。
+    // 句柄懒建，同一套参数在渲染器里只烘焙一次。
+    if (shadow_ == 0xFFFFFFFFu) {
+        ShadowSpec sp;
+        sp.count = 2;
+        sp.layers[0] = ShadowLayer{ 5.f, 0.f, 2.f, Color::Black(0.12f) };
+        sp.layers[1] = ShadowLayer{ 14.f, 0.f, 6.f, Color::Black(0.13f) };
+        shadow_ = renderer.AddShadow(sp);
+    }
+    if (shadow_ != 0xFFFFFFFFu) dl.Shadow(panel, panelRadius_, shadow_);
+
+    dl.FillRound(panel, panelRadius_, panelBg_);
+    dl.StrokeRound(panel, panelRadius_, 1.f, panelStroke_);
 
     dl.PushClip(panel);
     TextSpec spec;

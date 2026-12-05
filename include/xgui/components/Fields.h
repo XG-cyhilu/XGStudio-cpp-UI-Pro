@@ -74,6 +74,14 @@ public:
     void SetOnQuery(std::function<void(const std::wstring&)> cb) { onQuery_ = std::move(cb); }
     void SetOnSubmitItem(std::function<void(const std::wstring&)> cb) { onItem_ = std::move(cb); }
     bool DropOpen() const { return open_; }
+    // 外部开合（截图核对、联动展开用）；空列表时开不出来
+    void SetOpen(bool on) {
+        open_ = on && !items_.empty();
+        hot_ = -1;
+        Invalidate();
+    }
+    // 面板开着的时候要压在所有兄弟控件上面（内联面板不是真浮层）
+    bool WantsOverlay() const override { return open_ && !items_.empty(); }
 
     void OnChar(wchar_t ch) override;
     void OnKeyDown(int vk) override;
@@ -93,8 +101,10 @@ private:
     std::vector<std::wstring> items_;
     int hot_ = -1;
     bool open_ = false;
-    float itemH_ = 32.f, panelPad_ = 4.f, gapY_ = 4.f, itemPadX_ = 10.f;
+    float itemH_ = 32.f, panelPad_ = 4.f, gapY_ = 4.f, itemPadX_ = 8.f;
+    float panelRadius_ = 8.f;
     Color panelBg_, panelStroke_, itemBg_, itemText_;
+    uint32_t shadow_ = 0xFFFFFFFFu;   // 懒建的浮层投影句柄
     uint32_t searchGlyph_ = 0;
     float iconSize_ = 16.f;
     Color iconColor_;
