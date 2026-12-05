@@ -19,7 +19,7 @@ Mica 是"一张静态图"，Acrylic 是"每帧最多一次的实时计算"。两
 用的是同一条链：
 
 ```
-backdrop（先 SOURCE_OVER 合成到不透明 fallback 上）
+backdrop（不透明底由绘制前 Clear(fallback) 提供）
   -> GaussianBlur(border = HARD, optimization = SPEED)
   -> Blend LUMINOSITY(上一步, Flood(亮度色 @ luminosityOpacity))
   -> Blend COLOR(上一步, Flood(tint 色 @ tintOpacity))
@@ -46,6 +46,8 @@ backdrop（先 SOURCE_OVER 合成到不透明 fallback 上）
 | --- | --- | --- | --- | --- |
 | Mica 浅色 | `#F3F3F3` | 0.50 | 1.00 | 见 4.1 |
 | Mica 深色 | `#202020` | 0.80 | 1.00 | 见 4.1 |
+| Mica Alt 浅色 | `#F3F3F3` | 0.35 | 1.00 | 同 Mica |
+| Mica Alt 深色 | `#202020` | 0.65 | 1.00 | 同 Mica |
 | Acrylic 浅色 | `#FCFCFC` | 0.00 | 0.85 | sigma 15 |
 | Acrylic 深色 | `#2C2C2C` | 0.15 | 0.96 | sigma 15 |
 
@@ -60,8 +62,9 @@ Blur 的换算：WinUI Composition 的 `BlurAmount` 是 DIP 半径（30），Dir
 
 ### 4.1 Mica：烘焙一次，尺寸无关
 
-1. `SPI_GETDESKWALLPAPER` 取壁纸路径 —— 解码时先缩到长边 640（WIC scaler），
-   模糊成本随之降两个数量级，视觉上没有区别（Mica 本来就看不细节）。
+1. `SPI_GETDESKWALLPAPER` 取壁纸路径，WIC 解码；缩放不另起 WIC scaler，直接给
+   `BitmapSource` 设 `D2D1_BITMAPSOURCE_PROP_SCALE`，两轴各自算到 640×360。模糊成本
+   随之降两个数量级，视觉上没有区别（Mica 本来就看不到细节）。
 2. 跑完整条链（blur + luminosity + color + noise），输出一张**固定尺寸**的位图。
 3. 绘制时 `DrawImage` 铺满客户区，缩放即可。
 
@@ -74,19 +77,22 @@ Blur 的换算：WinUI Composition 的 `BlurAmount` 是 DIP 半径（30），Dir
 重烘一次 640 长边的整条链在 1ms 以内，用户察觉不到。
 
 **Mica Alt** 与 Mica 只差一个参数：tintOpacity 调低（浅色 0.35 / 深色 0.65），
-让壁纸的色更明显，用于带选项卡的窗口。
+让壁纸的色更明显，用于带选项卡的窗口。烘焙流程完全共用 `BakeMicaLike`。
 
-**非激活态**：壁纸缩略图先过一遍饱和度 0 的 ColorMatrix，再走同一条链，得到中性灰底。
+**非激活态**：壁纸先过 `D2D1Saturation`（Saturation = 0）再进模糊，得到中性灰底。
 
-### 4.2 Acrylic：帧首一次快照
+### 4.2 Acrylic：每帧一次小快照
 
-1. `Draw` 开头，若本帧命令流里存在 `Op::Backdrop`，从 `sceneTex_` 用
-   `CopySubresourceRegion` 拷一份到快照纹理（全窗一次，固定成本）。
-2. 快照先 SOURCE_OVER 到不透明 fallback，再 `Scale 0.5 -> GaussianBlur -> 原尺寸`，
-   成本约降到四分之一。
-3. `Op::Backdrop` 执行时按控件矩形 `DrawImage` 取子区域，叠 tint 那几步已经在烘焙好的
-   effect 里，不需要每处重跑。
-4. 本帧没有 `Op::Backdrop` 就完全跳过，静止界面零成本。
+1. `Draw` 开头扫命令流，取所有 `Op::Backdrop` 面板的并集，往外扩 3σ（模糊半径）得到
+   快照矩形。扩出来的一圈是给模糊取样的，否则边缘会把窗口外的透明拉进来发黑。
+2. `snapBmp_->CopyFromBitmap(&dst, scene_, &src)` 把这一块拷进一张普通 D2D 位图。
+3. 这张位图直接当模糊输入，烘到与快照同尺寸的 `baked`：先 `Clear(fallback)`，
+   再 `DrawImage(色链)`，最后 `FillRectangle` 叠噪声。
+4. `Op::Backdrop` 执行时按 `matUnion_` 原点取子区，圆角用蒙版层裁。
+5. 本帧没有 `Op::Backdrop` 就完全跳过，静止界面零成本。
+
+成本跟面板面积成正比，与窗口大小无关，所以不需要再加降分辨率那一层。
+244×76 的 Popover 一次烘焙在 0.2ms 量级。
 
 因为 Mica 已经画进 scene，Acrylic 抓到的 backdrop 天然包含"壁纸色调 + 底下的真实内容"，
 面板边缘不会露黑。
@@ -95,8 +101,13 @@ Blur 的换算：WinUI Composition 的 `BlurAmount` 是 DIP 半径（30），Dir
 
 ## 5. 接口
 
+`include/xgui/Materials/Material.h`：
+
 ```
+enum class MaterialKind { Solid, Mica, MicaAlt, Acrylic };
+
 struct MaterialSpec {
+    MaterialKind kind = MaterialKind::Solid;
     Color tint;              // 叠加色
     float tintOpacity;       // 0.00 ~ 0.80
     Color luminosity;        // 亮度色，通常与 tint 同色
@@ -104,61 +115,85 @@ struct MaterialSpec {
     float blurSigma;         // 0 = 不糊，只叠色
     float noiseOpacity;      // 0.02
     Color fallback;          // 降级纯色
-    bool  alt;               // Mica Alt
+    float bakeWidth;         // Mica 烘焙长边
 };
-
-uint32_t Renderer::AddMaterial(const MaterialSpec&);   // 参数哈希缓存，同 AddShadow
-void     Renderer::SetBackdrop(uint32_t material);     // Mica：窗口基础层
 ```
+
+`include/xgui/Renderer.h`：
+
+```
+uint32_t AddMaterial(const MaterialSpec&);   // 参数哈希缓存，同 AddShadow
+const MaterialSpec* MaterialOf(uint32_t) const;
+void SetBackdrop(uint32_t material);         // Mica：窗口基础层
+void SetBackdropActive(bool);                // 窗口激活态，非激活去饱和
+void InvalidateMaterials();                  // 换主题/换壁纸后重烘
+```
+
+`include/xgui/DrawList.h`：
 
 ```
 // 命令层：只给 Acrylic 用，Mica 是基础层不需要命令
-dl.Backdrop(rect, radius, materialHandle, opacity);
+dl.Backdrop(rect, radius, material, opacity);
+```
 
-// 控件层：任何控件一行挂上
+`include/xgui/Popup.h`：
+
+```
+popup->SetMaterial(handle);        // 有材质时卡片只留 12% veil
+```
+
+预设工厂在各自目录，参数照第 3 节：`MicaSpec(bool dark)`、`MicaFallbackSpec(dark, desktopColor)`、
+`MicaAltSpec(bool dark)`、`AcrylicSpec(bool dark)`、`AcrylicPlainSpec(bool dark)`（blurSigma = 0）。
 control->SetMaterial("acrylic");        // 主题名
 control->SetMaterialHandle(h);          // 直接句柄
 ```
 
-主题 token：
-
-```
-material.mica.tint=#F3F3F3
-material.mica.tintOpacity=0.50
-material.mica.luminosityOpacity=1.00
-material.acrylic.tint=#FCFCFC
-material.acrylic.tintOpacity=0.00
-material.acrylic.luminosityOpacity=0.85
-material.acrylic.blur=15
-material.noise=0.02
-```
-
-深浅两套都要写，`AddMaterial` 在主题切换时重建句柄。
+主题 token 还没接：现在参数写死在 `MicaSpec()` / `AcrylicSpec()` 里，深浅两套工厂都备好了，
+等 Theme 支持深色再接 token。
 
 ## 6. 性能与降级
 
-- Mica：一张静态图，每帧最多一次纹理采样；resize 只是 dest 变。
-- Acrylic：单帧一次拷贝 + 一次模糊，与材质控件数量无关；静止时零成本。
-- 模糊失败（effect 创建不出、设备能力不足）：`AddMaterial` 返回只含 fallback 的规格，
-  界面变成纯色，但位置和圆角不变。
-- 单帧材质块超过 8 个：多出来的降级成纯色，防止有人往列表里塞几十张卡片。
-- 降级时用 CrossFade 把权重从 1 滑到 0，不要开关式切换。
+- Mica：一张静态图，每帧一次纹理采样；resize 只改 dest。
+- Acrylic：单帧一次小区域拷贝 + 一次模糊，成本跟面板面积走；静止时零成本。
+- 烘焙失败（效果建不起来、配置非法）：`Op::Backdrop` 退出时用 `spec.fallback` 画纯色，
+  位置和圆角不变，控件不会塌。
+- 单帧超过 4 个不同 tint 的面板：多出来的直接走纯色，防止有人往列表里塞几十张卡片。
+- 降级目前是开关式切换，CrossFade 还没做。
 
-## 7. 坑
+## 7. 实测踩到的坑
 
-1. 不能对 scene 自己 `CopyFromBitmap`（同资源读写），必须走 D3D 层的
-   `CopySubresourceRegion`，且不能在 `BeginDraw` 中间插。
-2. 带 alpha 的画面直接糊会跟透明混合，边缘发黑；先垫不透明 fallback。
-3. 材质套材质会互相喂模糊结果，限制同一时刻只有一层，内层要材质直接降级纯色。
-4. 噪声图别缩放，用 WRAP 平铺；缩放会让颗粒变成块。
-5. 壁纸可能是纯色（没有文件），此时直接用 `GetSysColor(COLOR_DESKTOP)` 当前景色。
+1. **D3D 纹理 + `CreateBitmapFromDxgiSurface` 造出来的位图不能喂给效果**。Mica 走
+   `BitmapSource`（WIC）没事，Acrylic 把这种位图接到 GaussianBlur 上会以
+   「图表中存在配置错误」(0x8899001E) 失败，画面全空。改用 `CopyFromBitmap` 拷到一张
+   普通 D2D 位图。
+2. **`D2D1_BITMAP_OPTIONS_CANNOT_DRAW` 在本机 `CreateBitmap` 直接失败**，快照位图得用
+   `D2D1_BITMAP_OPTIONS_NONE`。
+3. **别用 Flood + Composite 垫不透明底**。Flood 的输出范围是无限大，Composite 的输出
+   跟着变无限，模糊同样报 0x8899001E。改成烘焙时先 `Clear(fallback)`。
+4. **`DrawImage(img, point, rect, mode)` 的 rect 是"源区域"，不是目标框**。拿它铺满客户区
+   只会得到一片 1:1 的小图（第一版 Mica 就栽在这）；铺满要用
+   `DrawBitmap(dest, opacity, mode, src)`。
+5. **材质句柄要在建页面之前注册**。`AddMaterial` 写在 `Build()` 末尾时，同一个 `Build()`
+   里创建的浮层拿到的还是 `kNoMaterial`，浮层会安静地走纯色分支。
+6. 带 alpha 的画面直接糊会跟透明混合，边缘发黑；所以快照范围要往外扩 3σ。
+7. 噪声图别缩放，用 WRAP 平铺；缩放会让颗粒变成块。
+8. 壁纸可能是纯色（没有文件），此时直接用 `GetSysColor(COLOR_DESKTOP)` 当前景色。
 
-## 8. 落地顺序
+## 8. 实现现状
 
-1. `MaterialSpec` + `AddMaterial` + token（先只有纯色分支，跑通接口）
-2. Mica 烘焙 + `SetBackdrop`，画廊整窗换成 Mica，截图核对浅色/深色/非激活
-3. Acrylic 快照管线和 `Op::Backdrop`，先挂 Popover / Dialog
-4. 再放开到任意控件，补 CrossFade 降级和数量上限
+已完成（提交 `1acb4f9`、`e18e3d9`）：
+
+- `MaterialSpec` / `AddMaterial` / `MaterialOf` / `SetBackdrop` / `SetBackdropActive` /
+  `InvalidateMaterials`，句柄按参数哈希缓存
+- Mica、MicaAlt、Acrylic 三条烘焙链，共用一个 `MaterialEntry`（每个材质一套效果实例）
+- `Op::Backdrop` + 圆角蒙版 + 降级纯色 + 4 个面板预算
+- Popover 挂 Acrylic；画廊整窗 Mica；`WM_ACTIVATE` 接激活态去饱和
+
+待办：
+
+- 深色主题整套参数没跑过（库本身还没有深色主题）
+- MicaAlt 没有演示位，要等第 5 页的选项卡场景
+- CrossFade 降级没做，现在是开关式切换
 
 ## 9. 参考
 
