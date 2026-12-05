@@ -90,9 +90,10 @@ protected:
     void PaintCard(DrawList& dl, const Rect& r, float radius, const Color& bg,
                    const Color& stroke) const;
 
-    float shadowSpread_ = 15.f;
-    float shadowAlpha_ = 0.17f;
-    float shadowOffset_ = 4.f;
+    // Fluent 2 的浮层投影很收：light-dismiss 那种灰雾一大就显脏
+    float shadowSpread_ = 10.f;
+    float shadowAlpha_ = 0.11f;
+    float shadowOffset_ = 2.f;
 
     Rect anchor_;
     int placement_ = 0;

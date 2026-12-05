@@ -129,7 +129,7 @@ bool PopupHost::Open(Popup* p) {
     // 开关状态直接压在控件上，子类 Paint 读它决定箭头方向之类
     p->open_ = true;
     p->openM_.Jump(0.f);
-    p->openM_.Set(1.f, 0.16f, curves::decelerateMin);
+    p->openM_.Set(1.f, 0.167f, curves::decelerateMid);
     Relayout(p);
     if (invalidate_) {
         Rect d = p->Bounds().Inflate(40.f);
