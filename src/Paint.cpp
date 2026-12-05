@@ -303,6 +303,14 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             dc_->SetTransform(s * old);
             break;
         }
+        case Op::PushTranslate: {
+            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
+            dc_->GetTransform(&old);
+            xforms_.push_back(old);
+            D2D1_MATRIX_3X2_F t = D2D1::Matrix3x2F::Translation(k.f[0], k.f[1]);
+            dc_->SetTransform(t * old);
+            break;
+        }
         case Op::PushRotate: {
             D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
             dc_->GetTransform(&old);

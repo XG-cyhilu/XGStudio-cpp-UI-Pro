@@ -13,10 +13,11 @@ namespace xgui {
 namespace {
 // 退场比进场短：Fluent 里关门永远比开门利索，慢了就像 UI 在拖泥带水
 constexpr float kCloseSeconds = 0.10f;
-// 进场时长。原来 0.167s 配 decelerateMid（前段极快），第一帧就已经长到 94%，
-// 矮一点的菜单只剩"往下铺开"的感觉，缩放完全看不出来。改成长一点、两头都收的
-// easyEase，缩放才有过程。
-constexpr float kOpenSeconds = 0.22f;
+// 进场时长。原来 0.167s 配 decelerateMid，前段太陡，第一帧就走掉大半，
+// 观感上只剩最后一点点在动。
+constexpr float kOpenSeconds = 0.18f;
+// 滑入距离。Fluent 的浮层就是从上沿滑出十来像素，再多就成抽屉了。
+constexpr float kSlideDip = 10.f;
 }
 
 // ---------------------------------------------------------------- Popup
@@ -135,7 +136,7 @@ void PopupHost::Open(Popup* p) {
             p->closing_ = false;
             p->open_ = true;
             p->openM_.Jump(t);
-            p->openM_.Set(1.f, kOpenSeconds, curves::easyEase);
+            p->openM_.Set(1.f, kOpenSeconds, curves::decelerateMin);
             Relayout(p);
             if (invalidate_) invalidate_(p->Bounds().Inflate(40.f));
         }
@@ -152,7 +153,7 @@ void PopupHost::Open(Popup* p) {
     // 开关状态直接压在控件上，子类 Paint 读它决定箭头方向之类
     p->open_ = true;
     p->openM_.Jump(0.f);
-    p->openM_.Set(1.f, kOpenSeconds, curves::easyEase);
+    p->openM_.Set(1.f, kOpenSeconds, curves::decelerateMin);
     Relayout(p);
     if (invalidate_) {
         Rect d = p->Bounds().Inflate(40.f);
@@ -331,17 +332,12 @@ void PopupHost::Paint(Renderer& r, DrawList& dl) {
             p->Paint(r, dl, p->Style());
             continue;
         }
-        // 进场：从锚点处冒出来。绕"横中点 + 锚点所在高度"缩放到 100%，
-        // 同时整体淡入——Fluent 的浮层就是这套，比整体平移更像从控件里长出来的。
+        // 进场：整块从锚点那一侧滑进来，配合淡入。不做缩放——浮层缩放时
+        // 只有贴着锚点的那条边不动，看着像帘子从上往下拉开，而不是"滑出来"。
         const Rect rc = p->rect_;
-        float oy = (rc.h > 0.f) ? (p->Anchor().y - rc.y) / rc.h : 0.5f;
-        oy = Clampf(oy, 0.f, 1.f);
-        // 缩放幅度按高度反算：固定百分比放在矮菜单上只有十来个像素，被缓动摊掉
-        // 之后基本看不出，只剩下"从上面滑下来"。这里保证每种浮层都长出差不多 20px
-        float grow = 24.f / (std::max)(rc.h, 1.f);
-        grow = Clampf(grow, 0.10f, 0.16f);
-        const float s = (1.f - grow) + grow * t;
-        dl.PushTransform(s, s, Point(rc.CX(), rc.y + rc.h * oy));
+        const bool below = rc.CY() >= p->Anchor().CY();
+        const float slide = kSlideDip * (1.f - t) * (below ? -1.f : 1.f);
+        dl.PushTranslate(0.f, slide);
         dl.PushLayer((std::min)(1.f, t * 1.6f));
         p->Paint(r, dl, p->Style());
         dl.PopLayer();

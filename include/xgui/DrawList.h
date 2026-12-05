@@ -30,6 +30,7 @@ enum class Op : uint8_t {
     Arc,
     Bitmap,
     PushTransform,
+    PushTranslate,
     PushRotate,
     PopTransform,
 };
@@ -185,6 +186,14 @@ public:
         SetRect(k, dest);
         k.a = handle;
         k.f[4] = radius;
+        cmds.push_back(k);
+    }
+
+    // 整体平移。浮层"滑出来"用：内容一起挪，不是从一边长出来那种。
+    void PushTranslate(float dx, float dy) {
+        Cmd k;
+        k.op = Op::PushTranslate;
+        k.f[0] = dx; k.f[1] = dy;
         cmds.push_back(k);
     }
 
