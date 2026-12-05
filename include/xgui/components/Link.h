@@ -19,6 +19,11 @@ public:
 
     void SetText(std::wstring t) { text_ = std::move(t); }
     void SetOnPress(std::function<void()> cb) { onPress_ = std::move(cb); }
+    // 访问过的链接换成紫色（Fluent 的 visited 语义）
+    void SetVisited(bool on) { visited_ = on; }
+    // 前缀图标（HyperlinkButton 允许带图标）
+    void SetGlyph(uint32_t codepoint) { glyph_ = codepoint; }
+    void SetFontSize(float px) { spec_.size = px; }
 
     bool Interactive() const override { return !HasState(ControlState::Disabled); }
     int CursorKind() const override { return 1; }
@@ -33,8 +38,15 @@ private:
     TextSpec spec_;
     std::function<void()> onPress_;
 
-    Color fg_, fgHover_, fgVisited_, fgDisabled_;
+    Color fg_, fgHover_, fgVisited_, fgDisabled_, focusRing_;
     float underline_ = 1.f;
+    bool visited_ = false;
+    uint32_t glyph_ = 0;
+    float iconSize_ = 16.f;
+    float gap_ = 6.f;
+    float padH_ = 0.f;
+    float radius_ = 2.f;
+    std::wstring iconFile_;
 };
 
 } // namespace xgui

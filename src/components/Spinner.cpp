@@ -7,23 +7,6 @@
 
 namespace xgui {
 
-namespace {
-constexpr float kPi = 3.14159265358979f;
-constexpr int kSegments = 56;
-
-void Arc(DrawList& dl, Point c, float r, float fromDeg, float toDeg, float width, const Color& col) {
-    float from = fromDeg * kPi / 180.f;
-    float to = toDeg * kPi / 180.f;
-    Point prev(c.x + r * std::cos(from), c.y + r * std::sin(from));
-    for (int i = 1; i <= kSegments; ++i) {
-        float a = from + (to - from) * ((float)i / (float)kSegments);
-        Point p(c.x + r * std::cos(a), c.y + r * std::sin(a));
-        dl.Line(prev, p, width, col);
-        prev = p;
-    }
-}
-} // namespace
-
 Spinner::Spinner() : Control("spinner") {}
 
 void Spinner::OnStyleChanged() {
@@ -56,8 +39,9 @@ void Spinner::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style
     float r = (std::min)(rect_.w, rect_.h) * 0.5f - stroke_ * 0.5f;
     if (r <= 0.f) return;
 
-    if (track_.a > 0.f) Arc(dl, c, r, angle_, angle_ + 360.f, stroke_, track_);
-    Arc(dl, c, r, angle_, angle_ + sweep_, stroke_, color_);
+    // 一条真正的贝塞尔弧（渲染器里走路径几何 + 圆头），不再是 56 段折线
+    if (track_.a > 0.f) dl.Arc(c, r, 0.f, 359.9f, stroke_, track_);
+    dl.Arc(c, r, angle_, sweep_, stroke_, color_);
 }
 
 } // namespace xgui

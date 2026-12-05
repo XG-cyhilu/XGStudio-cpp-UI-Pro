@@ -7,6 +7,8 @@
 
 #include <d2d1_1helper.h>
 
+#include <cmath>
+
 namespace xgui {
 
 ID2D1Geometry* Renderer::RoundClipGeometry(const Rect& r, float radius) {
@@ -29,8 +31,68 @@ ID2D1Geometry* Renderer::RoundClipGeometry(const Rect& r, float radius) {
     return slot.Get();
 }
 
-void Renderer::PrebakeShadows(const DrawList& list) {
-    for (const Cmd& k : list.cmds) {
+ID2D1StrokeStyle* Renderer::RoundStroke() {
+    if (!roundStroke_) {
+        D2D1_STROKE_STYLE_PROPERTIES props = D2D1::StrokeStyleProperties(
+            D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
+            D2D1_LINE_JOIN_ROUND, 10.f);
+        d2dFactory_->CreateStrokeStyle(props, nullptr, 0, &roundStroke_);
+    }
+    return roundStroke_.Get();
+}
+
+ID2D1Geometry* Renderer::ArcGeometry(float radius, float fromDeg, float sweepDeg) {
+    // 量化：半径 0.5 DIP、起角 2°、扫角 2°。Spinner 一帧转几度，命中率很高。
+    int32_t rq = (int32_t)(Clampf(radius, 0.f, 4000.f) * 2.f + 0.5f);
+    int32_t aq = (int32_t)std::lround(fromDeg / 2.f);
+    int32_t sq = (int32_t)std::lround(sweepDeg / 2.f);
+    uint64_t key = ((uint64_t)(uint16_t)rq << 40) | ((uint64_t)(uint16_t)(int16_t)aq << 20) |
+                   (uint64_t)(uint16_t)(int16_t)sq;
+    auto it = arcGeoms_.find(key);
+    if (it != arcGeoms_.end()) return it->second.Get();
+    if (arcGeoms_.size() > 256) arcGeoms_.clear();
+
+    const float r = (float)rq * 0.5f;
+    const float from = ((float)aq * 2.f) * 3.14159265358979f / 180.f;
+    const float sweep = ((float)sq * 2.f);
+    // 整圈走两个半圆，单条 arc 在 360° 时起点终点重合，D2D 会画不出来
+    if (std::fabs(sweep) >= 359.f) {
+        Microsoft::WRL::ComPtr<ID2D1PathGeometry> circle;
+        if (FAILED(d2dFactory_->CreatePathGeometry(&circle))) return nullptr;
+        Microsoft::WRL::ComPtr<ID2D1GeometrySink> s;
+        if (FAILED(circle->Open(&s))) return nullptr;
+        s->BeginFigure(D2D1::Point2F(r, 0.f), D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddArc(D2D1::ArcSegment(D2D1::Point2F(-r, 0.f), D2D1::SizeF(r, r), 0.f,
+                                   D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+        s->AddArc(D2D1::ArcSegment(D2D1::Point2F(r, 0.f), D2D1::SizeF(r, r), 0.f,
+                                   D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+        s->EndFigure(D2D1_FIGURE_END_OPEN);
+        s->Close();
+        auto& slot = arcGeoms_[key];
+        slot = circle;
+        return slot.Get();
+    }
+
+    Microsoft::WRL::ComPtr<ID2D1PathGeometry> geo;
+    if (FAILED(d2dFactory_->CreatePathGeometry(&geo))) return nullptr;
+    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+    if (FAILED(geo->Open(&sink))) return nullptr;
+    const float start = from;
+    const float end = from + sweep * 3.14159265358979f / 180.f;
+    sink->BeginFigure(D2D1::Point2F(r * std::cos(start), r * std::sin(start)),
+                      D2D1_FIGURE_BEGIN_HOLLOW);
+    sink->AddArc(D2D1::ArcSegment(
+        D2D1::Point2F(r * std::cos(end), r * std::sin(end)), D2D1::SizeF(r, r), 0.f,
+        sweep >= 0.f ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+        std::fabs(sweep) > 180.f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+    sink->EndFigure(D2D1_FIGURE_END_OPEN);
+    sink->Close();
+    auto& slot = arcGeoms_[key];
+    slot = geo;
+    return slot.Get();
+}
+
+void Renderer::PrebakeShadows(const DrawList& list) {    for (const Cmd& k : list.cmds) {
         if (k.op != Op::Shadow) continue;
         Rect r(k.f[0], k.f[1], k.f[2], k.f[3]);
         GetShadow(k.a, k.f[4], r.w, r.h);
@@ -158,6 +220,18 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             if (kind == 2) dc_->PopLayer();
             else if (kind == 0) dc_->PopAxisAlignedClip();
             else dc_->PopLayer();
+            break;
+        }
+        case Op::Arc: {
+            ID2D1SolidColorBrush* b = Brush(k.color);
+            if (!b || k.f[2] <= 0.f || k.f[5] <= 0.f) break;
+            ID2D1Geometry* g = ArcGeometry(k.f[2], k.f[3], k.f[4]);
+            if (!g) break;
+            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
+            dc_->GetTransform(&old);
+            dc_->SetTransform(D2D1::Matrix3x2F::Translation(k.f[0], k.f[1]) * old);
+            dc_->DrawGeometry(g, b, k.f[5], RoundStroke());
+            dc_->SetTransform(old);
             break;
         }
         case Op::PushTransform: {

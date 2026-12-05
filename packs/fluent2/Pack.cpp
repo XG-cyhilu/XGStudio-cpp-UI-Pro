@@ -128,6 +128,48 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("spinner.speed", 540.0, P);
     theme.SetNumber("spinner.sweep", 270.0, P);
 
+    // ProgressRing / ProgressBar
+    theme.SetColor("progressring.color", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("progressring.track", Color::Hex(0x1F000000), P);
+    theme.SetNumber("progressring.size", 32.0, P);
+    theme.SetNumber("progressring.stroke", 3.0, P);
+    theme.SetColor("progressbar.color", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("progressbar.track", Color::Hex(0xFFE5E5E5), P);
+    theme.SetColor("progressbar.error", Color::Hex(0xFFC42B1C), P);
+    theme.SetNumber("progressbar.height", 3.0, P);
+    theme.SetNumber("progressbar.radius", 1.5, P);
+
+    // AppBarButton 家族（命令条）
+    theme.SetColor("appbar.bg", Color::Transparent(), P);
+    theme.SetColor("appbar.bg.hover", Color::Hex(0x0D000000), P);
+    theme.SetColor("appbar.bg.pressed", Color::Hex(0x15000000), P);
+    theme.SetColor("appbar.bg.checked", Color::Hex(0x190F6CBD), P);
+    theme.SetColor("appbar.bg.checked.hover", Color::Hex(0x290F6CBD), P);
+    theme.SetColor("appbar.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("appbar.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("appbar.fg.checked", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("appbar.focusRing", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("appbar.radius", 4.0, P);
+    theme.SetNumber("appbar.paddingH", 4.0, P);
+    theme.SetNumber("appbar.minWidth", 64.0, P);
+    theme.SetNumber("appbar.minHeight", 48.0, P);
+    theme.SetNumber("appbar.icon.size", 16.0, P);
+    theme.SetNumber("appbar.label.size", 12.0, P);
+    theme.SetNumber("appbar.label.line", 16.0, P);
+    theme.SetNumber("appbar.gap", 6.0, P);
+    theme.SetColor("appbarseparator.color", Color::Hex(0xFFC6C6C6), P);
+    theme.SetNumber("appbarseparator.thickness", 1.0, P);
+    theme.SetNumber("appbarseparator.extent", 24.0, P);
+
+    // RatingControl
+    theme.SetColor("rating.star", Color::Hex(0xFF5C5C5C), P);
+    theme.SetColor("rating.star.filled", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("rating.star.hover", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("rating.star.disabled", Color::Hex(0xFFBDBDBD), P);
+    theme.SetColor("rating.focusRing", Color::Hex(0xFF1B1B1B), P);
+    theme.SetNumber("rating.star.size", 24.0, P);
+    theme.SetNumber("rating.gap", 8.0, P);
+
     // ---- M4 输入组件 ----
     // Button 基座（secondary 语义）。变体只覆盖差异，其余回落这里
     theme.SetColor("button.bg", Color::Hex(0xFFFFFFFF), P);
@@ -175,7 +217,7 @@ void ApplyFluent2(Theme& theme) {
 
     theme.SetColor("link.fg", Color::Hex(0xFF0F6CBD), P);
     theme.SetColor("link.fg.hover", Color::Hex(0xFF115EA3), P);
-    theme.SetColor("link.fg.visited", Color::Hex(0xFF6B4FA0), P);
+    theme.SetColor("link.fg.visited", Color::Hex(0xFF8764C6), P);
     theme.SetColor("link.fg.disabled", Color::Hex(0xFFBDBDBD), P);
     theme.SetNumber("link.underline", 1.0, P);
     theme.SetNumber("link.font.size", 14.0, P);

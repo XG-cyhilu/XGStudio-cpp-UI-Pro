@@ -14,6 +14,9 @@
 #include "xgui/components/Icon.h"
 #include "xgui/components/Skeleton.h"
 #include "xgui/components/Spinner.h"
+#include "xgui/components/Progress.h"
+#include "xgui/components/AppBar.h"
+#include "xgui/components/Rating.h"
 #include "xgui/components/Tag.h"
 #include "xgui/components/Text.h"
 
@@ -80,6 +83,11 @@ struct Gallery {
     std::vector<int> hiddenBars;   // 被关掉的 MessageBar 下标（重建页面时跳过）
     bool needRebuild = false;      // 回调里不能直接 Build，控件正在执行自己的代码
     int pendingPage = -1;          // 延迟重建时要切的页（-1 = 不换页）
+    // 内容区滚动：控件都是绝对坐标，这里记一份 Build 时的原始矩形，
+    // 滚动只做整体平移，不重新走一遍布局（布局里有量字，代价不值当）。
+    float scrollY = 0.f;
+    float scrollMax = 0.f;
+    std::vector<Rect> baseRects;
 };
 
 Gallery g;
@@ -278,24 +286,40 @@ void BuildFoundation() {
     // ---- Avatar ----
     {
         y += 8.f;
-        auto* s6 = Section(L"Avatar · 40 / 32 / 24 三档，圆形与方形，底色可指定");
+        auto* s6 = Section(L"PersonPicture · 40 / 32 / 24 三档，圆形与方形；在线状态点，没人像时给图标");
         Layout(s6, L, y, W); y += 22.f;
 
         float x = L;
-        struct Av { const wchar_t* txt; float size; bool circle; uint32_t color; };
+        struct Av { const wchar_t* txt; float size; bool circle; uint32_t color; Avatar::Presence pr; };
         const Av avs[] = {
-            { L"XG", 40.f, true, 0 },
-            { L"CY", 32.f, true, 0 },
-            { L"UI", 32.f, false, 0 },
-            { L"PR", 24.f, true, 0xFF7A3E9D },
+            { L"XG", 40.f, true, 0, Avatar::Presence::Online },
+            { L"CY", 32.f, true, 0, Avatar::Presence::Away },
+            { L"UI", 32.f, false, 0, Avatar::Presence::None },
+            { L"PR", 24.f, true, 0xFF7A3E9D, Avatar::Presence::Busy },
         };
         for (const Av& a : avs) {
             auto* av = Add(new Avatar());
             av->SetInitials(a.txt);
             av->SetCircle(a.circle);
+            av->SetPresence(a.pr);
             if (a.color) av->SetColor(Color::Hex(a.color));
             av->Arrange(Rect(x, y + (40.f - a.size), a.size, a.size));
             x += a.size + 12.f;
+        }
+        // 没人像：用 person 图标占位
+        {
+            auto* av = Add(new Avatar());
+            av->SetSize(40.f);
+            av->SetIcon(62910);   // person_24_regular
+            av->SetColor(Color::Hex(0xFF6B6B6B));
+            av->Arrange(Rect(x, y, 40.f, 40.f));
+            x += 40.f + 12.f;
+            auto* av2 = Add(new Avatar());
+            av2->SetSize(40.f);
+            av2->SetIcon(62910);
+            av2->SetPresence(Avatar::Presence::Offline);
+            av2->SetColor(Color::Hex(0xFF4B6E8C));
+            av2->Arrange(Rect(x, y, 40.f, 40.f));
         }
         y += 38.f;
     }
@@ -329,7 +353,63 @@ void BuildFoundation() {
             sp->Arrange(Rect(x, y, px, px));
             x += px + 24.f;
         }
-        y += 30.f;
+        y += 30.f + 16.f;
+    }
+
+    // ---- ProgressRing / ProgressBar ----
+    {
+        auto* s9 = Section(L"ProgressRing · 不确定态弧长呼吸 + 旋转；确定态吃 Value");
+        Layout(s9, L, y, W); y += 22.f;
+
+        float x = L;
+        for (float px : { 20.f, 32.f, 48.f }) {
+            auto* ring = Add(new ProgressRing());
+            ring->SetSize(px);
+            ring->Arrange(Rect(x, y, px, px));
+            x += px + 28.f;
+        }
+        {
+            auto* d1 = Add(new ProgressRing());
+            d1->SetSize(32.f);
+            d1->SetValue(0.25f);
+            d1->Arrange(Rect(x, y, 32.f, 32.f));
+            x += 32.f + 20.f;
+            auto* d2 = Add(new ProgressRing());
+            d2->SetSize(32.f);
+            d2->SetValue(0.65f);
+            d2->Arrange(Rect(x, y, 32.f, 32.f));
+            x += 32.f + 20.f;
+            auto* d3 = Add(new ProgressRing());
+            d3->SetSize(32.f);
+            d3->SetValue(1.f);
+            d3->Arrange(Rect(x, y, 32.f, 32.f));
+        }
+        y += 48.f + 18.f;
+
+        auto* s10 = Section(L"ProgressBar · 确定 / 不确定 / 暂停 / 错误 四态");
+        Layout(s10, L, y, W); y += 22.f;
+
+        const struct { const wchar_t* label; ProgressBar::BarState st; float v; } kBars[] = {
+            { L"确定 42%", ProgressBar::BarState::Normal, 0.42f },
+            { L"不确定", ProgressBar::BarState::Indeterminate, 0.f },
+            { L"暂停", ProgressBar::BarState::Paused, 0.6f },
+            { L"错误", ProgressBar::BarState::Error, 0.6f },
+        };
+        for (const auto& it : kBars) {
+            auto* bar = Add(new ProgressBar());
+            bar->SetState(it.st);
+            bar->SetValue(it.v);
+            Size want = bar->Measure(Size{ 420.f, 40.f }, &g.r);
+            bar->Arrange(Rect(L, y + 4.f, want.w, want.h));
+
+            auto* lb = Add(new Text());
+            lb->SetRole(TypeRole::Caption1);
+            lb->SetSecondary(true);
+            lb->SetText(it.label);
+            Layout(lb, L + 436.f, y, 120.f, 16.f);
+            y += 26.f;
+        }
+        y += 6.f;
     }
 }
 
@@ -363,7 +443,7 @@ void BuildInput() {
     y += 32.f + 14.f;
 
     // ---- Link ----
-    auto* s2 = Section(L"Link · 常态 / 禁用，悬停出现下划线");
+    auto* s2 = Section(L"HyperlinkButton · 常态 / 已访问 / 带图标 / 禁用，悬停出现下划线");
     Layout(s2, L, y, W); y += 24.f;
     {
         float lx = L;
@@ -372,6 +452,20 @@ void BuildInput() {
         Size w1 = link->Measure(Size{ 240.f, 40.f }, &g.r);
         link->Arrange(Rect(lx, y, w1.w, w1.h));
         lx += w1.w + 24.f;
+
+        auto* linkV = Add(new Link());
+        linkV->SetText(L"已经访问过");
+        linkV->SetVisited(true);
+        Size wv = linkV->Measure(Size{ 240.f, 40.f }, &g.r);
+        linkV->Arrange(Rect(lx, y, wv.w, wv.h));
+        lx += wv.w + 24.f;
+
+        auto* linkI = Add(new Link());
+        linkI->SetText(L"打开 GitHub");
+        linkI->SetGlyph(63152);   // share_24_regular
+        Size wi = linkI->Measure(Size{ 240.f, 40.f }, &g.r);
+        linkI->Arrange(Rect(lx, y, wi.w, wi.h));
+        lx += wi.w + 24.f;
 
         auto* link2 = Add(new Link());
         link2->SetText(L"这个不可点");
@@ -701,7 +795,87 @@ void BuildButtons() {
             x += 32.f + 8.f;
         }
     }
-    y += 32.f + 8.f;
+    y += 32.f + 8.f + 24.f;
+
+    // ---- AppBarButton 家族 ----
+    auto* s8 = Section(L"AppBarButton · 图标在上、标签在下；分隔线切段；紧凑模式只剩图标");
+    Layout(s8, L, y, W); y += 26.f;
+    x = L;
+    {
+        auto placeBar = [](Control* c, float px, float py, float cap) {
+            Size w = c->Measure(Size{ cap, 48.f }, &g.r);
+            c->Arrange(Rect(px, py, w.w, w.h));
+            return w.w;
+        };
+        const struct { const wchar_t* label; uint32_t cp; } kBar[] = {
+            { L"新建", 61706 }, { L"编辑", 62430 }, { L"删除", 62285 }, { L"分享", 63152 },
+        };
+        for (const auto& it : kBar) {
+            auto* b = Add(new AppBarButton());
+            b->SetLabel(it.label);
+            b->SetGlyph(it.cp);
+            x += placeBar(b, x, y, 120.f) + 2.f;
+        }
+
+        auto* sep = Add(new AppBarSeparator());
+        Size sw = sep->Measure(Size{ 100.f, 20.f }, &g.r);
+        sep->Arrange(Rect(x + 4.f, y + (48.f - sw.h) * 0.5f, sw.w, sw.h));
+        x += sw.w + 12.f;
+
+        auto* at = Add(new AppBarToggleButton());
+        at->SetLabel(L"固定");
+        at->SetGlyph(62978);   // pin_24_regular
+        x += placeBar(at, x, y, 120.f) + 2.f;
+
+        auto* at2 = Add(new AppBarToggleButton());
+        at2->SetLabel(L"已固定");
+        at2->SetGlyph(62978);
+        at2->SetToggled(true);
+        x += placeBar(at2, x, y, 120.f) + 2.f;
+
+        auto* disBar = Add(new AppBarButton());
+        disBar->SetLabel(L"禁用");
+        disBar->SetGlyph(62285);
+        disBar->SetStateBit(ControlState::Disabled, true);
+        x += placeBar(disBar, x, y, 120.f) + 12.f;
+
+        auto* compact = Add(new AppBarButton());
+        compact->SetGlyph(61706);
+        compact->SetCompact(true);
+        compact->SetLabel(L"新建");
+        placeBar(compact, x, y + 4.f, 40.f);
+    }
+    y += 48.f + 24.f;
+
+    // ---- RatingControl ----
+    auto* s9 = Section(L"RatingControl · 悬停预览整排微放大，点同一颗清零，键盘左右可调");
+    Layout(s9, L, y, W); y += 26.f;
+    x = L;
+    {
+        auto* r0 = Add(new RatingControl());
+        r0->SetValue(0);
+        r0->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
+        SetTip(r0, L"未评分");
+        x += 180.f;
+
+        auto* r3 = Add(new RatingControl());
+        r3->SetValue(3);
+        r3->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
+        SetTip(r3, L"3 星");
+        x += 180.f;
+
+        auto* r5 = Add(new RatingControl());
+        r5->SetValue(5);
+        r5->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
+        SetTip(r5, L"满星");
+        x += 180.f;
+
+        auto* rDis = Add(new RatingControl());
+        rDis->SetValue(4);
+        rDis->SetStateBit(ControlState::Disabled, true);
+        rDis->Arrange(Rect(x, y + 4.f, 168.f, 24.f));
+    }
+    y += 24.f + 8.f;
 }
 
 // 第四页：字段家族
@@ -1103,12 +1277,68 @@ void Build() {
     case 4: BuildOverlay(); break;
     default: break;   // 占位页只有标题和副标题
     }
+
+    // 记下原始位置并算出可滚范围。内容控件指"在内容区里的"，左导航不算。
+    g.scrollY = 0.f;
+    g.baseRects.clear();
+    g.baseRects.reserve(g.all.size());
+    float bottom = 0.f;
+    for (Control* c : g.all) {
+        const Rect& b = c->Bounds();
+        g.baseRects.push_back(b);
+        if (b.x >= g.contentX - 1.f) bottom = (std::max)(bottom, b.B());
+    }
+    g.scrollMax = (std::max)(0.f, bottom + 24.f - g.client.B());
+}
+
+// 内容区控件（左导航之外的都算）
+inline bool IsScrolled(const Control* c) { return c->Bounds().x >= g.contentX - 1.f; }
+
+void ApplyScroll() {
+    if (g.baseRects.size() != g.all.size()) return;
+    for (size_t i = 0; i < g.all.size(); ++i) {
+        Control* c = g.all[i];
+        const Rect& b = g.baseRects[i];
+        if (b.x < g.contentX - 1.f) continue;
+        if (b.y + b.h < 0.f) continue;
+        c->Arrange(Rect(b.x, b.y - g.scrollY, b.w, b.h));
+    }
+}
+
+void ScrollTo(float y) {
+    y = Clampf(y, 0.f, g.scrollMax);
+    if (std::fabs(y - g.scrollY) < 0.01f) return;
+    g.scrollY = y;
+    ApplyScroll();
+    Paint(g.client);
 }
 
 void Paint(const Rect& dirty) {
     g.dl.Reset();
     g.dl.FillRect(g.client, kBg);
-    for (Control* c : g.all) c->Paint(g.r, g.dl, c->Style());
+
+    // 两层：内容层先画并裁到内容区，导航后画盖在上面。
+    // 不裁的话滚上来的控件会盖住左边的导航。
+    const Rect clip(g.contentX - 12.f, 0.f, g.client.w - g.contentX + 12.f, g.client.h);
+    g.dl.PushClip(clip);
+    for (Control* c : g.all) if (IsScrolled(c)) c->Paint(g.r, g.dl, c->Style());
+    g.dl.PopClip();
+    for (Control* c : g.all) if (!IsScrolled(c)) c->Paint(g.r, g.dl, c->Style());
+
+    // 滚动条：内容超出视口才出现，4px 宽、贴右侧
+    if (g.scrollMax > 0.f) {
+        const float trackTop = 96.f;
+        const float trackH = g.client.B() - trackTop - 8.f;
+        const float viewH = g.client.B() - 96.f;
+        if (trackH > 20.f) {
+            const float contentH = viewH + g.scrollMax;
+            float thumbH = (std::max)(28.f, trackH * viewH / contentH);
+            float thumbY = trackTop + (trackH - thumbH) * (g.scrollY / g.scrollMax);
+            g.dl.FillRound(Rect(g.client.R() - 10.f, thumbY, 4.f, thumbH), 2.f,
+                           Color::Black(0.22f));
+        }
+    }
+
     PopupHost::Instance().Paint(g.r, g.dl);   // 浮层永远压在最上面
     g.r.Draw(g.dl, dirty);
     g.r.Present();
@@ -1283,6 +1513,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             Paint(g.client);
             return 0;
         }
+        // 内容区滚动（导航栏上滚也照滚，符合直觉）
+        if (g.scrollMax > 0.f) ScrollTo(g.scrollY - d * 72.f);
         return 0;
     }
     case WM_KEYDOWN: {
@@ -1449,6 +1681,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             g.page = _wtoi(pageBuf);
             g.hiddenBars.clear();
             Build();
+            // XGUI_SHOT_SCROLL=n：先把内容往下滚 n DIP，用来核对长页面下半截
+            {
+                wchar_t sb[16] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SCROLL", sb, 16) > 0) {
+                    g.scrollY = Clampf((float)_wtoi(sb), 0.f, g.scrollMax);
+                    ApplyScroll();
+                }
+            }
             // XGUI_SHOT_TIP=1：把第一条提示直接挂出来，方便离线核对提示的外观
             {
                 wchar_t tb[8] = {};
@@ -1472,6 +1712,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 if (ticks < 1) ticks = 1;
             }
             for (int i = 0; i < ticks; ++i) {
+                for (Control* c : g.all) c->Tick(0.05f);
                 PopupHost::Instance().Tick(0.05f);
                 Paint(g.client);
             }
@@ -1547,6 +1788,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
 
         Rect tickDamage;
         for (Control* c : g.all) {
+            // 滚出视口的控件不该继续跑动画：ProgressRing / Spinner 是永久的，
+            // 不挡一下的话翻到下面那一页还在满帧重绘上面看不见的东西。
+            if (!c->Bounds().Intersects(g.client)) continue;
             bool moved = c->TickAnimation(dt);   // 高度过渡 + 悬停/按下淡入
             if (c->Tick(dt)) moved = true;
             if (moved) tickDamage = tickDamage.Union(c->DamageBounds(g.r).Inflate(2.f));

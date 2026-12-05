@@ -26,6 +26,7 @@ enum class Op : uint8_t {
     PopLayer,
     Line,
     Circle,
+    Arc,
     PushTransform,
     PopTransform,
 };
@@ -141,6 +142,16 @@ public:
         cmds.push_back(k);
     }
 
+    // 圆弧：从 fromDeg 起顺时针扫 sweepDeg（负数反向），圆头。0° 指向正右方。
+    void Arc(const Point& c, float radius, float fromDeg, float sweepDeg, float width, const Color& col) {
+        Cmd k;
+        k.op = Op::Arc;
+        k.f[0] = c.x; k.f[1] = c.y; k.f[2] = radius;
+        k.f[3] = fromDeg; k.f[4] = sweepDeg; k.f[5] = width;
+        k.color = col;
+        cmds.push_back(k);
+    }
+
     // 就地缩放（绕 pivot），用于浮层"从小到大"的进场。只支持等比，够用且省事。
     void PushTransform(float sx, float sy, const Point& pivot) {
         Cmd k;
@@ -169,6 +180,10 @@ public:
         if (k.op == Op::Circle) {
             float r = k.f[2] * 2.f;
             return Rect(k.f[0] - k.f[2], k.f[1] - k.f[2], r, r);
+        }
+        if (k.op == Op::Arc) {
+            float pad = k.f[2] + k.f[5];
+            return Rect(k.f[0] - pad, k.f[1] - pad, pad * 2.f, pad * 2.f);
         }
         return Rect(k.f[0], k.f[1], k.f[2], k.f[3]);
     }

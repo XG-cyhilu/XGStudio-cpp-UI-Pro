@@ -123,6 +123,10 @@ private:
     void ExecuteCmds(const DrawList& list, const Rect& clip);
     void PrebakeShadows(const DrawList& list);
     ID2D1Geometry* RoundClipGeometry(const Rect& r, float radius);
+    // 圆弧几何：以 (0,0) 为圆心，绘制时靠平移落位。半径/角度量化后缓存，
+    // Spinner 每帧只转角度，量化到 2° 就能一直命中。
+    ID2D1Geometry* ArcGeometry(float radius, float fromDeg, float sweepDeg);
+    ID2D1StrokeStyle* RoundStroke();
     bool CreateSwapchain();
     bool RecreateSize(int pixelW, int pixelH, float dpi);
     ID2D1SolidColorBrush* Brush(const Color& c);
@@ -178,6 +182,8 @@ private:
     std::vector<ShadowSpec> shadowSpecs_;
     std::unordered_map<uint64_t, ShadowEntry> shadows_;
     std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry>> clipGeoms_;
+    std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1PathGeometry>> arcGeoms_;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> roundStroke_;
     std::vector<uint32_t> clipKinds_;
     std::vector<D2D1_MATRIX_3X2_F> xforms_;   // 变换栈，供浮层进场缩放入场用
     uint64_t clock_ = 0;
