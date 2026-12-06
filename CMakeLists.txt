@@ -69,6 +69,7 @@ set(XGUI_SOURCES
     src/components/VirtualList.cpp
     src/components/VirtualStack.cpp
     src/components/StackPanel.cpp
+    src/components/SectionPage.cpp
     # 材质：数据层 + Mica / MicaAlt / Acrylic 各自的输入与烘焙
     src/Materials/Material.cpp
     src/Materials/Mica/Mica.cpp
@@ -166,3 +167,8 @@ target_compile_options(XGUIAccent PRIVATE /utf-8 /W3 /permissive-)
 add_executable(XGUIThemeCheck tools/themecheck.cpp)
 target_link_libraries(XGUIThemeCheck PRIVATE XGUI::xgui XGUI::fluent2)
 target_compile_options(XGUIThemeCheck PRIVATE /utf-8 /W3 /permissive-)
+
+# SectionPage 自检：离屏画 40 段，看实例数与布局
+add_executable(XGUISectionProbe tools/sectionprobe.cpp)
+target_link_libraries(XGUISectionProbe PRIVATE XGUI::xgui XGUI::fluent2)
+target_compile_options(XGUISectionProbe PRIVATE /utf-8 /W3 /permissive-)

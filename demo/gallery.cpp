@@ -45,6 +45,7 @@
 #include "xgui/components/VirtualList.h"
 #include "xgui/components/VirtualStack.h"
 #include "xgui/components/StackPanel.h"
+#include "xgui/components/SectionPage.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -175,6 +176,8 @@ void ApplyThemeColors() {
     g.themeDark = g.dark;
     if (g.dark) ApplyFluent2Dark(g.theme);
     else ApplyFluent2(g.theme);
+    // xml 的 <dark> 块跟着一起切，否则 xml 里钉死的浅色值会压在深色预设上
+    g.theme.SetDark(g.dark);
 }
 
 void RegisterMaterials() {
@@ -913,9 +916,22 @@ void BuildInput() {
     }
 }
 
-// 第三页：WinUI 按钮家族 + 字段家族
-void BuildButtons() {
-    float L = g.contentX, W = g.contentW, y = 108.f;
+namespace {
+// 行内占位：StackPanel 只有统一 gap，分隔线两侧要不同间距时用它填一格
+class Spacer : public Control {
+public:
+    Spacer() : Control("spacer") { A11y().role = "none"; }
+    Size Measure(const Size&, Renderer*) override { return Size{}; }
+    void Paint(Renderer&, DrawList&, const StyleSnapshot&) override {}
+};
+} // namespace
+
+// 第二页（新模型）：整页就是一个虚拟列表。
+// 8 个 section 描述完就完了，视口外的那几段连控件都不存在，
+// 滚动时靠 VirtualStack 的池来回倒手。
+void BuildButtonsSections() {
+    const float L = g.contentX, W = g.contentW;
+
     uint32_t chevron = 0, check = 0, undo = 0, redo = 0, gear = 0, sort = 0, filter = 0, download = 0;
     if (g_hasIcons) {
         g_icons.Glyph(L"chevron_down_24_regular", &chevron);
@@ -948,256 +964,252 @@ void BuildButtons() {
             g.popMenu->SetAnchor(anchor->Bounds());
             g.popMenu->Open();
         }
-        // 箭头翻转跟着开合走；关菜单时（点外面/选完）也要翻回去
         auto syncArrow = [](Control* c, bool on) {
             if (auto* d = dynamic_cast<DropDownButton*>(c)) d->SetExpanded(on);
             else if (auto* s = dynamic_cast<SplitButton*>(c)) s->SetExpanded(on);
         };
         syncArrow(anchor, !wasOpen);
-        g.popMenu->SetOnClosed([anchor] { 
+        g.popMenu->SetOnClosed([anchor] {
             if (auto* d = dynamic_cast<DropDownButton*>(anchor)) d->SetExpanded(false);
             else if (auto* s = dynamic_cast<SplitButton*>(anchor)) s->SetExpanded(false);
             g.pendingPage = -1;
-            g.dirtyAcc = g.dirtyAcc.Union(anchor->DamageBounds(g.r).Inflate(6.f));
+            // 段可能已经被回收，别去碰 anchor 的边界，整窗重绘一次最省事
+            g.dirtyAcc = g.dirtyAcc.Union(g.client);
         });
     };
-    // 量完顺手摆好，返回宽度好让下一个接着排
-    auto place = [](Control* c, float px, float py, float cap) {
-        Size w = c->Measure(Size{ cap, 40.f }, &g.r);
-        c->Arrange(Rect(px, py, w.w, w.h));
-        return w.w;
+
+    auto row = [](float gap) {
+        auto* r = new StackPanel();
+        r->SetOrientation(StackPanel::Orientation::Horizontal);
+        r->SetGap(gap);
+        return r;
     };
+    auto column = [](float gap) {
+        auto* c = new StackPanel();
+        c->SetOrientation(StackPanel::Orientation::Vertical);
+        c->SetGap(gap);
+        return c;
+    };
+    // 分隔线两边的空档：StackPanel 只有统一 gap，这里塞一个固定宽的占位
+    auto spacer = [](StackPanel* into, float w) {
+        auto* s = new Spacer();
+        into->AddChild(s);
+        into->SetChildFixedMain(s, w);
+    };
+
+    std::vector<SectionPage::Entry> secs;
 
     // ---- ToggleButton ----
-    auto* s1 = Section(L"ToggleButton · 点击切换 on/off，选中走浅主色底 + 主色描边");
-    Layout(s1, L, y, W); y += 26.f;
-    float x = L;
-    {
-        auto* tb = Add(new ToggleButton());
-        tb->SetText(L"切换");
-        x += place(tb, x, y, 200.f) + 12.f;
+    secs.push_back({ L"ToggleButton · 点击切换 on/off，选中走浅主色底 + 主色描边", L"", 104.f,
+                     [row, column, check, gear] {
+                         auto* c = column(10.f);
+                         auto* r1 = row(12.f);
+                         auto* tb = new ToggleButton();
+                         tb->SetText(L"切换");
+                         r1->AddChild(tb);
+                         auto* tbOn = new ToggleButton();
+                         tbOn->SetText(L"已选中");
+                         tbOn->SetToggled(true);
+                         r1->AddChild(tbOn);
+                         auto* tbDis = new ToggleButton();
+                         tbDis->SetText(L"禁用");
+                         tbDis->SetStateBit(ControlState::Disabled, true);
+                         r1->AddChild(tbDis);
+                         auto* tbDisOn = new ToggleButton();
+                         tbDisOn->SetText(L"禁用已选");
+                         tbDisOn->SetToggled(true);
+                         tbDisOn->SetStateBit(ControlState::Disabled, true);
+                         r1->AddChild(tbDisOn);
+                         c->AddChild(r1);
 
-        auto* tbOn = Add(new ToggleButton());
-        tbOn->SetText(L"已选中");
-        tbOn->SetToggled(true);
-        x += place(tbOn, x, y, 200.f) + 12.f;
-
-        auto* tbDis = Add(new ToggleButton());
-        tbDis->SetText(L"禁用");
-        tbDis->SetStateBit(ControlState::Disabled, true);
-        x += place(tbDis, x, y, 200.f) + 12.f;
-
-        auto* tbDisOn = Add(new ToggleButton());
-        tbDisOn->SetText(L"禁用已选");
-        tbDisOn->SetToggled(true);
-        tbDisOn->SetStateBit(ControlState::Disabled, true);
-        place(tbDisOn, x, y, 200.f);
-    }
-    y += 32.f + 10.f;
-    x = L;
-    {
-        auto* tbIcon = Add(new ToggleButton());
-        tbIcon->SetGlyph(check);
-        tbIcon->SetText(L"同步");
-        tbIcon->SetToggled(true);
-        x += place(tbIcon, x, y, 240.f) + 12.f;
-
-        // 纯图标：直接给 32×32，内容自然居中
-        auto* tbSquare = Add(new ToggleButton());
-        tbSquare->SetGlyph(gear);
-        Size sq = tbSquare->Measure(Size{ 200.f, 40.f }, &g.r);
-        tbSquare->Arrange(Rect(x, y, 32.f, sq.h));
-        SetTip(tbSquare, L"纯图标 ToggleButton");
-        x += 32.f + 12.f;
-
-        auto* tbLong = Add(new ToggleButton());
-        tbLong->SetText(L"点我看选中动画");
-        tbLong->SetToggled(true);
-        place(tbLong, x, y, 260.f);
-    }
-    y += 32.f + 24.f;
+                         auto* r2 = row(12.f);
+                         auto* tbIcon = new ToggleButton();
+                         tbIcon->SetGlyph(check);
+                         tbIcon->SetText(L"同步");
+                         tbIcon->SetToggled(true);
+                         r2->AddChild(tbIcon);
+                         auto* tbSquare = new ToggleButton();
+                         tbSquare->SetGlyph(gear);
+                         r2->AddChild(tbSquare);
+                         r2->SetChildFixedMain(tbSquare, 32.f);
+                         SetTip(tbSquare, L"纯图标 ToggleButton");
+                         auto* tbLong = new ToggleButton();
+                         tbLong->SetText(L"点我看选中动画");
+                         tbLong->SetToggled(true);
+                         r2->AddChild(tbLong);
+                         c->AddChild(r2);
+                         return c;
+                     } });
 
     // ---- RepeatButton ----
-    auto* s2 = Section(L"RepeatButton · 按住 600ms 后每 60ms 连发，适合 +/- 计数");
-    Layout(s2, L, y, W); y += 26.f;
-    {
-        auto* rb = Add(new RepeatButton());
-        rb->SetText(L"按住 +10  →  0");
-        rb->SetOnPress([rb]() {
-            static int n = 0;
-            n += 10;
-            wchar_t buf[64];
-            swprintf_s(buf, L"按住 +10  →  %d", n);
-            rb->SetText(buf);
-            rb->Invalidate();
-        });
-        place(rb, L, y, 260.f);
-    }
-    y += 32.f + 24.f;
+    secs.push_back({ L"RepeatButton · 按住 600ms 后每 60ms 连发，适合 +/- 计数", L"", 56.f,
+                     [row] {
+                         auto* r = row(12.f);
+                         auto* rb = new RepeatButton();
+                         rb->SetText(L"按住 +10  →  0");
+                         // 计数放控件外面：段被回收再建回来时不该接着上一轮的数字
+                         auto n = std::make_shared<int>(0);
+                         rb->SetOnPress([rb, n] {
+                             *n += 10;
+                             wchar_t buf[64];
+                             swprintf_s(buf, L"按住 +10  →  %d", *n);
+                             rb->SetText(buf);
+                             rb->Invalidate();
+                         });
+                         r->AddChild(rb);
+                         return r;
+                     } });
 
     // ---- DropDownButton ----
-    auto* s3 = Section(L"DropDownButton · 箭头贴右侧，点开直接弹菜单");
-    Layout(s3, L, y, W); y += 26.f;
-    x = L;
-    {
-        auto* dd = Add(new DropDownButton());
-        dd->SetText(L"排序方式");
-        dd->SetArrowGlyph(chevron);
-        dd->SetOnPress([openMenu, dd] { openMenu(dd); });
-        x += place(dd, x, y, 220.f) + 12.f;
-
-        auto* ddIcon = Add(new DropDownButton());
-        ddIcon->SetGlyph(filter);
-        ddIcon->SetText(L"筛选");
-        ddIcon->SetArrowGlyph(chevron);
-        ddIcon->SetOnPress([openMenu, ddIcon] { openMenu(ddIcon); });
-        x += place(ddIcon, x, y, 220.f) + 12.f;
-
-        auto* ddDis = Add(new DropDownButton());
-        ddDis->SetText(L"禁用");
-        ddDis->SetArrowGlyph(chevron);
-        ddDis->SetStateBit(ControlState::Disabled, true);
-        place(ddDis, x, y, 220.f);
-    }
-    y += 32.f + 24.f;
+    secs.push_back({ L"DropDownButton · 箭头贴右侧，点开直接弹菜单", L"", 56.f,
+                     [row, chevron, filter, openMenu] {
+                         auto* r = row(12.f);
+                         auto* dd = new DropDownButton();
+                         dd->SetText(L"排序方式");
+                         dd->SetArrowGlyph(chevron);
+                         dd->SetOnPress([openMenu, dd] { openMenu(dd); });
+                         r->AddChild(dd);
+                         auto* ddIcon = new DropDownButton();
+                         ddIcon->SetGlyph(filter);
+                         ddIcon->SetText(L"筛选");
+                         ddIcon->SetArrowGlyph(chevron);
+                         ddIcon->SetOnPress([openMenu, ddIcon] { openMenu(ddIcon); });
+                         r->AddChild(ddIcon);
+                         auto* ddDis = new DropDownButton();
+                         ddDis->SetText(L"禁用");
+                         ddDis->SetArrowGlyph(chevron);
+                         ddDis->SetStateBit(ControlState::Disabled, true);
+                         r->AddChild(ddDis);
+                         return r;
+                     } });
 
     // ---- SplitButton ----
-    auto* s4 = Section(L"SplitButton · 主段执行、下拉段弹菜单，两段各自响应悬停");
-    Layout(s4, L, y, W); y += 26.f;
-    x = L;
-    {
-        auto* sp = Add(new SplitButton());
-        sp->SetText(L"拆分按钮");
-        sp->SetArrowGlyph(chevron);
-        sp->SetOnPress([] { OutputDebugStringW(L"split main\n"); });
-        sp->SetOnDrop([openMenu, sp] { openMenu(sp); });
-        x += place(sp, x, y, 260.f) + 12.f;
-
-        auto* spIcon = Add(new SplitButton());
-        spIcon->SetGlyph(download);
-        spIcon->SetText(L"导出");
-        spIcon->SetArrowGlyph(chevron);
-        spIcon->SetOnPress([] { OutputDebugStringW(L"split export\n"); });
-        spIcon->SetOnDrop([openMenu, spIcon] { openMenu(spIcon); });
-        x += place(spIcon, x, y, 260.f) + 12.f;
-
-        auto* spDis = Add(new SplitButton());
-        spDis->SetText(L"禁用");
-        spDis->SetArrowGlyph(chevron);
-        spDis->SetStateBit(ControlState::Disabled, true);
-        place(spDis, x, y, 260.f);
-    }
-    y += 32.f + 24.f;
+    secs.push_back({ L"SplitButton · 主段执行、下拉段弹菜单，两段各自响应悬停", L"", 56.f,
+                     [row, chevron, download, openMenu] {
+                         auto* r = row(12.f);
+                         auto* sp = new SplitButton();
+                         sp->SetText(L"拆分按钮");
+                         sp->SetArrowGlyph(chevron);
+                         sp->SetOnPress([] { OutputDebugStringW(L"split main\n"); });
+                         sp->SetOnDrop([openMenu, sp] { openMenu(sp); });
+                         r->AddChild(sp);
+                         auto* spIcon = new SplitButton();
+                         spIcon->SetGlyph(download);
+                         spIcon->SetText(L"导出");
+                         spIcon->SetArrowGlyph(chevron);
+                         spIcon->SetOnPress([] { OutputDebugStringW(L"split export\n"); });
+                         spIcon->SetOnDrop([openMenu, spIcon] { openMenu(spIcon); });
+                         r->AddChild(spIcon);
+                         auto* spDis = new SplitButton();
+                         spDis->SetText(L"禁用");
+                         spDis->SetArrowGlyph(chevron);
+                         spDis->SetStateBit(ControlState::Disabled, true);
+                         r->AddChild(spDis);
+                         return r;
+                     } });
 
     // ---- ToggleSplitButton ----
-    auto* s5 = Section(L"ToggleSplitButton · 下拉段切换选中，图标在「勾 / 箭头」之间互换");
-    Layout(s5, L, y, W); y += 26.f;
-    x = L;
-    {
-        auto* ts = Add(new ToggleSplitButton());
-        ts->SetText(L"自动保存");
-        ts->SetArrowGlyph(chevron);
-        ts->SetCheckGlyph(check);
-        x += place(ts, x, y, 280.f) + 12.f;
-
-        auto* tsOn = Add(new ToggleSplitButton());
-        tsOn->SetText(L"自动保存（已开）");
-        tsOn->SetArrowGlyph(chevron);
-        tsOn->SetCheckGlyph(check);
-        tsOn->SetToggled(true);
-        place(tsOn, x, y, 300.f);
-    }
-    y += 32.f + 24.f;
+    secs.push_back({ L"ToggleSplitButton · 下拉段切换选中，图标在「勾 / 箭头」之间互换", L"", 56.f,
+                     [row, chevron, check] {
+                         auto* r = row(12.f);
+                         auto* ts = new ToggleSplitButton();
+                         ts->SetText(L"自动保存");
+                         ts->SetArrowGlyph(chevron);
+                         ts->SetCheckGlyph(check);
+                         r->AddChild(ts);
+                         auto* tsOn = new ToggleSplitButton();
+                         tsOn->SetText(L"自动保存（已开）");
+                         tsOn->SetArrowGlyph(chevron);
+                         tsOn->SetCheckGlyph(check);
+                         tsOn->SetToggled(true);
+                         r->AddChild(tsOn);
+                         return r;
+                     } });
 
     // ---- 变体 ----
-    auto* s6 = Section(L"变体 · Primary / Secondary / Subtle / Transparent");
-    Layout(s6, L, y, W); y += 26.f;
-    x = L;
-    {
-        const struct { const char* v; const wchar_t* t; } kV[] = {
-            { "primary", L"主按钮" }, { "secondary", L"次按钮" },
-            { "subtle", L"轻按钮" }, { "transparent", L"透明按钮" },
-        };
-        for (const auto& it : kV) {
-            auto* b = Add(new Button());
-            b->SetText(it.t);
-            b->SetVariant(it.v);
-            if (it.v[0] == 's' && it.v[1] == 'e') g.probeBtn = b;
-            if (it.v[0] == 'p' && it.v[1] == 'r') g.probePrimary = b;
-            x += place(b, x, y, 200.f) + 12.f;
-        }
-    }
-    y += 32.f + 24.f;
+    secs.push_back({ L"变体 · Primary / Secondary / Subtle / Transparent", L"", 56.f,
+                     [row] {
+                         auto* r = row(12.f);
+                         const struct { const char* v; const wchar_t* t; } kV[] = {
+                             { "primary", L"主按钮" }, { "secondary", L"次按钮" },
+                             { "subtle", L"轻按钮" }, { "transparent", L"透明按钮" },
+                         };
+                         for (const auto& it : kV) {
+                             auto* b = new Button();
+                             b->SetText(it.t);
+                             b->SetVariant(it.v);
+                             if (it.v[0] == 's' && it.v[1] == 'e') g.probeBtn = b;
+                             if (it.v[0] == 'p' && it.v[1] == 'r') g.probePrimary = b;
+                             r->AddChild(b);
+                         }
+                         return r;
+                     } });
 
     // ---- 纯图标按钮 ----
-    auto* s7 = Section(L"纯图标按钮 · 32×32 方形，图标居中");
-    Layout(s7, L, y, W); y += 26.f;
-    x = L;
-    {
-        const struct { uint32_t cp; const wchar_t* tip; } kIco[] = {
-            { undo, L"撤销" }, { redo, L"重做" }, { gear, L"设置" }, { filter, L"筛选" },
-        };
-        for (const auto& it : kIco) {
-            auto* b = Add(new Button());
-            b->SetGlyph(it.cp);
-            b->SetVariant("subtle");
-            Size w = b->Measure(Size{ 200.f, 40.f }, &g.r);
-            b->Arrange(Rect(x, y, 32.f, w.h));
-            SetTip(b, it.tip);
-            x += 32.f + 8.f;
-        }
-    }
-    y += 32.f + 8.f + 24.f;
+    secs.push_back({ L"纯图标按钮 · 32×32 方形，图标居中", L"", 44.f,
+                     [row, undo, redo, gear, filter] {
+                         auto* r = row(8.f);
+                         const struct { uint32_t cp; const wchar_t* tip; } kIco[] = {
+                             { undo, L"撤销" }, { redo, L"重做" }, { gear, L"设置" }, { filter, L"筛选" },
+                         };
+                         for (const auto& it : kIco) {
+                             auto* b = new Button();
+                             b->SetGlyph(it.cp);
+                             b->SetVariant("subtle");
+                             r->AddChild(b);
+                             r->SetChildFixedMain(b, 32.f);
+                             SetTip(b, it.tip);
+                         }
+                         return r;
+                     } });
 
     // ---- AppBarButton 家族 ----
-    auto* s8 = Section(L"AppBarButton · 图标在上、标签在下；分隔线切段；紧凑模式只剩图标");
-    Layout(s8, L, y, W); y += 26.f;
-    x = L;
-    {
-        auto placeBar = [](Control* c, float px, float py, float cap) {
-            Size w = c->Measure(Size{ cap, 48.f }, &g.r);
-            c->Arrange(Rect(px, py, w.w, w.h));
-            return w.w;
-        };
-        const struct { const wchar_t* label; uint32_t cp; } kBar[] = {
-            { L"新建", 61706 }, { L"编辑", 62430 }, { L"删除", 62285 }, { L"分享", 63152 },
-        };
-        for (const auto& it : kBar) {
-            auto* b = Add(new AppBarButton());
-            b->SetLabel(it.label);
-            b->SetGlyph(it.cp);
-            x += placeBar(b, x, y, 120.f) + 2.f;
-        }
+    secs.push_back({ L"AppBarButton · 图标在上、标签在下；分隔线切段；紧凑模式只剩图标", L"", 64.f,
+                     [row, spacer] {
+                         auto* r = row(2.f);
+                         const struct { const wchar_t* label; uint32_t cp; } kBar[] = {
+                             { L"新建", 61706 }, { L"编辑", 62430 }, { L"删除", 62285 }, { L"分享", 63152 },
+                         };
+                         for (const auto& it : kBar) {
+                             auto* b = new AppBarButton();
+                             b->SetLabel(it.label);
+                             b->SetGlyph(it.cp);
+                             r->AddChild(b);
+                         }
+                         spacer(r, 8.f);
+                         auto* sep = new AppBarSeparator();
+                         r->AddChild(sep);
+                         r->SetChildCrossCenter(sep);
+                         spacer(r, 10.f);
+                         auto* at = new AppBarToggleButton();
+                         at->SetLabel(L"固定");
+                         at->SetGlyph(62978);
+                         r->AddChild(at);
+                         auto* at2 = new AppBarToggleButton();
+                         at2->SetLabel(L"已固定");
+                         at2->SetGlyph(62978);
+                         at2->SetToggled(true);
+                         r->AddChild(at2);
+                         auto* disBar = new AppBarButton();
+                         disBar->SetLabel(L"禁用");
+                         disBar->SetGlyph(62285);
+                         disBar->SetStateBit(ControlState::Disabled, true);
+                         r->AddChild(disBar);
+                         spacer(r, 10.f);
+                         auto* compact = new AppBarButton();
+                         compact->SetGlyph(61706);
+                         compact->SetCompact(true);
+                         compact->SetLabel(L"新建");
+                         r->AddChild(compact);
+                         return r;
+                     } });
 
-        auto* sep = Add(new AppBarSeparator());
-        Size sw = sep->Measure(Size{ 100.f, 20.f }, &g.r);
-        sep->Arrange(Rect(x + 4.f, y + (48.f - sw.h) * 0.5f, sw.w, sw.h));
-        x += sw.w + 12.f;
-
-        auto* at = Add(new AppBarToggleButton());
-        at->SetLabel(L"固定");
-        at->SetGlyph(62978);   // pin_24_regular
-        x += placeBar(at, x, y, 120.f) + 2.f;
-
-        auto* at2 = Add(new AppBarToggleButton());
-        at2->SetLabel(L"已固定");
-        at2->SetGlyph(62978);
-        at2->SetToggled(true);
-        x += placeBar(at2, x, y, 120.f) + 2.f;
-
-        auto* disBar = Add(new AppBarButton());
-        disBar->SetLabel(L"禁用");
-        disBar->SetGlyph(62285);
-        disBar->SetStateBit(ControlState::Disabled, true);
-        x += placeBar(disBar, x, y, 120.f) + 12.f;
-
-        auto* compact = Add(new AppBarButton());
-        compact->SetGlyph(61706);
-        compact->SetCompact(true);
-        compact->SetLabel(L"新建");
-        placeBar(compact, x, y + 4.f, 40.f);
-    }
-    y += 48.f + 24.f;
+    auto* page = Add(new SectionPage());
+    page->Arrange(Rect(L, 108.f, W, (std::max)(120.f, g.client.B() - 108.f - 8.f)));
+    // 这一页自己就是滚动容器，宿主的整页滚动必须放过它
+    g.pinned.push_back(page);
+    page->SetGap(26.f);
+    page->SetSections(std::move(secs));
 }
 
 // 第四页：字段家族
@@ -2118,7 +2130,7 @@ void Build() {
     switch (g.page) {
     case 0: BuildFoundation(); break;
     case 1: BuildInput(); break;
-    case 2: BuildButtons(); break;
+    case 2: BuildButtonsSections(); break;
     case 3: BuildFields(); break;
     case 4: BuildOverlay(); break;
     case 6: BuildLists(); break;
@@ -2136,6 +2148,8 @@ void Build() {
     for (Control* c : g.all) {
         const Rect& b = c->Bounds();
         g.baseRects.push_back(b);
+        // 自己会滚的容器（SectionPage / ScrollView）不参与宿主的总高度
+        if (std::find(g.pinned.begin(), g.pinned.end(), c) != g.pinned.end()) continue;
         if (b.x >= g.contentX - 1.f) bottom = (std::max)(bottom, b.B());
     }
     g.scrollMax = (std::max)(0.f, bottom + 24.f - g.client.B());
@@ -2584,6 +2598,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 g.r.SetBackdropActive(!inactive);
             }
             Build();
+            // XGUI_SHOT_SWITCH=dark|light：先按当前外观建一页，再真的切一次主题并重建。
+            // 截图路径原本在 Build 之前就把外观定死了，走不到"点设置页开关"那条路，
+            // 深色切换的崩溃只能靠这个复现。
+            {
+                wchar_t sb[16] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SWITCH", sb, 16) > 0) {
+                    g.dark = (wcscmp(sb, L"dark") == 0);
+                    ApplyThemeColors();
+                    RegisterMaterials();
+                    Build();
+                }
+            }
             // XGUI_SHOT_SUGGEST=1：展开建议面板。放在滚动之前，才能验证"展开后再滚"的行为
             {
                 wchar_t gb[8] = {};
@@ -2826,3 +2852,4 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     CoUninitialize();
     return 0;
 }
+

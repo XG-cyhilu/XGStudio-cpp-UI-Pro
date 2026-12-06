@@ -196,6 +196,21 @@ void Theme::WarnCodeShadowingXml(const std::string& name) {
     if (warn_) warn_("token \"" + name + "\" 已由代码声明，xml 中的值被忽略");
 }
 
+void Theme::SetDark(bool dark) {
+    if (dark_ == dark) return;
+    dark_ = dark;
+    ++version_;
+    cache_.reset();
+}
+
+void Theme::StoreDark(const std::string& name, const TokenValue& v) {
+    Slot& slot = slots_[name];
+    slot.darkValue = v;
+    slot.hasDark = true;
+    ++version_;
+    cache_.reset();
+}
+
 void Theme::SetNumber(const char* name, double v, Origin o) {
     if (!name) return;
     TokenValue tv;
@@ -240,6 +255,11 @@ void Theme::Rebuild() const {
     cache->version = version_;
     cache->table.reserve(slots_.size());
     for (const auto& kv : slots_) {
+        // 深色优先：<dark> 块 > 代码 > 浅色 xml > 预设
+        if (dark_ && kv.second.hasDark) {
+            cache->table.emplace(kv.first, kv.second.darkValue);
+            continue;
+        }
         Origin o = HighestOrigin(kv.second.has);
         if (o == Origin::None) continue;
         cache->table.emplace(kv.first, kv.second.value[(int)o]);
@@ -270,6 +290,10 @@ Origin Theme::OriginOf(const std::string& name) const {
 const TokenValue* Theme::Lookup(const std::string& name, Origin* origin) const {
     auto it = slots_.find(name);
     if (it == slots_.end()) return nullptr;
+    if (dark_ && it->second.hasDark) {
+        if (origin) *origin = Origin::Xml;
+        return &it->second.darkValue;
+    }
     Origin o = Origin::None;
     for (int i = 3; i >= 1; --i) {
         if (it->second.has[i]) { o = (Origin)i; break; }
@@ -339,6 +363,10 @@ void Theme::ForEach(
     std::sort(names.begin(), names.end());
     for (const std::string& n : names) {
         const Slot& slot = slots_.at(n);
+        if (dark_ && slot.hasDark) {
+            fn(n, Origin::Xml, slot.darkValue);
+            continue;
+        }
         Origin o = HighestOrigin(slot.has);
         fn(n, o, slot.value[(int)o]);
     }
@@ -347,6 +375,8 @@ void Theme::ClearXml() {
     for (auto& kv : slots_) {
         kv.second.has[(int)Origin::Xml] = false;
         kv.second.value[(int)Origin::Xml] = TokenValue();
+        kv.second.hasDark = false;
+        kv.second.darkValue = TokenValue();
     }
     ++version_;
     cache_.reset();
@@ -369,6 +399,7 @@ public:
         }
 
         std::vector<std::string> groups;
+        bool inDark = false;   // <dark> 块：深色专用值
         size_t i = 0;
         while (true) {
             size_t lt = s.find('<', i);
@@ -420,6 +451,8 @@ public:
                     } else {
                         groups.pop_back();
                     }
+                } else if (tag == "dark") {
+                    inDark = false;
                 }
                 continue;
             }
@@ -435,6 +468,11 @@ public:
             if (tag == "group") {
                 const std::string* name = FindAttr(attrs, "name");
                 if (!selfClose) groups.push_back(name ? *name : std::string());
+                continue;
+            }
+
+            if (tag == "dark") {
+                if (!selfClose) inDark = true;
                 continue;
             }
 
@@ -462,6 +500,12 @@ public:
             std::for_each(type.begin(), type.end(), [](char& ch) { ch = (char)std::tolower((unsigned char)ch); });
             if (type.empty()) type = InferType(*value);
 
+            auto put = [&](const TokenValue& tv) {
+                if (inDark) theme.StoreDark(full, tv);
+                else theme.Store(full, tv, Origin::Xml);
+            };
+
+            TokenValue tv;
             if (type == "number" || type == "float" || type == "numeric") {
                 double d = 0.0;
                 if (!ParseDouble(*value, &d)) {
@@ -469,7 +513,9 @@ public:
                     ok = false;
                     continue;
                 }
-                theme.SetNumber(full.c_str(), d, Origin::Xml);
+                tv.type = TokenType::Number;
+                tv.number = d;
+                put(tv);
             } else if (type == "color" || type == "colour") {
                 Color col;
                 if (!ParseColor(value->c_str(), &col)) {
@@ -477,7 +523,9 @@ public:
                     ok = false;
                     continue;
                 }
-                theme.SetColor(full.c_str(), col, Origin::Xml);
+                tv.type = TokenType::Color;
+                tv.color = col;
+                put(tv);
             } else if (type == "bool" || type == "boolean") {
                 std::string v = *value;
                 std::for_each(v.begin(), v.end(), [](char& ch) { ch = (char)std::tolower((unsigned char)ch); });
@@ -486,9 +534,13 @@ public:
                     ok = false;
                     continue;
                 }
-                theme.SetBool(full.c_str(), v == "true", Origin::Xml);
+                tv.type = TokenType::Bool;
+                tv.boolean = (v == "true");
+                put(tv);
             } else if (type == "string" || type == "text") {
-                theme.SetText(full.c_str(), ToWide(*value).c_str(), Origin::Xml);
+                tv.type = TokenType::Text;
+                tv.text = ToWide(*value);
+                put(tv);
             } else {
                 errs->push_back("token \"" + full + "\" 无法识别类型：" + type);
                 ok = false;

@@ -14,6 +14,7 @@
 #include "xgui/Control.h"
 
 #include <unordered_map>
+#include <unordered_set>
 
 namespace xgui {
 
@@ -33,6 +34,17 @@ public:
     void SetPadding(const Insets& in) { pad_ = in; }
     // 背景卡片：圆角 + surface.overlay 填充 + 可选 1px 描边
     void SetCard(bool on, float radius = 8.f) { card_ = on; radius_ = radius; }
+    // 钉死某个子控件的**主轴**尺寸（水平时是宽，垂直时是高）。
+    // 图标按钮那种"内容宽不等于它该占的宽"的格子靠这个。
+    void SetChildFixedMain(Control* c, float v) {
+        if (c) fixedMain_[c] = v;
+        Invalidate();
+    }
+    // 交叉轴上居中（水平排列时的分隔线、图标按钮）。默认贴顶。
+    void SetChildCrossCenter(Control* c) {
+        if (c) crossCenter_.insert(c);
+        Invalidate();
+    }
 
     Size Measure(const Size& available, Renderer* renderer) override;
     void Arrange(const Rect& r) override;
@@ -71,6 +83,10 @@ private:
     float contentW_ = 0.f;
     // 上一次 Measure 的每项期望尺寸：Arrange 不再重新量（没有 Renderer 时量字不准）
     std::unordered_map<Control*, Size> desired_;
+    // 被钉死主轴尺寸的子控件
+    std::unordered_map<Control*, float> fixedMain_;
+    // 交叉轴居中的子控件
+    std::unordered_set<Control*> crossCenter_;
     // 深层命中：指针当前在哪个子控件上 / 按下的是谁
     Control* hoverChild_ = nullptr;
     Control* pressedChild_ = nullptr;

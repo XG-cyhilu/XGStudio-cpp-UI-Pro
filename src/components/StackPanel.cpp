@@ -44,11 +44,13 @@ Size StackPanel::Measure(const Size& available, Renderer* renderer) {
     int n = 0;
     for (Control* c : Children()) {
         const Size s = ChildMeasure(c, available, renderer);
+        const auto fit = fixedMain_.find(c);
+        const bool fixed = fit != fixedMain_.end();
         if (orient_ == Orientation::Vertical) {
-            main += s.h;
+            main += fixed ? fit->second : s.h;
             cross = (std::max)(cross, s.w);
         } else {
-            main += s.w;
+            main += fixed ? fit->second : s.w;
             cross = (std::max)(cross, s.h);
         }
         ++n;
@@ -80,13 +82,17 @@ void StackPanel::Arrange(const Rect& r) {
     float x = r.x + pad_.l;
     for (Control* c : Children()) {
         const Size s = ChildMeasure(c, avail, nullptr);
+        const auto fit = fixedMain_.find(c);
         if (orient_ == Orientation::Vertical) {
-            const float h = (std::max)(s.h, 0.f);
+            const float h = fit != fixedMain_.end() ? fit->second : (std::max)(s.h, 0.f);
             c->Arrange(Rect(x, y, innerW, h));
             y += h + gap_;
         } else {
-            const float w = (std::max)(s.w, 0.f);
-            c->Arrange(Rect(x, y, w, innerH));
+            const float w = fit != fixedMain_.end() ? fit->second : (std::max)(s.w, 0.f);
+            // 交叉轴不再硬撑：行高由最高的子控件决定，矮的（分隔线）自己居中或贴顶
+            const float ch = (std::min)((std::max)(s.h, 0.f), innerH);
+            const float cy = crossCenter_.count(c) ? y + (innerH - ch) * 0.5f : y;
+            c->Arrange(Rect(x, cy, w, ch));
             x += w + gap_;
         }
     }

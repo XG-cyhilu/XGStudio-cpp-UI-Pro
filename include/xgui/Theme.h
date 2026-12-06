@@ -79,6 +79,12 @@ public:
     Origin OriginOf(const std::string& name) const;
     size_t Count() const { return slots_.size(); }
 
+    // ---- 深浅 ----
+    // xml 里可以写 <dark> 块放深色专用值：切到深色时它盖住浅色 xml，切回来自动失效。
+    // 预设层（Origin::Preset）不参与这个开关，深浅两套预设由调用方自己重铺。
+    void SetDark(bool dark);
+    bool Dark() const { return dark_; }
+
     // ---- xml 层 ----
     // utf8 文本。replace=true 会先清空旧的 xml 层。
     bool LoadXml(const std::string& utf8, std::string* err = nullptr, bool replace = true);
@@ -103,6 +109,9 @@ private:
         // 每个来源一份值，互不覆盖，取值时取最高优先级的那份。
         TokenValue value[4];   // 下标即 Origin
         bool has[4] = { false, false, false, false };
+        // <dark> 块：属于 xml 层，但只在 Theme::Dark() 为真时参与取值。
+        TokenValue darkValue;
+        bool hasDark = false;
     };
 
     struct TableCache {
@@ -112,6 +121,7 @@ private:
 
     const TokenValue* Lookup(const std::string& name, Origin* origin) const;
     void Store(const std::string& name, const TokenValue& v, Origin o);
+    void StoreDark(const std::string& name, const TokenValue& v);
     void WarnCodeShadowingXml(const std::string& name);
     void Rebuild() const;    // 重建扁平表（在版本变化后按需调用）
     const TokenTable& ResolvedTable() const;
@@ -119,6 +129,7 @@ private:
     std::unordered_map<std::string, Slot> slots_;
     mutable std::shared_ptr<const TableCache> cache_;
     mutable uint32_t version_ = 1;
+    bool dark_ = false;
     std::unordered_set<std::string> warned_;
     std::wstring xmlPath_;
     WarnFn warn_;

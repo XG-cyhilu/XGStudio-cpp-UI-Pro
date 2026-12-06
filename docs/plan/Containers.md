@@ -193,7 +193,37 @@ item 里的按钮要能点，靠的是**逐层转发**：
 - 水平方向的 `Measure` **必须返回自身内容高**，不能把调用方给的 `1e6`
   原样还回去——还回去父容器会以为这一行有无限高，整块被撑爆（踩过）。
 
-## 6. token
+## 6. SectionPage：把一页描述成 section 数组
+
+`SectionPage` = `ScrollView` + `VirtualStack`。整页内容写成 `Entry` 数组，
+滚出视口的节连控件都不存在。
+
+```cpp
+auto* page = Add(new SectionPage());
+page->Arrange(Rect(L, 108.f, W, h));
+g.pinned.push_back(page);          // 自己滚，不跟宿主的总滚动
+page->SetSections({
+    { L"段标题", L"段说明", 92.f, [] { return new Button(); } },
+});
+```
+
+- 每节 = 标题 + 可选说明 + 一块内容。内容坐标从 (0,0) 起、宽度吃满可用宽、
+  高度自己量，可以是任意控件树（一行按钮、一张卡片、再嵌一个列表）。
+- 滑出视口的节进池，再滑回来会**重新跑一遍 build**。壳（`SectionBlock`）复用，
+  内容不保留状态：按钮文本、复选框的勾都会复位。需要跨回收保持的状态要放在
+  `build` 外面（画廊 RepeatButton 用 `shared_ptr<int>` 就是这个原因）。
+- `Entry::estimate` 只影响未实测前的排布与滚动条长度，进场后立刻被实测高替换，
+  前缀和会重算并把新高度推给 `ScrollView`。
+- 段内控件用 `new` 而不是画廊的 `Add()`：它们不能进 `g.all`，否则会被宿主
+  当成整页控件再摆一次（见坑 6）。
+- 迁移成本就是"把 `Section(...) + y 累加` 拆成数组"。第 2 页按钮家族是样板，
+  8 段一条数组，段内用 `StackPanel` 横排。
+
+自检：`XGUISectionProbe`（`tools/sectionprobe.cpp`）不建窗口，离屏画 40 段，
+输出 `live=N first=A last=B`。40 段时 `live` 恒为 7-8；哪天它跟着段数一起长，
+就是回收坏了。
+
+## 7. token
 
 浅色 / 深色两套都写在 `packs/fluent2/Pack.cpp`：
 
@@ -209,7 +239,7 @@ item 里的按钮要能点，靠的是**逐层转发**：
 注意 `item.selected` 在深色下比 `item.hover` **更暗**（`#292929` < `#2E2E2E`），
 这是 Fluent 的规矩：选中是给底色"压下去"，不是提亮。
 
-## 7. 坑
+## 8. 坑
 
 1. `far` 是 `windows.h` 里的宏。局部变量叫 `far` 会在 `size_t far = 0;` 处
    报 `C2513`，紧接着一串看不懂的语法错误。用 `victim`。
@@ -231,15 +261,28 @@ item 里的按钮要能点，靠的是**逐层转发**：
    `VirtualStack` 用 `AttachDeep()` 递归挂。
 8. 深层控件的**动画要逐层 Tick**。`StackPanel` / `VirtualStack` / `ScrollView`
    都要在 `Tick` 里推子控件，不然复选框的勾、嵌套列表的平滑滚动永远是第一帧。
+9. 给组件起名避开宿主里的辅助函数名。`SectionPage` 里本来叫 `Section`，
+   和画廊的 `Section(const wchar_t*)` 撞了：类型名优先于函数名，整个文件里
+   所有 `Section(L"…")` 全部失效，报出来却是 `Popover::SetContent`、
+   `std::find` 之类的无关错误。改叫 `Entry`。
+10. `ScrollView::Arrange` 用的是上一次 `Measure` 的 `contentH_`。宿主习惯
+   "先 Arrange 再 SetSections"，那一遍内容高还是 0，内层列表被摆成零高、
+   `Viewport()` 为空，`live` 直接是 0。`SetSections` 末尾必须重新 Measure
+   再 Arrange 一次。
+11. `ScrollView::SetContent` 里的 `AttachTheme(GetTheme())` 发生在构造期，
+   那时候宿主还没挂主题，拿到的是 `nullptr`。构造完再 `SetContent` 的子列表
+   必须在宿主挂上主题后补一次（`SectionPage::SetSections` 里补了）。
 
-## 8. 还没做
+## 9. 还没做
 
 - 横向滚动（`scrollbar` 目前只有竖向）。
 - 键盘导航（方向键换选中、Home/End、PageUp/PageDown）。
 - 多选（Ctrl/Shift）与拖拽排序。
 - `VirtualStack` 往上滚时的锚点补偿（见 5.2），现在只会小幅跳一下。
-- `Grid` / `WrapPanel`：`StackPanel` 只解决了一维。真要"每页都是虚拟列表"，
-  页面模型得从"绝对坐标一堆控件"换成"section 数组 + 每个 section 的高度"。
+- `Grid` / `WrapPanel`：`StackPanel` 只解决了一维。
+- 其余 9 页还没迁到 `SectionPage`，现在是"第 2 页新模型 + 其他页旧模型"并存。
+  迁移顺序建议：设置页 -> 字段家族 -> 基础组件（页越长收益越大）。
+- `SectionPage` 还没有"按节搜索/锚点定位"（`ScrollToSection` 只到项，不到段内）。
 - `GridView` / `ItemsRepeater`：等 `Layout` 抽象，共用同一套槽位池。
 - `ScrollView` 的滚动条自动隐藏：现在是"悬停出现、离开消失"，Fluent 还有
   "滚完 3 秒自动淡出"，需要宿主级计时器。
