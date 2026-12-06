@@ -131,6 +131,11 @@ public:
         uint32_t bakedShadows = 0;   // 本次新烘焙的阴影数
         uint32_t dirtyRects = 0;
         double lastCpuMs = 0.0;
+        double backdropMs = 0.0;   // 其中材质底（Mica 全屏位图 + 噪点）那一段
+        double cmdsMs = 0.0;       // 其中命令执行那一段
+        double preMs = 0.0;        // 其中阴影烘焙 + 材质准备
+        double endDrawMs = 0.0;    // 其中 EndDraw（提交 GPU）那一段
+        uint32_t cmdsSkipped = 0;  // 被脏区剔除、没提交给 D2D 的命令数
         long lastHr = 0;
         uint64_t frames = 0;
     };
@@ -162,7 +167,7 @@ private:
     bool CreateDevices();
     bool CreateScene();
     void ExecuteCmds(const DrawList& list, const Rect& clip);
-    void PrebakeShadows(const DrawList& list);
+    void PrebakeShadows(const DrawList& list, const Rect& clip);
     // 材质：建效果链 / 烘焙 / 帧首调度 / 铺底
     bool BuildMaterialEffects(MaterialEntry& e);
     bool BakeMaterial(uint32_t id);

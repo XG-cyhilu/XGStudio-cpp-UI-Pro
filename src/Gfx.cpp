@@ -294,10 +294,13 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
     if (clip.Empty()) return;
 
     // 阴影烘焙要切渲染目标，必须在 BeginDraw 之前完成
-    PrebakeShadows(list);
+    auto tp0 = std::chrono::steady_clock::now();
+    PrebakeShadows(list, clip);
     // 材质同理：Mica 只在脏了才烘，Acrylic 每帧重烘一次（内容变了）。
     // 顺序也重要——Acrylic 的快照必须是"本帧之前"的画面。
     PrepareFrameMaterials(list);
+    auto tp1 = std::chrono::steady_clock::now();
+    stats_.preMs = std::chrono::duration<double, std::milli>(tp1 - tp0).count();
 
     dc_->SetTarget(scene_.Get());
     dc_->BeginDraw();
@@ -307,13 +310,22 @@ void Renderer::Draw(const DrawList& list, const Rect& dirty) {
     dc_->PushAxisAlignedClip(clip.D2D(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
     // 窗口底：Mica 铺在脏区下面，Acrylic 才糊得到它
+    auto tb0 = std::chrono::steady_clock::now();
     DrawBackdrop(clip);
+    auto tb1 = std::chrono::steady_clock::now();
+    stats_.backdropMs = std::chrono::duration<double, std::milli>(tb1 - tb0).count();
 
+    auto tc0 = std::chrono::steady_clock::now();
     ExecuteCmds(list, clip);
+    auto tc1 = std::chrono::steady_clock::now();
+    stats_.cmdsMs = std::chrono::duration<double, std::milli>(tc1 - tc0).count();
 
     dc_->PopAxisAlignedClip();
+    auto te0 = std::chrono::steady_clock::now();
     stats_.lastHr = (long)dc_->EndDraw();
     dc_->SetTarget(nullptr);
+    auto te1 = std::chrono::steady_clock::now();
+    stats_.endDrawMs = std::chrono::duration<double, std::milli>(te1 - te0).count();
 
     // 脏区只作记录（绘制本身已经限量）；上屏是整帧拷贝
     if (fullDirty_) {

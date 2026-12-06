@@ -175,8 +175,10 @@ uint32_t Renderer::AddText(const std::wstring& text, const TextSpec& spec, float
     IDWriteTextFormat* fmt = Format(spec);
     if (!fmt) return 0xFFFFFFFFu;
 
-    // 上限保护：文本频繁变化（比如 FPS 数字）时不至于把缓存撑爆
-    if (layouts_.size() > 2048) {
+    // 上限保护：文本频繁变化（比如 FPS 数字）时不至于把缓存撑爆。
+    // 门槛给高一点——清一次就是下一帧所有文本重新 CreateTextLayout，
+    // 那是几十毫秒的尖峰，比多占几 MB 严重得多。
+    if (layouts_.size() > 8192) {
         layouts_.clear();
         textIds_.clear();
         textKeys_.clear();

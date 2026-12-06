@@ -127,9 +127,12 @@ const Renderer::ShadowEntry* Renderer::BakeShadow(uint32_t specId, const ShadowS
     dc_->EndDraw();
     dc_->SetTarget(nullptr);
 
-    if (shadows_.size() >= 96) {
-        // 简单的 LRU 淘汰：干掉最久没用的 16 个
-        for (int n = 0; n < 16 && !shadows_.empty(); ++n) {
+    // 缓存够大才敢留着：画廊一页几十个卡片，每个尺寸一份阴影位图。
+    // 上限太低的话滚一遍回来就全被淘汰，接着就是几十毫秒的重新烘焙——
+    // 那正是"滚起来一顿"的来源。
+    if (shadows_.size() >= 320) {
+        // 简单 LRU 淘汰：按最久没用来一批清掉 1/4，别一次一个地扫全表
+        for (int n = 0; n < 80 && !shadows_.empty(); ++n) {
             uint64_t oldestKey = 0;
             uint64_t oldestTick = ~0ull;
             for (const auto& kv : shadows_) {

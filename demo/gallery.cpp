@@ -96,6 +96,7 @@ struct Gallery {
     // 内容区滚动：控件都是绝对坐标，这里记一份 Build 时的原始矩形，
     // 滚动只做整体平移，不重新走一遍布局（布局里有量字，代价不值当）。
     float scrollY = 0.f;
+    float scrollTarget = 0.f;      // 平滑滚动追的目标，主循环按帧逼近
     float scrollMax = 0.f;
     std::vector<Rect> baseRects;
     // 页头不跟着滚：标题和副标题是"这个页面是什么"的定位锚，滚走就找不着北了
@@ -2147,6 +2148,7 @@ void Build() {
 
     // 记下原始位置并算出可滚范围。内容控件指"在内容区里的"，左导航不算。
     g.scrollY = 0.f;
+    g.scrollTarget = 0.f;
     g.baseRects.clear();
     g.baseRects.reserve(g.all.size());
     float bottom = 0.f;
@@ -2180,7 +2182,7 @@ void ApplyScroll() {
 
 void ScrollTo(float y) {
     y = Clampf(y, 0.f, g.scrollMax);
-    if (std::fabs(y - g.scrollY) < 0.01f) return;
+    if (std::fabs(y - g.scrollTarget) < 0.01f) return;
     // 真浮层（ComboBox 下拉、Menu、Popover、Dialog）按屏幕坐标摆位，跟不上内容滚动。
     // 现在只有两个选择：跟着滚，或者滚一下就去掉。浮层跟着滚要么错位要么得重算锚点，
     // 这里统一"滚了就收起"——先关再滚，免得关的时候按旧坐标重绘一次。
@@ -2189,9 +2191,9 @@ void ScrollTo(float y) {
     g.tipTarget = nullptr;
     // 用带退场动画的版本：浮层是缩小淡出的，不是"啪"一下没了
     PopupHost::Instance().CloseAllAnimated();
-    g.scrollY = y;
-    ApplyScroll();
-    Paint(g.client);
+    // 只记目标，实际位移由主循环按 60fps 追。滚轮一次 72 DIP 直接瞬移的话，
+    // 眼睛看到的是"跳一格"，那就是"卡"的来源；追帧之后是滑过去的。
+    g.scrollTarget = y;
 }
 
 void Paint(const Rect& dirty) {
@@ -2206,12 +2208,22 @@ void Paint(const Rect& dirty) {
     const Rect clip(g.contentX - 12.f, 92.f, g.client.w - g.contentX + 12.f, g.client.h - 92.f);
     g.dl.PushClip(clip);
     // 带内联面板的控件（AutoSuggestBox 建议列表）留到最后画，否则会被排在它后面的兄弟压穿
-    for (Control* c : g.all) if (IsScrolled(c) && !c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
-    for (Control* c : g.all) if (IsScrolled(c) && c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
+    // 脏区外的控件直接跳过：不生成命令、不做文本布局。局部刷新（悬停、按下、
+    // 只滚内容区）时这一层能省掉大部分控件。
+    auto paintPass = [&](bool scrolled, bool overlayOnly) {
+        for (Control* c : g.all) {
+            if (IsScrolled(c) != scrolled) continue;
+            if (c->WantsOverlay() != overlayOnly) continue;
+            if (!c->DamageBounds(g.r).Intersects(dirty)) continue;
+            c->Paint(g.r, g.dl, c->Style());
+        }
+    };
+    paintPass(true, false);
+    paintPass(true, true);
     g.dl.PopClip();
     // 页头与左导航不参与滚动，也不吃内容层的裁剪
-    for (Control* c : g.all) if (!IsScrolled(c) && !c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
-    for (Control* c : g.all) if (!IsScrolled(c) && c->WantsOverlay()) c->Paint(g.r, g.dl, c->Style());
+    paintPass(false, false);
+    paintPass(false, true);
 
     // 滚动条：内容超出视口才出现，4px 宽、贴右侧
     if (g.scrollMax > 0.f) {
@@ -2421,8 +2433,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (Control* hit = HitAt(wp)) {
             if (hit->OnWheel(wp, d)) { Paint(g.client); return 0; }
         }
-        // 内容区滚动（导航栏上滚也照滚，符合直觉）
-        if (g.scrollMax > 0.f) ScrollTo(g.scrollY - d * 72.f);
+        // 内容区滚动（导航栏上滚也照滚，符合直觉）。基准取 target 不是当前值：
+        // 平滑追帧时连滚几格才不会被"还没追上的距离"吃掉
+        if (g.scrollMax > 0.f) ScrollTo(g.scrollTarget - d * 72.f);
         return 0;
     }
     case WM_KEYDOWN: {
@@ -2578,7 +2591,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
 
     Build();
     Paint(g.client);
-    ShowWindow(hwnd, SW_SHOW);
+    // XGUI_SHOT_HIDDEN=1：连 ShowWindow 都不做。窗口建出来但不显示，
+    // 桌面不会闪一下，帧耗时照样能测（绘制在显示之前就已经跑过一帧了）。
+    {
+        wchar_t hb[8] = {};
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_HIDDEN", hb, 8) == 0) ShowWindow(hwnd, SW_SHOW);
+    }
 
     // 无干扰截图模式：XGUI_SHOT_PAGE=5 XGUI_SHOT_FILE=out.png
     // 不抢前台焦点、直接跑一帧存 PNG 就退出，省得反复用真实鼠标点窗口。
@@ -2740,9 +2758,38 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 int n = 0;
                 if (GetEnvironmentVariableW(L"XGUI_SHOT_BENCH", bb, 16) > 0) n = _wtoi(bb);
                 if (n > 0) {
+                    // XGUI_SHOT_BENCH_SCROLL=1：每帧都换一个滚动位置（±9 DIP 来回），
+                    // 测的是"一直在滚"的帧耗时，比静止重绘更接近真实体感
+                    bool scrollBench = false;
+                    {
+                        wchar_t sb[8] = {};
+                        scrollBench = GetEnvironmentVariableW(L"XGUI_SHOT_BENCH_SCROLL", sb, 8) > 0;
+                    }
+                    auto* scrollPage =
+                        g.pinned.empty() ? nullptr : dynamic_cast<ScrollView*>(g.pinned.front());
+                    const int contentLen =
+                        (int)(g.scrollMax > 0.f
+                                  ? g.scrollMax
+                                  : (scrollPage ? scrollPage->MaxOffset() : 0.f));
                     g.skipPresent = true;
-                    double sum = 0.0, worst = 0.0;
+                    double sum = 0.0, worst = 0.0, drawSum = 0.0;
+                    double backSum = 0.0, cmdsSumMs = 0.0, preSum = 0.0, endSum = 0.0;
+                    uint64_t cmdSum = 0, skipSum = 0;
                     for (int i = 0; i < n; ++i) {
+                        if (scrollBench && contentLen > 0) {
+                            // 三角波来回滚，避免一直同一方向到底就停住
+                            const int period = contentLen * 2;
+                            int pos = (i * 9) % period;
+                            if (pos > contentLen) pos = period - pos;
+                            if (g.scrollMax > 0.f) {
+                                g.scrollY = (float)pos;
+                                g.scrollTarget = g.scrollY;
+                                ApplyScroll();
+                            } else if (scrollPage) {
+                                scrollPage->ScrollTo((float)pos);
+                            }
+                        }
+                        g.r.ResetFrameStats();
                         const auto t0 = std::chrono::high_resolution_clock::now();
                         Paint(g.client);
                         const auto t1 = std::chrono::high_resolution_clock::now();
@@ -2750,6 +2797,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                             std::chrono::duration<double, std::milli>(t1 - t0).count();
                         sum += ms;
                         if (ms > worst) worst = ms;
+                        const auto& st = g.r.GetStats();
+                        drawSum += st.lastCpuMs;
+                        backSum += st.backdropMs;
+                        cmdsSumMs += st.cmdsMs;
+                        preSum += st.preMs;
+                        endSum += st.endDrawMs;
+                        cmdSum += st.drawCalls;
+                        skipSum += st.cmdsSkipped;
                     }
                     g.skipPresent = false;
                     wchar_t out[MAX_PATH] = {};
@@ -2757,9 +2812,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                         wcscpy_s(out, L".bench.txt");
                     FILE* f = nullptr;
                     if (_wfopen_s(&f, out, L"w") == 0 && f) {
-                        wchar_t line[192];
-                        swprintf_s(line, L"page=%d controls=%d frames=%d avg=%.3fms worst=%.3fms\n",
-                                   g.page, (int)g.all.size(), n, sum / n, worst);
+                        wchar_t line[320];
+                        // avg = Paint 全程；draw = Renderer::Draw 那一段（真实 D2D 开销）
+                        // backdrop = 其中 Mica 底；cmds = 其中命令执行；build = 控件遍历 + 生成命令
+                        swprintf_s(line,
+                                   L"page=%d controls=%d frames=%d avg=%.3fms worst=%.3fms "
+                                   L"draw=%.3fms build=%.3fms backdrop=%.3fms execcmds=%.3fms "
+                                   L"pre=%.3fms enddraw=%.3fms cmds=%.0f skipped=%.0f\n",
+                                   g.page, (int)g.all.size(), n, sum / n, worst, drawSum / n,
+                                   sum / n - drawSum / n, backSum / n, cmdsSumMs / n, preSum / n,
+                                   endSum / n, (double)cmdSum / n, (double)skipSum / n);
                         fputws(line, f);
                         fclose(f);
                     }
@@ -2789,6 +2851,24 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
         }
         if (!running) break;
 
+        auto now = std::chrono::steady_clock::now();
+        float dt = std::chrono::duration<float>(now - last).count();
+        last = now;
+        if (dt > 0.1f) dt = 0.1f;   // 卡了一下别让动画一帧跳到终点
+
+        // 平滑滚动：指数逼近目标（时间常数 50ms，快起慢收），一帧走掉大半
+        if (std::fabs(g.scrollY - g.scrollTarget) > 0.15f) {
+            const float k = 1.f - std::exp(-dt / 0.05f);
+            float next = g.scrollY + (g.scrollTarget - g.scrollY) * k;
+            if (std::fabs(next - g.scrollTarget) <= 0.4f) next = g.scrollTarget;
+            g.scrollY = next;
+            ApplyScroll();
+            // 只脏内容区（含右侧滚动条）：页头和左导航不跟着滚
+            g.dirtyAcc = g.dirtyAcc.Union(Rect(g.contentX - 12.f, 92.f,
+                                              g.client.w - g.contentX + 12.f,
+                                              g.client.h - 92.f));
+        }
+
         if (g.needRebuild) {
             g.needRebuild = false;
             if (g.pendingPage >= 0) {
@@ -2803,10 +2883,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             g.dirtyAcc = Rect();
             Paint(d);
         }
-
-        auto now = std::chrono::steady_clock::now();
-        float dt = std::chrono::duration<float>(now - last).count();
-        last = now;
 
         // 用真实光标位置校正悬停状态。鼠标不动的时候收不到 WM_MOUSEMOVE，
         // 而系统可能补发一个假的 WM_MOUSELEAVE，光靠消息会让 hover 半路掉色。
@@ -2851,7 +2927,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             if (!d.Empty()) Paint(d);
         }
 
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, tickDamage.Empty() ? 32 : 1, QS_ALLINPUT);
+        MsgWaitForMultipleObjects(0, nullptr, FALSE,
+                                  (tickDamage.Empty() && std::fabs(g.scrollY - g.scrollTarget) < 0.2f)
+                                      ? 32
+                                      : 4,
+                                  QS_ALLINPUT);
     }
 
     CoUninitialize();

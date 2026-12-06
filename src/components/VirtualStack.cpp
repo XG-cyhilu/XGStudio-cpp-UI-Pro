@@ -207,9 +207,11 @@ void VirtualStack::LayoutWindow(Renderer* renderer, bool) {
     for (int i = first; i < last; ++i) {
         Control* c = EnsureItem(i, rect_.w, renderer);
         if (!c) break;
-        if (renderer) {
+        // 只在"没实测过"的时候量。量一次就记下来，后面每帧直接按记住的高度摆；
+        // 每帧把 8 个块连同里面的按钮文字重新量一遍，正是滚起来发涩的来源。
+        if (renderer && heights_[(size_t)i] <= 0.f) {
             const Size want = c->Measure(Size{ rect_.w, 1e6f }, renderer);
-            if (want.h > 0.f && std::fabs(want.h - heights_[(size_t)i]) > 0.5f) {
+            if (want.h > 0.f) {
                 heights_[(size_t)i] = want.h;
                 heightsChanged = true;
             }

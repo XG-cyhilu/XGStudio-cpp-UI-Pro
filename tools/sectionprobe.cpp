@@ -13,6 +13,8 @@
 #include "xgui/components/StackPanel.h"
 #include "xgui/components/VirtualStack.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -93,6 +95,30 @@ int wmain() {
         const float by = liveBtn->Bounds().y;
         wprintf(L"anchor delta=%.0f (expect %.0f) %s\n", by - sy, page.Offset(),
                 std::fabs((by - sy) - page.Offset()) < 0.5f ? L"ok" : L"BAD");
+    }
+
+    // 帧耗时：固定在中段跑，paint（布局 + 提交命令）与 draw（D2D 光栅）分开统计。
+    // 单看平均值会被系统抖动带偏，这里取中位数。
+    {
+        std::vector<double> paintMs, drawMs;
+        for (int i = 0; i < 300; ++i) {
+            DrawList dl;
+            dl.FillRect(Rect(0.f, 0.f, 1080.f, 760.f), Color::Hex(0xFFF3F3F3));
+            const auto t0 = std::chrono::high_resolution_clock::now();
+            page.Paint(r, dl, page.Style());
+            const auto t1 = std::chrono::high_resolution_clock::now();
+            r.Draw(dl, r.ClientRect());
+            const auto t2 = std::chrono::high_resolution_clock::now();
+            paintMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+            drawMs.push_back(std::chrono::duration<double, std::milli>(t2 - t1).count());
+        }
+        auto median = [](std::vector<double>& v) {
+            std::sort(v.begin(), v.end());
+            return v[v.size() / 2];
+        };
+        wprintf(L"bench frames=300 paint p50=%.3fms  draw p50=%.3fms  draw worst=%.3fms\n",
+                median(paintMs), median(drawMs),
+                *std::max_element(drawMs.begin(), drawMs.end()));
     }
 
     page.ScrollTo(page.MaxOffset());

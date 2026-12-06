@@ -104,10 +104,14 @@ ID2D1Geometry* Renderer::ArcGeometry(float radius, float fromDeg, float sweepDeg
     return slot.Get();
 }
 
-void Renderer::PrebakeShadows(const DrawList& list) {
-    for (const Cmd& k : list.cmds) {
+void Renderer::PrebakeShadows(const DrawList& list, const Rect& clip) {
+    for (size_t i = 0; i < list.cmds.size(); ++i) {
+        const Cmd& k = list.cmds[i];
         if (k.op != Op::Shadow) continue;
         Rect r(k.f[0], k.f[1], k.f[2], k.f[3]);
+        // 脏区外的阴影不烘：烘焙要切渲染目标 + 跑高斯模糊，一次几毫秒，
+        // 宁可等它真进视口再烘
+        if (!r.Inflate(32.f).Intersects(clip)) continue;
         GetShadow(k.a, k.f[4], r.w, r.h);
     }
 }
@@ -115,7 +119,33 @@ void Renderer::PrebakeShadows(const DrawList& list) {
 void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
     clipKinds_.clear();
 
-    for (const Cmd& k : list.cmds) {
+    for (size_t i = 0; i < list.cmds.size(); ++i) {
+        const Cmd& k = list.cmds[i];
+        // 脏区剔除：命令包围盒和脏区不相交就别提交给 D2D 了。裁剪栈命令必须照样
+        // 执行，否则 Pop 配对乱掉；其余命令跳过一个是一个——局部刷新（悬停、按下、
+        // 滚动只在内容区）时，绝大部分命令其实都落在脏区外面。
+        switch (k.op) {
+        case Op::PushClip:
+        case Op::PushClipRound:
+        case Op::PopClip:
+        case Op::PushLayer:
+        case Op::PopLayer:
+        case Op::PushTransform:
+        case Op::PushTranslate:
+        case Op::PushRotate:
+        case Op::PopTransform:
+            break;
+        default: {
+            Rect bb = list.Bounds(i);
+            // 阴影位图比矩形本身大一圈（模糊半径 + 位移），留够余量免得起硬边
+            bb = bb.Inflate(k.op == Op::Shadow ? 32.f : 2.f);
+            if (!bb.Intersects(clip)) {
+                stats_.cmdsSkipped++;
+                continue;
+            }
+            break;
+        }
+        }
         stats_.drawCalls++;
         switch (k.op) {
         case Op::FillRect: {
