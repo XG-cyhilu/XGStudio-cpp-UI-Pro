@@ -110,8 +110,11 @@ Point ScrollView::ToContent(const Point& p) const {
 
 void ScrollView::ScrollTo(float y) {
     const float maxOff = MaxOffset();
-    offset_ = Clampf(y, 0.f, maxOff);
-    target_ = offset_;
+    const float next = Clampf(y, 0.f, maxOff);
+    const bool moved = std::fabs(next - offset_) > 0.01f;
+    offset_ = next;
+    target_ = next;
+    if (moved && onScroll_) onScroll_();
     Invalidate();
 }
 
@@ -145,6 +148,7 @@ bool ScrollView::Tick(float dt) {
         const float k = 1.f - std::exp(-dt / kSmoothTau);
         offset_ += (target_ - offset_) * k;
         if (std::fabs(target_ - offset_) < 0.4f) offset_ = target_;
+        if (onScroll_) onScroll_();
         moved = true;
     }
     // 滚动条显隐

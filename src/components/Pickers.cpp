@@ -349,7 +349,7 @@ void TimePicker::OpenFlyout() {
             Invalidate();
         });
     }
-    flyout_->SetAnchor(rect_);
+    flyout_->SetAnchor(ScreenBounds());
     flyout_->SetValue(hour_, minute_);
     flyout_->Open();
     SetStateBit(ControlState::Focused, true);
@@ -709,7 +709,7 @@ void DatePicker::OpenFlyout() {
             Invalidate();
         });
     }
-    flyout_->SetAnchor(rect_);
+    flyout_->SetAnchor(ScreenBounds());
     flyout_->SetDate(year_, month_, day_);
     flyout_->Open();
     SetStateBit(ControlState::Focused, true);
@@ -913,7 +913,7 @@ void ColorPicker::OpenFlyout() {
             Invalidate();
         });
     }
-    flyout_->SetAnchor(rect_);
+    flyout_->SetAnchor(ScreenBounds());
     flyout_->SetColor(color_);
     flyout_->Open();
     SetStateBit(ControlState::Focused, true);
@@ -935,3 +935,4 @@ void ColorPicker::OnActivate() {
 }
 
 } // namespace xgui
+

@@ -13,6 +13,7 @@
 #include "xgui/components/StackPanel.h"
 #include "xgui/components/VirtualStack.h"
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -74,6 +75,25 @@ int wmain() {
     page.ScrollTo(620.f);
     frame(L"section-mid.png");
     wprintf(L"mid   live=%d first=%d last=%d\n", page.LiveCount(), page.FirstVisible(), page.LastVisible());
+
+    // 浮层锚点：滚了之后，控件的内容坐标不变，屏幕坐标必须跟着上移同样多。
+    // 现场找第一个还在树上的按钮，别缓存指针（块会被回收重绑）。
+    Control* liveBtn = nullptr;
+    {
+        std::vector<Control*> stack{ &page };
+        while (!stack.empty() && !liveBtn) {
+            Control* c = stack.back();
+            stack.pop_back();
+            if (dynamic_cast<Button*>(c)) { liveBtn = c; break; }
+            for (Control* k : c->Children()) stack.push_back(k);
+        }
+    }
+    if (liveBtn) {
+        const float sy = liveBtn->ScreenBounds().y;
+        const float by = liveBtn->Bounds().y;
+        wprintf(L"anchor delta=%.0f (expect %.0f) %s\n", by - sy, page.Offset(),
+                std::fabs((by - sy) - page.Offset()) < 0.5f ? L"ok" : L"BAD");
+    }
 
     page.ScrollTo(page.MaxOffset());
     frame(L"section-end.png");

@@ -179,7 +179,7 @@ void ComboBox::OpenDrop() {
     for (size_t i = 0; i < items_.size(); ++i) menu_->SetChecked(i, (int)i == selected_);
 
     menu_->SetOwner(this);
-    menu_->SetAnchor(rect_);
+    menu_->SetAnchor(ScreenBounds());
     menu_->SetPlacement(0);
     menu_->SetMatchAnchorWidth(true);
     // Fluent 的下拉是盖住控件本体的：第一项正好压在 ComboBox 上，手指不用移动
@@ -249,3 +249,4 @@ void ComboBox::OnKeyDown(int vk) {
 }
 
 } // namespace xgui
+

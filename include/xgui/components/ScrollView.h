@@ -13,6 +13,8 @@
 
 #include "xgui/Control.h"
 
+#include <functional>
+
 namespace xgui {
 
 class ScrollView : public Control {
@@ -31,6 +33,8 @@ public:
     void SetCard(bool on) { card_ = on; }
 
     float Offset() const { return offset_; }
+    // 祖先链上的浮层摆位靠它把内容坐标折成屏幕坐标
+    float ScrollOffset() const override { return offset_; }
     float MaxOffset() const;
     float ViewportHeight() const { return rect_.h; }
     // 内容坐标系里当前可见的那一段（VirtualList 拿它算可见行）
@@ -43,6 +47,10 @@ public:
     // 内容自己算出了新高度（虚拟列表按实测行高回填时）：立刻同步滚动条与可滚范围。
     // 不走 Measure 是为了避免在绘制途中重新量整棵树。
     void SetContentHeight(float h);
+
+    // 偏移真的变了才回调一次。宿主的浮层是按屏幕坐标摆的，滚起来就错位，
+    // 接在这里统一收起（Fluent 的浮层也是滚一下就收）。
+    void SetOnScroll(std::function<void()> f) { onScroll_ = std::move(f); }
 
     Size Measure(const Size& available, Renderer* renderer) override;
     void Arrange(const Rect& r) override;
@@ -81,6 +89,7 @@ private:
     Color cardColor_;
     Color strokeColor_;
     bool card_ = false;
+    std::function<void()> onScroll_;
     float barWidth_ = 3.f;
     float barWidthHot_ = 8.f;
 };

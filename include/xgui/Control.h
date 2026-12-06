@@ -132,6 +132,16 @@ public:
     // 命中范围。下拉/建议面板这类超出控件的部分要靠它，默认就是布局矩形。
     virtual Rect HitBounds() const { return rect_; }
 
+    // 自己被祖先滚动容器往哪儿裁了（ScrollView 重写）。
+    // Bounds 永远是"内容坐标"，滚动只发生在绘制期，所以浮层要按屏幕位置摆的时候
+    // 必须把这条链上的偏移减掉，否则菜单会整体往下掉一个滚动量。
+    virtual float ScrollOffset() const { return 0.f; }
+    Rect ScreenBounds() const {
+        Rect r = rect_;
+        for (const Control* p = Parent(); p; p = p->Parent()) r.y -= p->ScrollOffset();
+        return r;
+    }
+
     // 非高度类动画（骨架屏呼吸、Spinner 旋转）：返回 true 表示这一帧需要重绘。
     virtual bool Tick(float dt) { (void)dt; return false; }
 

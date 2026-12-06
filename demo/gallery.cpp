@@ -961,7 +961,7 @@ void BuildButtonsSections() {
         if (wasOpen) {
             g.popMenu->Close();
         } else {
-            g.popMenu->SetAnchor(anchor->Bounds());
+            g.popMenu->SetAnchor(anchor->ScreenBounds());
             g.popMenu->Open();
         }
         auto syncArrow = [](Control* c, bool on) {
@@ -1209,6 +1209,11 @@ void BuildButtonsSections() {
     // 这一页自己就是滚动容器，宿主的整页滚动必须放过它
     g.pinned.push_back(page);
     page->SetGap(26.f);
+    // 浮层按屏幕坐标摆，页内一滚就错位；滚一下就收起，和宿主滚动同一个策略
+    page->SetOnScroll([] {
+        if (!PopupHost::Instance().Empty()) PopupHost::Instance().CloseAllAnimated();
+        g.tipTarget = nullptr;
+    });
     page->SetSections(std::move(secs));
 }
 
@@ -1431,7 +1436,7 @@ void BuildOverlay() {
         g.menu->SetOnPick([](size_t i) { OutputDebugStringW((L"menu picked " + std::to_wstring(i) + L"\n").c_str()); });
         trigger->SetOnPress([trigger] {
             if (g.menu->IsOpen()) { g.menu->Close(); return; }
-            g.menu->SetAnchor(trigger->Bounds());
+            g.menu->SetAnchor(trigger->ScreenBounds());
             g.menu->Open();
         });
         SetTip(trigger, L"点开看菜单");
@@ -1493,7 +1498,7 @@ void BuildOverlay() {
         g.popAnchor = popBtn;
         popBtn->SetOnPress([popBtn] {
             if (g.popover->IsOpen()) { g.popover->Close(); return; }
-            g.popover->SetAnchor(popBtn->Bounds());
+            g.popover->SetAnchor(popBtn->ScreenBounds());
             g.popover->Open();
         });
         SetTip(popBtn, L"点开看浮动面板");
@@ -2627,7 +2632,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             {
                 wchar_t pb[8] = {};
                 if (GetEnvironmentVariableW(L"XGUI_SHOT_POP", pb, 8) > 0 && g.popover && g.popAnchor) {
-                    g.popover->SetAnchor(g.popAnchor->Bounds());
+                    g.popover->SetAnchor(g.popAnchor->ScreenBounds());
                     g.popover->Open();
                 }
             }
@@ -2637,7 +2642,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 if (GetEnvironmentVariableW(L"XGUI_SHOT_MENU", mb, 8) > 0 && g.popMenu) {
                     for (Control* c : g.all) {
                         if (auto* d = dynamic_cast<DropDownButton*>(c)) {
-                            g.popMenu->SetAnchor(d->Bounds());
+                            g.popMenu->SetAnchor(d->ScreenBounds());
                             g.popMenu->Open();
                             d->SetExpanded(true);
                             break;
@@ -2677,7 +2682,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                         g.tip->AttachTheme(&g.theme);
                     }
                     g.tip->SetText(g.tips[0].second);
-                    g.tip->SetAnchor(g.tips[0].first->Bounds());
+                    g.tip->SetAnchor(g.tips[0].first->ScreenBounds());
                     g.tip->SetPlacement(0);
                     g.tip->Open();
                 }
@@ -2823,7 +2828,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                         g.tip->AttachTheme(&g.theme);
                     }
                     g.tip->SetText(*t);
-                    g.tip->SetAnchor(g.tipTarget->Bounds());
+                    g.tip->SetAnchor(g.tipTarget->ScreenBounds());
                     g.tip->SetPlacement(0);
                     g.tip->Open();
                 }
@@ -2852,4 +2857,5 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     CoUninitialize();
     return 0;
 }
+
 
