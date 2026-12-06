@@ -17,3 +17,5 @@
 | 2026-12-05 | 控件级虚拟化：新增 `VirtualStack`（item 是任意控件树，按可见区间创建/回收、变高实测 + 前缀和、按 kind 分池、逐层转发指针与 Tick、`SetContentHeight` 回填滚动条）与 `StackPanel`（组 F 45，垂直/水平 + gap + 卡片底，拥有子控件）；`ScrollView` 改为拥有内容，滚轮先问内容再自己滚；画廊新增第 9 页「虚拟滚动」（60 块混合内容，实例数恒定 4-5） |
 | 2026-12-06 | 深色修复：`Theme` 支持 xml 的 `<dark>` 块（深色时盖住浅色 xml，切回自动失效，`Theme::SetDark`）；`theme.xml` 给 `surface.base / card / accent / shadow` 单独写深色值——之前纯色窗口底被浅色 xml 钉住，整窗发白、白字叠白底 |
 | 2026-12-06 | 页面级虚拟化：新增 `SectionPage`（ScrollView + VirtualStack，一页 = `Entry` 数组，每节 = 标题 + 说明 + 任意控件树，滚出视口即不存在）；`StackPanel` 补 `SetChildFixedMain` / `SetChildCrossCenter`；画廊第 2 页整体迁到 section 数组，整页高度计算跳过 `pinned`；新增离屏自检 `XGUISectionProbe`（40 段，实例数恒 7-8） |
+| 2026-12-06 | 父子布局：新增 `Panel` 基类（拥有子控件、主题整棵树灌、递归 Measure/Arrange/Paint、指针往最内层钻、Tick 连动画一起推），`StackPanel` 改为继承它；新增 `Grid`（Pixel/Auto/Star 三档轨道 + 跨行跨列 + `SetCellStretch`）、`WrapPanel`（自动换行）、`Canvas`（SetPosition 绝对定位）；`Grid` 的 auto 行高改为"按列宽重量一遍"，否则换行内容会溢出；新增 `XGUILayoutCheck`（45 条数值断言 + `layout.png`），画廊第 6 页填成四容器对照 |
+| 2026-12-06 | 性能：绘制命令按包围盒剔除脏区外内容、`Paint` 跳过脏区外控件、阴影只烘可见区；宿主滚动改为按帧追目标（50ms 时间常数），滚轮不再一次瞬移 72 DIP；阴影缓存 96→320、文本布局 2048→8192；bench 拆分 draw/build/backdrop/execcmds/enddraw 并加滚动压测开关 |

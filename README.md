@@ -27,7 +27,8 @@ key + ambient 双层阴影、cubic-bezier 真解曲线、Mica / MicaAlt / Acryli
 | 地基 | Text / Icon（10296 个官方图标码位）/ Divider / Badge / Tag / Avatar / Skeleton / Spinner / Border / Image |
 | 按钮与输入 | Button 四变体 / ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton / AppBar / Checkbox / Radio / Switch / Slider / Link / Input / PasswordBox / NumberBox / AutoSuggestBox |
 | 选择与浮层 | ComboBox / Menu / Popover / Dialog / ToolTip / MessageBar / ColorPicker / DatePicker / TimePicker / CalendarFlyout |
-| 容器 | ScrollView / VirtualList（12,000 项 8 个实例）/ VirtualStack（任意控件树虚拟化）/ StackPanel / **SectionPage**（整页即虚拟列表） |
+| 容器 | ScrollView / VirtualList（12,000 项 8 个实例）/ VirtualStack（任意控件树虚拟化）/ **SectionPage**（整页即虚拟列表） |
+| 布局 | **Panel** 父子布局地基 + StackPanel / Grid（Pixel/Auto/Star + 跨行跨列）/ WrapPanel / Canvas |
 | 材质 | Mica / MicaAlt 烘焙 + Acrylic 实时快照，深浅两套 |
 
 ## 构建
@@ -146,6 +147,7 @@ docs/                    设计文档、计划、截图
 | `XGUIDamageCheck` | 逐帧比对"局部重绘"与"整帧重绘"，逐像素必须一致 |
 | `XGUIThemeCheck` | 35 项断言：级联优先级、xml 覆盖、代码压制告警、热重载、坏 token 隔离 |
 | `XGUISectionProbe` | 离屏 40 段，验证虚拟化实例数恒定为视口容量、锚点换算正确 |
+| `XGUILayoutCheck` | 45 条布局断言：StackPanel / Grid 轨道与跨列 / WrapPanel 换行 / Canvas 原点 / 嵌套坐标 |
 | `XGUIAccent` | 配色派生与对比度标注 |
 
 全部不创建窗口，在 CI 或无桌面环境下也能跑。画廊另有环境变量驱动的离屏截图与帧耗时
@@ -162,8 +164,9 @@ $env:XGUI_SHOT_BENCH_FILE='.build\bench.txt'
 
 诚实写在这里，免得别人踩进来才发现：
 
-- **没有 `Layout` 抽象**。控件各自 `Measure/Arrange`，坐标由宿主算；Grid / WrapPanel /
-  RelativePanel 这一组（组 F）等着这层地基，目前只有 StackPanel 可用。
+- **布局只做到一维和行列**。`Panel` + StackPanel / Grid / WrapPanel / Canvas 可用，
+  RelativePanel（相对约束）、Viewbox、VariableSizedWrapGrid 还没有；子控件也没有通用的
+  对齐属性，只有 Grid 的 `SetCellStretch` 一个开关。
 - **无障碍只有元数据**（role / name / value / state / rect），UIA Provider 还没接。
 - **TabView / TreeView / CommandBar / GridView / FlipView 未做**，清单里只要标"待做"
   就真的没有。
@@ -176,6 +179,7 @@ $env:XGUI_SHOT_BENCH_FILE='.build\bench.txt'
 - [`docs/plan/README.md`](docs/plan/README.md) —— 现状底座、完成标准、工程要求、已知坑
 - [`docs/plan/Controls.md`](docs/plan/Controls.md) —— 86 项控件逐项状态
 - [`docs/plan/Containers.md`](docs/plan/Containers.md) —— 滚动与虚拟化的设计
+- [`docs/plan/Layout.md`](docs/plan/Layout.md) —— Panel 与四个布局面板
 - [`docs/plan/Materials.md`](docs/plan/Materials.md) —— Mica / Acrylic 的配方与参数
 - [`docs/PLAN.md`](docs/PLAN.md) —— 更早的设计文档：定位、接口约定、决策记录
 - [`docs/plan/Changelog.md`](docs/plan/Changelog.md) —— 变更记录

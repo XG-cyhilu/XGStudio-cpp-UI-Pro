@@ -85,18 +85,18 @@
 
 | # | 控件 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 44 | Grid | 待做 | 行列定义、Star/Auto/Pixel、跨行列 |
-| 45 | StackPanel | 部分 | 垂直/水平、gap、内边距、卡片底；子控件由自身托管。无 Star 分配（Grid 才需要） |
-| 46 | WrapPanel | 待做 | 自动换行，行高取最大 |
-| 47 | Canvas | 待做 | 绝对定位，不参与测量 |
-| 48 | RelativePanel | 待做 | 相对约束（左/右/上/下/居中于） |
-| 49 | VariableSizedWrapGrid | 待做 | 跨格（RowSpan/ColumnSpan） |
-| 50 | Viewbox | 待做 | 等比缩放到容器 |
-| 51 | LayoutPanel | 待做 | 自定义测量/排布委托 |
-| 52 | Spacing | 待做 | 统一间距令牌（4/8/12/16…） |
+| 44 | Grid | 部分 | `Grid` | Pixel/Auto/Star 三档轨道、gap、跨行跨列、`SetCellStretch`；缺 Min/Max 与 Auto 星精确分摊 |
+| 45 | StackPanel | 完成 | `StackPanel` | 垂直/水平、gap、内边距、卡片底；`Panel` 基类管父子与事件 |
+| 46 | WrapPanel | 完成 | `WrapPanel` | 自动换行、行高取行内最高、横/纵两向 |
+| 47 | Canvas | 完成 | `Canvas` | `SetPosition` 绝对定位，尺寸取右下角 |
+| 48 | RelativePanel | 待做 | — | 相对约束（左/右/上/下/居中于） |
+| 49 | VariableSizedWrapGrid | 待做 | — | 跨格（RowSpan/ColumnSpan） |
+| 50 | Viewbox | 待做 | — | 等比缩放到容器 |
+| 51 | LayoutPanel | 待做 | — | 自定义测量/排布委托 |
+| 52 | Spacing | 待做 | — | 统一间距令牌（4/8/12/16…） |
 
-> **前置条件**：需要在 `Control` 之外补一层 `Layout` 抽象（Measure/Arrange + 期望尺寸
-> + 子项集合），否则这组只能各自写死坐标。这是 M7 的第一件事。
+> `Panel` 已落地（`include/xgui/Panel.h`），四个容器共用它：子控件拥有权、主题整棵树灌、
+> 递归 Measure/Arrange/Paint、指针往最内层钻。详见 `Layout.md`。
 
 ## 组 G · 图形与绘制（53–57）
 
@@ -158,6 +158,6 @@
 
 ## 统计
 
-- 完成：1–15、17–27、82（含 16 已移除）
-- 部分：28、29、31、32、42、56、57、66、83、84、86
-- 待做：30、33–41、43–55、58–65、67–81、85
+- 完成：1–15、17–27、45–47、82（含 16 已移除）
+- 部分：28、29、31、32、42、44、56、57、66、83、84、86
+- 待做：30、33–41、43、48–55、58–65、67–81、85

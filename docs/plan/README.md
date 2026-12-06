@@ -12,6 +12,7 @@
 | `Milestones.md` | 画廊页面划分、里程碑、推进顺序 |
 | `Materials.md` | Mica / Acrylic 的配方、参数、接口与落地顺序 |
 | `Changelog.md` | 变更记录 |
+| `Layout.md` | Panel 父子布局地基与四个面板 |
 
 另：`docs/PLAN.md` 是更早写的**设计文档**（定位、三条底线、接口约定），和这里的执行清单
 是两份东西，别混。
@@ -30,6 +31,7 @@
 | 文本 | `Renderer::AddText` / `TextBounds` | 图标与文字统一走 DWrite，advance 已修正 |
 | 图标 | `IconSet` | `icons.ttf` + `icons.json`（10296 键） |
 | 位图 | `Bitmap.cpp` / `Op::Bitmap` | WIC 解码 + 路径缓存，圆角蒙版 |
+| 父子布局 | `Panel` / `Grid` / `WrapPanel` / `Canvas` | 子控件拥有权 + 递归 Measure/Arrange/Paint + 轨道与换行 |
 
 ## 2. 每个控件的完成标准
 
@@ -44,8 +46,9 @@
 
 ## 3. 横向工程要求
 
-- **布局抽象**：M7 前必须落地 `Layout`（Measure/Arrange/DesiredSize），否则面板与
-  虚拟化无从谈起。
+- **布局**（已完成）：`Panel` 提供 Measure/Arrange 递归、子控件拥有权、主题整树灌、
+  指针深钻；`StackPanel` / `Grid` / `WrapPanel` / `Canvas` 基于它，见 `Layout.md`。
+  仍缺 RelativePanel / Viewbox / 通用的子控件对齐属性。
 - **虚拟化**：ListView / GridView / ItemsRepeater 共用一套回收池，10 万项不卡。
 - **渐变与材质**：`DrawList` 需要新增 `FillGradient`（线性/径向）与图层混合，
   Acrylic 才有地方落。

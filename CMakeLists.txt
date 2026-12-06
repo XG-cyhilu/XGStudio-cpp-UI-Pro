@@ -25,6 +25,7 @@ set(XGUI_SOURCES
     src/Theme.cpp
     src/Style.cpp
     src/Control.cpp
+    src/Panel.cpp
     src/IconSet.cpp
     src/Palette.cpp
     src/Typography.cpp
@@ -69,6 +70,7 @@ set(XGUI_SOURCES
     src/components/VirtualList.cpp
     src/components/VirtualStack.cpp
     src/components/StackPanel.cpp
+    src/components/Panels.cpp
     src/components/SectionPage.cpp
     # 材质：数据层 + Mica / MicaAlt / Acrylic 各自的输入与烘焙
     src/Materials/Material.cpp
@@ -172,3 +174,9 @@ target_compile_options(XGUIThemeCheck PRIVATE /utf-8 /W3 /permissive-)
 add_executable(XGUISectionProbe tools/sectionprobe.cpp)
 target_link_libraries(XGUISectionProbe PRIVATE XGUI::xgui XGUI::fluent2)
 target_compile_options(XGUISectionProbe PRIVATE /utf-8 /W3 /permissive-)
+
+# 布局自检：Panel / StackPanel / Grid / WrapPanel / Canvas 的数值断言
+add_executable(XGUILayoutCheck tools/layoutcheck.cpp)
+target_link_libraries(XGUILayoutCheck PRIVATE XGUI::xgui XGUI::fluent2)
+target_compile_definitions(XGUILayoutCheck PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(XGUILayoutCheck PRIVATE /utf-8 /W3 /permissive-)

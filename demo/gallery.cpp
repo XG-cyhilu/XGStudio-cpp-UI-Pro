@@ -45,6 +45,7 @@
 #include "xgui/components/VirtualList.h"
 #include "xgui/components/VirtualStack.h"
 #include "xgui/components/StackPanel.h"
+#include "xgui/components/Panels.h"
 #include "xgui/components/SectionPage.h"
 
 #include <windows.h>
@@ -1683,6 +1684,127 @@ private:
     std::function<std::wstring()> f_;
 };
 
+// 第六页：布局面板。整页交给一个 Grid 托管，四张卡片分别是
+// Grid / WrapPanel / Canvas / StackPanel 的对照 —— 这一页本身就是
+// "容器可以嵌套、子控件由容器布局"的实物证明。
+void BuildLayoutPanels() {
+    const float L = g.contentX, W = g.contentW;
+
+    auto label = [](const wchar_t* t, float size, int weight, bool secondary) {
+        auto* x = new Text();
+        x->SetText(t);
+        TextSpec s = x->Spec();
+        s.size = size;
+        s.weight = weight;
+        x->SetSpec(s);
+        x->SetSecondary(secondary);
+        x->SetWrap(true);
+        return x;
+    };
+
+    // 卡片壳：标题 / 说明 / 内容。padding 与间距都交给 StackPanel 自己算
+    auto card = [&](const wchar_t* title, const wchar_t* note, Control* body) {
+        auto* p = new StackPanel();
+        p->SetPadding(Insets(16.f));
+        p->SetGap(8.f);
+        p->SetCard(true, 8.f);
+        p->AddChild(label(title, 14.f, 600, false));
+        p->AddChild(label(note, 12.f, 400, true));
+        p->AddChild(body);
+        return p;
+    };
+
+    auto chip = [](const wchar_t* text, const char* variant) {
+        auto* b = new Button();
+        b->SetText(text);
+        b->SetVariant(variant);
+        return b;
+    };
+
+    // ---- Grid：auto / * / 固定，外加一个跨列
+    auto* gd = new Grid();
+    gd->SetColumns("auto,*,84");
+    gd->SetRows("auto,auto");
+    gd->SetGap(8.f, 8.f);
+    for (int i = 0; i < 4; ++i) {
+        auto* b = chip(i == 0 ? L"auto" : (i == 1 ? L"*" : L"格"), i == 0 ? "primary" : "subtle");
+        gd->AddChild(b);
+        gd->SetCell(b, i / 3, i % 3);
+        gd->SetCellStretch(b, false);
+    }
+    {
+        auto* span = chip(L"colSpan = 2", "secondary");
+        gd->AddChild(span);
+        gd->SetCell(span, 1, 1, 1, 2);
+        gd->SetCellStretch(span, false);
+    }
+
+    // ---- WrapPanel：标签按可用宽自动换行
+    auto* wp = new WrapPanel();
+    wp->SetGap(8.f, 8.f);
+    {
+        static const wchar_t* kTags[] = { L"错误", L"警告", L"成功", L"信息", L"中性",
+                                          L"新", L"已归档", L"进行中", L"待评审", L"高优先级" };
+        for (const wchar_t* t : kTags) {
+            auto* tag = new Tag();
+            tag->SetText(t);
+            wp->AddChild(tag);
+        }
+    }
+
+    // ---- Canvas：绝对定位，坐标自己给
+    auto* cv = new Canvas();
+    {
+        struct Pos { float x, y; const wchar_t* t; const char* v; };
+        static const Pos kPos[] = {
+            { 0.f, 0.f, L"0, 0", "primary" },
+            { 96.f, 44.f, L"96, 44", "secondary" },
+            { 40.f, 96.f, L"40, 96", "subtle" },
+        };
+        for (const Pos& p : kPos) {
+            auto* b = chip(p.t, p.v);
+            cv->AddChild(b);
+            cv->SetPosition(b, p.x, p.y);
+        }
+    }
+
+    // ---- StackPanel：一维排布，垂直三段
+    auto* vp = new StackPanel();
+    vp->SetGap(8.f);
+    vp->AddChild(chip(L"第一段", "primary"));
+    vp->AddChild(chip(L"第二段", "secondary"));
+    vp->AddChild(chip(L"第三段", "subtle"));
+
+    auto* root = Add(new Grid());
+    root->SetColumns("1*,1*");
+    root->SetRows("auto,auto,auto");
+    root->SetGap(16.f, 16.f);
+
+    auto* c1 = card(L"Grid · 行列轨道", L"\"auto,*,84\"：auto 看内容，星按权重分剩余，数字是固定 DIP。子控件跨列用 SetCell 的 colSpan。", gd);
+    auto* c2 = card(L"WrapPanel · 自动换行", L"给多少宽就排多少，排不下换行，行高取行内最高。标签流、图标墙用它。", wp);
+    auto* c3 = card(L"Canvas · 绝对定位", L"SetPosition 给坐标，自身尺寸取最右下角。要精确摆放、或做画布类视图时用。", cv);
+    auto* c4 = card(L"StackPanel · 一维排布", L"最常用的一种：主轴一个接一个，交叉轴按内容。虚拟列表的每一项就是它。", vp);
+
+    root->AddChild(c1);
+    root->AddChild(c2);
+    root->AddChild(c3);
+    root->AddChild(c4);
+    root->SetCell(c1, 0, 0);
+    root->SetCell(c2, 0, 1);
+    root->SetCell(c3, 1, 0);
+    root->SetCell(c4, 1, 1);
+
+    auto* note = label(
+        L"这四个都继承 Panel：子控件的拥有权、主题继承、指针转发、递归绘制都在基类里，"
+        L"所以可以随便互相嵌套，也可以整块塞进 ScrollView / VirtualStack / SectionPage。"
+        L"坐标始终是绝对坐标，Arrange 时把父原点加上去。",
+        12.f, 400, true);
+    root->AddChild(note);
+    root->SetCell(note, 2, 0, 1, 2);
+
+    Layout(root, L, 108.f, W);
+}
+
 void BuildLists() {
     const float L = g.contentX, W = g.contentW;
     float y = 108.f;
@@ -2125,7 +2247,7 @@ void Build() {
         L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton / AppBarButton",
         L"PasswordBox / NumberBox / AutoSuggestBox / TimePicker / DatePicker / ColorPicker",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
-        L"Breadcrumb / Pager / PipsPager / SelectorBar / TabView / NavigationView / TreeView —— 待实现",
+        L"Grid / WrapPanel / Canvas / StackPanel · 父子布局地基（Breadcrumb / TabView / TreeView 待实现）",
         L"ListView（12,000 项槽位复用）/ ScrollView（裁切 + 平滑 + overlay 滚动条）",
         L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制",
         L"VirtualStack · 卡片 / 按钮 / 选项 / 嵌套列表都是被回收的 item",
@@ -2139,6 +2261,7 @@ void Build() {
     case 2: BuildButtonsSections(); break;
     case 3: BuildFields(); break;
     case 4: BuildOverlay(); break;
+    case 5: BuildLayoutPanels(); break;
     case 6: BuildLists(); break;
     case 7: BuildIcons(); break;
     case 8: BuildVirtual(); break;
