@@ -75,6 +75,9 @@ public:
 
     // 指针底下的最内层子控件（一层层往里钻，嵌套面板也对）
     Control* HitChild(const Point& p) const;
+    // 某个子控件自己改了期望尺寸（展开动画这类），请父级按新尺寸重排一次。
+    // 只丢这一个子控件的缓存，其它兄弟照旧命中，改动会一路往上冒泡。
+    void InvalidateChildLayout(Control* c);
     // 当前被悬停/按住的子控件（面板自己维护，宿主用不上，调试用）
     Control* HoverChild() const { return hoverChild_; }
     Control* PressedChild() const { return pressedChild_; }

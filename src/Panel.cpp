@@ -141,6 +141,20 @@ bool Panel::Tick(float dt) {
     return moved;
 }
 
+void Panel::InvalidateChildLayout(Control* c) {
+    if (c) desired_.erase(c);
+    const Rect r = rect_;
+    if (r.Empty()) return;
+    // 只给宽度、高度放开：让这一层按新尺寸重新量，自己的高度也可能跟着变
+    const Size s = Measure(Size{ r.w, 1e6f }, nullptr);
+    const float h = (std::max)(r.h, s.h);
+    Arrange(Rect(r.x, r.y, r.w, h));
+    // 自己长高了，上一层也得知道
+    if (Control* p = Parent()) {
+        if (auto* panel = dynamic_cast<Panel*>(p)) panel->InvalidateChildLayout(this);
+    }
+}
+
 Control* Panel::HitChild(const Point& p) const {
     // 后加的压在上面，和绘制顺序一致：从后往前找第一个命中的
     const auto& kids = Children();

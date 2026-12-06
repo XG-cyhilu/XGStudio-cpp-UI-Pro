@@ -71,6 +71,9 @@ set(XGUI_SOURCES
     src/components/VirtualStack.cpp
     src/components/StackPanel.cpp
     src/components/Panels.cpp
+    src/components/Expander.cpp
+    src/components/BreadcrumbBar.cpp
+    src/components/SelectorBar.cpp
     src/components/SectionPage.cpp
     # 材质：数据层 + Mica / MicaAlt / Acrylic 各自的输入与烘焙
     src/Materials/Material.cpp
@@ -180,3 +183,9 @@ add_executable(XGUILayoutCheck tools/layoutcheck.cpp)
 target_link_libraries(XGUILayoutCheck PRIVATE XGUI::xgui XGUI::fluent2)
 target_compile_definitions(XGUILayoutCheck PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(XGUILayoutCheck PRIVATE /utf-8 /W3 /permissive-)
+
+# 结构类控件自检：Expander / BreadcrumbBar / SelectorBar 的尺寸与折叠断言
+add_executable(XGUIStructureCheck tools/structurecheck.cpp)
+target_link_libraries(XGUIStructureCheck PRIVATE XGUI::xgui XGUI::fluent2)
+target_compile_definitions(XGUIStructureCheck PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(XGUIStructureCheck PRIVATE /utf-8 /W3 /permissive-)

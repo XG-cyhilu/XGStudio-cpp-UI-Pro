@@ -46,6 +46,9 @@
 #include "xgui/components/VirtualStack.h"
 #include "xgui/components/StackPanel.h"
 #include "xgui/components/Panels.h"
+#include "xgui/components/Expander.h"
+#include "xgui/components/BreadcrumbBar.h"
+#include "xgui/components/SelectorBar.h"
 #include "xgui/components/SectionPage.h"
 
 #include <windows.h>
@@ -151,8 +154,7 @@ T* Add(T* c) {
     return c;
 }
 
-Text* Section(const wchar_t* title) {
-    auto* t = Add(new Text());
+Text* Section(const wchar_t* title) {    auto* t = Add(new Text());
     t->SetText(title);
     TextSpec s = t->Spec();
     s.size = 12.f;
@@ -168,6 +170,12 @@ float Layout(Control* c, float x, float y, float availW, float fixedH = -1.f) {
     c->Arrange(Rect(x, y, got.w, got.h));
     return got.h;
 }
+
+// 正文小工具：定义在下面的匿名命名空间里，先声明给更早的页面构建函数用
+namespace {
+Text* VText(float size, int weight, bool secondary, bool wrap);
+StackPanel* VRow(float gap);
+}  // namespace
 
 // ---------------------------------------------------------------- 外观
 
@@ -1966,6 +1974,143 @@ void BuildLayoutPanels() {
     }
 }
 
+// 第十一页：折叠与路径。Expander / BreadcrumbBar / SelectorBar
+void BuildStructureExtras() {
+    const float L = g.contentX, W = g.contentW;
+
+    // framed=true 是卡片：整块 16 内边距 + 底 + 描边。
+    // framed=false 只把标题压 16，body 直接满宽（Expander 自己就是卡片）
+    auto plate = [](const wchar_t* title, const wchar_t* note, Control* body, bool framed) {
+        auto* p = new StackPanel();
+        p->SetGap(8.f);
+        auto* head = new StackPanel();
+        head->SetGap(6.f);
+        if (framed) {
+            p->SetPadding(Insets(16.f));
+            p->SetCard(true, 8.f);
+        } else {
+            head->SetPadding(Insets(16.f, 0.f, 16.f, 0.f));
+        }
+        auto* t = VText(14.f, 600, false, true);
+        t->SetText(title);
+        head->AddChild(t);
+        auto* n = VText(12.f, 400, true, true);
+        n->SetText(note);
+        head->AddChild(n);
+        p->AddChild(head);
+        p->AddChild(body);
+        return p;
+    };
+    auto card = [&](const wchar_t* title, const wchar_t* note, Control* body) {
+        return plate(title, note, body, true);
+    };
+
+    // ---- Expander：一个默认展开、一个收起
+    auto* exWrap = new StackPanel();
+    exWrap->SetGap(12.f);
+    {
+        auto* ex1 = new Expander();
+        ex1->SetHeader(L"外观与密度");
+        {
+            auto* body = new StackPanel();
+            body->SetGap(6.f);
+            for (const wchar_t* line : { L"界面缩放：100%", L"控件密度：标准（32 DIP 行高）",
+                                         L"圆角：6 DIP，描边 1 DIP" }) {
+                auto* t = VText(13.f, 400, false, true);
+                t->SetText(line);
+                body->AddChild(t);
+            }
+            ex1->SetContent(body);
+        }
+        ex1->SetIsExpanded(true);
+
+        auto* ex2 = new Expander();
+        ex2->SetHeader(L"高级：渲染后端");
+        {
+            auto* body = new StackPanel();
+            body->SetGap(6.f);
+            auto* t = VText(13.f, 400, true, true);
+            t->SetText(L"Direct2D 1.1 + DirectComposition，材质走 Mica / Acrylic 烘焙链。");
+            body->AddChild(t);
+            ex2->SetContent(body);
+        }
+
+        exWrap->AddChild(ex1);
+        exWrap->AddChild(ex2);
+    }
+
+    // ---- BreadcrumbBar：正常宽 / 窄到折叠
+    auto* bcWrap = new StackPanel();
+    bcWrap->SetGap(14.f);
+    {
+        auto* bc1 = new BreadcrumbBar();
+        bc1->SetItems({ L"此电脑", L"文档", L"XGStudio", L"demo", L"gallery.cpp" });
+        bcWrap->AddChild(bc1);
+
+        auto* bc2 = new BreadcrumbBar();
+        bc2->SetItems({ L"此电脑", L"文档", L"XGStudio-cpp-UI-Pro", L"include", L"xgui",
+                        L"components", L"Expander.h" });
+        auto* narrow = new Grid();
+        narrow->SetColumns("240");
+        narrow->SetRows("auto");
+        narrow->AddChild(bc2);
+        narrow->SetCell(bc2, 0, 0);
+        bcWrap->AddChild(narrow);
+
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"窄到放不下时只留首项和末项，中间变成省略号。");
+        bcWrap->AddChild(tip);
+    }
+
+    // ---- SelectorBar：默认 + 等宽
+    auto* sbWrap = new StackPanel();
+    sbWrap->SetGap(18.f);
+    {
+        auto* sb1 = new SelectorBar();
+        for (const wchar_t* t : { L"概览", L"活动记录", L"设置" }) sb1->AddItem(t);
+        sb1->SetSelected(0);
+        sbWrap->AddChild(sb1);
+
+        auto* sb2 = new SelectorBar();
+        sb2->SetEqualWidth(true);
+        for (const wchar_t* t : { L"日", L"周", L"月" }) sb2->AddItem(t);
+        sb2->SetSelected(1);
+        sbWrap->AddChild(sb2);
+
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"胶囊是一整块跟着选中项平移并变宽的，不是逐个切换底色。");
+        sbWrap->AddChild(tip);
+    }
+
+    auto* col = new StackPanel();   // 页面根，展开动画靠它让位
+    col->SetGap(16.f);
+    // 这一块不套卡：两个 Expander 本身就是卡片，再包一层就成了双描边
+    col->AddChild(plate(L"Expander · 折叠面板",
+                        L"header 整行可点，右侧 chevron 从指右转到指下；内容高度是真动画，折叠时不占布局、不吃点击。",
+                        exWrap, false));
+
+    auto* row = new Grid();
+    row->SetColumns("1.3*,1*");
+    row->SetGap(16.f, 16.f);
+    auto* cBc = card(L"BreadcrumbBar · 面包屑",
+                     L"末项是当前位置，不可点；超宽时中间折叠成省略号。", bcWrap);
+    auto* cSb = card(L"SelectorBar · 选择条",
+                     L"胶囊整块滑动 + 变宽，可开等宽模式；选中项文字转 accent 并加半粗。", sbWrap);
+    row->AddChild(cBc);
+    row->AddChild(cSb);
+    row->SetCell(cBc, 0, 0);
+    row->SetCell(cSb, 0, 1);
+    col->AddChild(row);
+
+    auto* note = VText(12.f, 400, true, true);
+    note->SetText(L"这三个都不靠子控件排布：Expander 继承 Panel（内容算它的子控件），"
+                  L"BreadcrumbBar 和 SelectorBar 是自绘的普通 Control，命中区按项切。");
+    col->AddChild(note);
+
+    Add(col);
+    Layout(col, L, 108.f, W);
+}
+
 void BuildLists() {
     const float L = g.contentX, W = g.contentW;
     float y = 108.f;
@@ -2376,6 +2521,7 @@ void Build() {
             { L"图标", L"sparkle_24_regular" },
             { L"虚拟滚动", L"apps_list_24_regular" },
             { L"设置", L"settings_24_regular" },
+            { L"折叠与路径", L"chevron_down_24_regular" },
         };
         const int kCount = (int)(sizeof(kItems) / sizeof(kItems[0]));
 
@@ -2400,7 +2546,8 @@ void Build() {
 
     static const wchar_t* kTitles[] = {
         L"基础组件", L"输入组件", L"按钮家族", L"字段家族",
-        L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标", L"虚拟滚动", L"设置"
+        L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标", L"虚拟滚动", L"设置",
+        L"折叠与路径"
     };
     static const wchar_t* kSubs[] = {
         L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar / Border / Image",
@@ -2412,7 +2559,8 @@ void Build() {
         L"ListView（12,000 项槽位复用）/ ScrollView（裁切 + 平滑 + overlay 滚动条）",
         L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制",
         L"VirtualStack · 卡片 / 按钮 / 选项 / 嵌套列表都是被回收的 item",
-        L"深浅色 · 窗口底材质 · 浮层材质"
+        L"深浅色 · 窗口底材质 · 浮层材质",
+        L"Expander / BreadcrumbBar / SelectorBar · 高度动画与整块滑动的胶囊"
     };
     BuildHeader(kTitles[g.page], kSubs[g.page]);
 
@@ -2427,6 +2575,7 @@ void Build() {
     case 7: BuildIcons(); break;
     case 8: BuildVirtual(); break;
     case 9: BuildSettings(); break;
+    case 10: BuildStructureExtras(); break;
     default: break;   // 占位页只有标题和副标题
     }
 

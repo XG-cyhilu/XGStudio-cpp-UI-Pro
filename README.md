@@ -47,7 +47,7 @@ cmake --build .build
 | --- | --- |
 | `xgui` | 静态库（`-DXGUI_BUILD_SHARED=ON` 出 DLL） |
 | `xguifluent2` | Fluent 2 预设包，独立编译单元 |
-| `XGUIGallery` | 组件画廊，十页，F1–F10 切页 |
+| `XGUIGallery` | 组件画廊，十一页，F1–F10（第 11 页用 F11 或侧栏）切页 |
 | `XGUIDemo` | 卡片网格 + 悬停抬升的最小演示 |
 
 选项：`XGUI_BUILD_SHARED` / `XGUI_BUILD_DEMO` / `XGUI_STATIC_RUNTIME`（`/MT`）。
@@ -148,6 +148,7 @@ docs/                    设计文档、计划、截图
 | `XGUIThemeCheck` | 35 项断言：级联优先级、xml 覆盖、代码压制告警、热重载、坏 token 隔离 |
 | `XGUISectionProbe` | 离屏 40 段，验证虚拟化实例数恒定为视口容量、锚点换算正确 |
 | `XGUILayoutCheck` | 71 条布局断言：StackPanel / Grid 轨道与跨列 / WrapPanel 换行 / Canvas 原点 / Flex 居中·grow·换行 / Masonry 最矮列 / 嵌套坐标 |
+| `XGUIStructureCheck` | 36 条结构断言：Expander 折叠/展开高度与顶开兄弟、BreadcrumbBar 折叠不越界、SelectorBar 胶囊落位与等宽 |
 | `XGUIAccent` | 配色派生与对比度标注 |
 
 全部不创建窗口，在 CI 或无桌面环境下也能跑。画廊另有环境变量驱动的离屏截图与帧耗时
@@ -171,6 +172,10 @@ $env:XGUI_SHOT_BENCH_FILE='.build\bench.txt'
 - **无障碍只有元数据**（role / name / value / state / rect），UIA Provider 还没接。
 - **TabView / TreeView / CommandBar / GridView / FlipView 未做**，清单里只要标"待做"
   就真的没有。
+- **Expander 高度动画要父容器是 `Panel`**：折叠/展开过程中它每帧调
+  `Panel::InvalidateChildLayout` 逐层往上重排，中间夹一个 `ScrollView` 或 `Canvas`
+  就断了（前者不是 `Panel`），那里的内容高度不会跟着更新。
+- **BreadcrumbBar 折叠只是 `…` 标记**，还没有 WinUI 那种"点省略号弹出被折叠项"的浮层。
 - **TextBlock 只有单行省略**，多行 `maxLines` 截断没做；Image 没有 NineGrid。
 - 浮层阴影有一小段历史：D2D 的 `CLSID_D2D1Shadow` 链路上没跑通，`Popup` 现在是八层
   同心圆角自绘投影，1:1 下够用，放大三倍能看出台阶。
