@@ -198,6 +198,23 @@ int wmain() {
     }
     if (easeBad) ok = false;
 
+    // 脏区剔除必须按"变换后"的坐标算：滚动容器会把内容整体往上推，
+    // 命令里存的还是内容坐标（上千像素），拿它直接和窗口比就会把整段剔掉。
+    // 这里一条平移后在视口内、一条始终在视口外，前者必须留、后者必须剔。
+    {
+        DrawList t;
+        t.PushTranslate(0.f, -600.f);
+        t.FillRect(Rect(10.f, 1200.f, 200.f, 100.f), kAccent);   // 平移后 y = 600，可见
+        t.PopTransform();
+        t.FillRect(Rect(10.f, 3000.f, 200.f, 100.f), kAccent);   // 真在窗口外
+        r.ResetFrameStats();
+        r.Draw(t, client);
+        const bool cullOk = r.GetStats().cmdsSkipped == 1;
+        wprintf(L"cull after translate: skipped=%u (want 1) %s\n", r.GetStats().cmdsSkipped,
+                cullOk ? L"ok" : L"BAD");
+        if (!cullOk) ok = false;
+    }
+
     wprintf(L"png=%d first=%.2fms(warm bakes=%u) full=%.3fms dirty=%.3fms hr=0x%08lX cmds=%u\n",
             ok ? 1 : 0, firstMs, bakes, fullMs, dirtyMs,
             (unsigned long)r.GetStats().lastHr, r.GetStats().drawCalls);

@@ -1684,9 +1684,9 @@ private:
     std::function<std::wstring()> f_;
 };
 
-// 第六页：布局面板。整页交给一个 Grid 托管，四张卡片分别是
-// Grid / WrapPanel / Canvas / StackPanel 的对照 —— 这一页本身就是
-// "容器可以嵌套、子控件由容器布局"的实物证明。
+// 第六页：布局面板。整页交给一个 Grid 托管，六张卡片分别是
+// Grid / WrapPanel / Canvas / StackPanel / Masonry / Flex 的对照 —— 这一页
+// 本身就是"容器可以嵌套、子控件由容器布局"的实物证明。
 void BuildLayoutPanels() {
     const float L = g.contentX, W = g.contentW;
 
@@ -1775,34 +1775,195 @@ void BuildLayoutPanels() {
     vp->AddChild(chip(L"第二段", "secondary"));
     vp->AddChild(chip(L"第三段", "subtle"));
 
-    auto* root = Add(new Grid());
-    root->SetColumns("1*,1*");
-    root->SetRows("auto,auto,auto");
-    root->SetGap(16.f, 16.f);
+    // ---- MasonryPanel：最矮列优先，高度自己长
+    auto* ms = new MasonryPanel();
+    ms->SetColumns(3);
+    ms->SetGap(10.f, 10.f);
+    {
+        // 便签高度靠"有没有说明、有没有标签"分成三档，文本一律不换行，
+        // 高度才是确定的（换行会让同一批卡片每次量出不同高度）
+        struct Note { const wchar_t* t; const wchar_t* d; bool tag; };
+        static const Note kNotes[] = {
+            { L"设计令牌", L"Neutral 阶对齐", true },
+            { L"图标", nullptr, false },
+            { L"迁移进度", L"27 / 86", false },
+            { L"评审", L"圆角与描边", true },
+            { L"字体", nullptr, false },
+            { L"动效", L"缓动曲线统一", false },
+            { L"阴影", L"两层，8px", true },
+            { L"发布", L"下周 0.2", false },
+        };
+        for (const Note& n : kNotes) {
+            auto* note = new StackPanel();
+            note->SetCard(true, 6.f);
+            note->SetPadding(Insets(10.f));
+            note->SetGap(5.f);
+            {
+                auto* t = new Text();
+                t->SetText(n.t);
+                TextSpec s = t->Spec();
+                s.size = 12.f;
+                s.weight = 600;
+                t->SetSpec(s);
+                t->SetWrap(false);
+                note->AddChild(t);
+            }
+            if (n.d) {
+                auto* d = new Text();
+                d->SetText(n.d);
+                TextSpec s = d->Spec();
+                s.size = 11.f;
+                s.weight = 400;
+                d->SetSpec(s);
+                d->SetSecondary(true);
+                d->SetWrap(false);
+                note->AddChild(d);
+            }
+            if (n.tag) {
+                auto* tg = new Tag();
+                tg->SetText(L"待办");
+                note->AddChild(tg);
+                note->SetChildCrossCenter(tg);
+            }
+            ms->AddChild(note);
+        }
+    }
+
+    // ---- FlexPanel：grow 吃剩余 + SpaceBetween 两端撑开
+    auto* fx = new StackPanel();
+    fx->SetGap(10.f);
+    {
+        auto* rowA = new FlexPanel();
+        rowA->SetDirection(FlexPanel::Direction::Row);
+        rowA->SetAlign(FlexPanel::Align::Center);
+        rowA->SetGap(8.f, 8.f);
+        auto* a1 = chip(L"固定", "subtle");
+        auto* a2 = chip(L"固定", "subtle");
+        auto* a3 = chip(L"grow = 1", "primary");
+        rowA->AddChild(a1);
+        rowA->AddChild(a2);
+        rowA->AddChild(a3);
+        rowA->SetGrow(a3, 1.f);
+        fx->AddChild(rowA);
+
+        auto* rowB = new FlexPanel();
+        rowB->SetDirection(FlexPanel::Direction::Row);
+        rowB->SetJustify(FlexPanel::Justify::SpaceBetween);
+        rowB->SetAlign(FlexPanel::Align::Center);
+        rowB->SetGap(8.f, 8.f);
+        for (const wchar_t* t : { L"左", L"中", L"右" }) rowB->AddChild(chip(t, "secondary"));
+        fx->AddChild(rowB);
+    }
+
+    // ---- ScrollView 横向：一排卡片宽过视口，左右能滚
+    auto* hs = new ScrollView();
+    hs->SetAxis(ScrollAxis::X);
+    hs->SetFixedHeight(104.f);
+    {
+        auto* strip = new StackPanel();
+        strip->SetOrientation(StackPanel::Orientation::Horizontal);
+        strip->SetGap(10.f);
+        static const wchar_t* kTitles[] = { L"一月", L"二月", L"三月", L"四月", L"五月", L"六月" };
+        static const wchar_t* kValues[] = { L"1.2k", L"980", L"1.5k", L"2.1k", L"1.7k", L"2.4k" };
+        for (int i = 0; i < 6; ++i) {
+            auto* item = new StackPanel();
+            item->SetCard(true, 6.f);
+            item->SetPadding(Insets(10.f));
+            item->SetGap(4.f);
+            {
+                auto* t = new Text();
+                t->SetText(kTitles[i]);
+                TextSpec s = t->Spec();
+                s.size = 12.f;
+                s.weight = 400;
+                t->SetSpec(s);
+                t->SetSecondary(true);
+                t->SetWrap(false);
+                item->AddChild(t);
+            }
+            {
+                auto* v = new Text();
+                v->SetText(kValues[i]);
+                TextSpec s = v->Spec();
+                s.size = 16.f;
+                s.weight = 600;
+                v->SetSpec(s);
+                v->SetWrap(false);
+                item->AddChild(v);
+            }
+            strip->AddChild(item);
+            strip->SetChildFixedMain(item, 132.f);
+        }
+        hs->SetContent(strip);
+    }
+
+    // 六张卡加一段说明会超出页面，整块塞进滚动容器：这也顺手证明了
+    // 布局面板可以整体放进 ScrollView。
+    const float pageH = (std::max)(320.f, g.client.h - 108.f - 16.f);
+    auto* sv = Add(new ScrollView());
+    sv->SetFixedHeight(pageH);
+
+    auto* col = new StackPanel();   // 归 sv 所有，不进 g.owned
+    col->SetGap(16.f);
+
+    // 两列一行：一个 Grid 管一对卡片
+    auto row = [&](Control* a, Control* b) {
+        auto* g2 = new Grid();
+        g2->SetColumns("1*,1*");
+        g2->SetGap(16.f, 16.f);
+        g2->AddChild(a);
+        g2->AddChild(b);
+        g2->SetCell(a, 0, 0);
+        g2->SetCell(b, 0, 1);
+        return g2;
+    };
 
     auto* c1 = card(L"Grid · 行列轨道", L"\"auto,*,84\"：auto 看内容，星按权重分剩余，数字是固定 DIP。子控件跨列用 SetCell 的 colSpan。", gd);
     auto* c2 = card(L"WrapPanel · 自动换行", L"给多少宽就排多少，排不下换行，行高取行内最高。标签流、图标墙用它。", wp);
     auto* c3 = card(L"Canvas · 绝对定位", L"SetPosition 给坐标，自身尺寸取最右下角。要精确摆放、或做画布类视图时用。", cv);
     auto* c4 = card(L"StackPanel · 一维排布", L"最常用的一种：主轴一个接一个，交叉轴按内容。虚拟列表的每一项就是它。", vp);
+    auto* c5 = card(L"MasonryPanel · 瀑布流", L"按\"当前最矮的那一列\"依次塞，列高只增不减。列宽可以给死，也可以只给列数均分。", ms);
+    auto* c6 = card(L"FlexPanel · 弹性盒", L"grow 分主轴剩余，justify 管对齐，wrap 换行。不追求 CSS 全语义，只覆盖日常排布。", fx);
+    auto* c7 = card(L"ScrollView · 横向滚动", L"SetAxis(ScrollAxis::X)：内容给死高度、宽度交给内容，滚轮或拖横条左右走。", hs);
 
-    root->AddChild(c1);
-    root->AddChild(c2);
-    root->AddChild(c3);
-    root->AddChild(c4);
-    root->SetCell(c1, 0, 0);
-    root->SetCell(c2, 0, 1);
-    root->SetCell(c3, 1, 0);
-    root->SetCell(c4, 1, 1);
+    col->AddChild(row(c1, c2));
+    col->AddChild(row(c3, c4));
+    col->AddChild(row(c5, c6));
+    col->AddChild(c7);
 
     auto* note = label(
-        L"这四个都继承 Panel：子控件的拥有权、主题继承、指针转发、递归绘制都在基类里，"
+        L"这七个都继承 Panel：子控件的拥有权、主题继承、指针转发、递归绘制都在基类里，"
         L"所以可以随便互相嵌套，也可以整块塞进 ScrollView / VirtualStack / SectionPage。"
         L"坐标始终是绝对坐标，Arrange 时把父原点加上去。",
         12.f, 400, true);
-    root->AddChild(note);
-    root->SetCell(note, 2, 0, 1, 2);
+    col->AddChild(note);
 
-    Layout(root, L, 108.f, W);
+    // 卡片底：ScrollView 自己不开 card，免得和卡片的描边叠成两层
+    sv->SetContent(col);
+    Layout(sv, L, 108.f, W, pageH);
+    {
+        wchar_t dumpv[8] = {};
+        if (GetEnvironmentVariableW(L"XGUI_DUMP", dumpv, 8) > 0) {
+            FILE* f = nullptr;
+            _wfopen_s(&f, L"dump_p5.txt", L"w");
+            if (f) {
+                fprintf(f, "root h=%.1f w=%.1f svH=%.1f maxOff=%.1f\n",
+                        col->Bounds().h, col->Bounds().w, sv->Bounds().h, sv->MaxOffset());
+                int i = 0;
+                for (Control* c : col->Children())
+                    fprintf(f, "  [%d] x=%.1f y=%.1f w=%.1f h=%.1f\n", i++, c->Bounds().x,
+                            c->Bounds().y, c->Bounds().w, c->Bounds().h);
+                fclose(f);
+            }
+        }
+    }
+    {
+        wchar_t v[32] = {};
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_P5", v, 32) > 0)
+            sv->ScrollTo((float)_wtof(v));
+        if (GetEnvironmentVariableW(L"XGUI_SHOT_P5X", v, 32) > 0)
+            hs->ScrollToX((float)_wtof(v));
+    }
 }
 
 void BuildLists() {
@@ -2247,7 +2408,7 @@ void Build() {
         L"ToggleButton / RepeatButton / DropDownButton / SplitButton / ToggleSplitButton / AppBarButton",
         L"PasswordBox / NumberBox / AutoSuggestBox / TimePicker / DatePicker / ColorPicker",
         L"ComboBox / Menu / Popover / ToolTip / MessageBar / Dialog",
-        L"Grid / WrapPanel / Canvas / StackPanel · 父子布局地基（Breadcrumb / TabView / TreeView 待实现）",
+        L"Grid / WrapPanel / Canvas / StackPanel / Masonry / Flex · 父子布局地基（RelativePanel / Viewbox 待实现）",
         L"ListView（12,000 项槽位复用）/ ScrollView（裁切 + 平滑 + overlay 滚动条）",
         L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制",
         L"VirtualStack · 卡片 / 按钮 / 选项 / 嵌套列表都是被回收的 item",

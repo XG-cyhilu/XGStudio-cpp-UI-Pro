@@ -424,6 +424,7 @@ void Renderer::VerifyBackBuffer(UINT index) {
 
 void Renderer::ResetFrameStats() {
     stats_.drawCalls = 0;
+    stats_.cmdsSkipped = 0;
     stats_.bakedShadows = 0;
 }
 

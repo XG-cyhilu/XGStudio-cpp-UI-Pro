@@ -50,6 +50,16 @@ public:
     // 内容区：rect_ 减掉 padding
     Rect InnerRect() const;
 
+    // 卡片底：圆角 + 1px 描边，画在子控件之前。
+    // 用 surface.overlay 而不是 surface.card —— card 在演示主题里被钉成白色，
+    // 深色模式下会变一块白板。
+    void SetCard(bool on, float radius = 8.f) {
+        card_ = on;
+        cardR_ = radius;
+        Invalidate();
+    }
+    bool Card() const { return card_; }
+
     Size Measure(const Size& available, Renderer* renderer) override;
     void Arrange(const Rect& r) override;
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
@@ -93,6 +103,8 @@ private:
     void AttachDeep(Control* c);
 
     Insets pad_{};
+    bool card_ = false;
+    float cardR_ = 8.f;
     std::unordered_map<Control*, Size> desired_;
     Control* hoverChild_ = nullptr;
     Control* pressedChild_ = nullptr;

@@ -136,9 +136,13 @@ public:
     // Bounds 永远是"内容坐标"，滚动只发生在绘制期，所以浮层要按屏幕位置摆的时候
     // 必须把这条链上的偏移减掉，否则菜单会整体往下掉一个滚动量。
     virtual float ScrollOffset() const { return 0.f; }
+    virtual float ScrollOffsetX() const { return 0.f; }
     Rect ScreenBounds() const {
         Rect r = rect_;
-        for (const Control* p = Parent(); p; p = p->Parent()) r.y -= p->ScrollOffset();
+        for (const Control* p = Parent(); p; p = p->Parent()) {
+            r.y -= p->ScrollOffset();
+            r.x -= p->ScrollOffsetX();
+        }
         return r;
     }
 

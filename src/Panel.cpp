@@ -6,6 +6,8 @@
 #include "xgui/Renderer.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 namespace xgui {
 
@@ -107,6 +109,10 @@ void Panel::Arrange(const Rect& r) {
 
 void Panel::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     if (rect_.Empty()) return;
+    if (card_) {
+        dl.FillRound(rect_, cardR_, style.ColorOf("surface.overlay", Color::Hex(0xFFFFFFFF)));
+        dl.StrokeRound(rect_, cardR_, 1.f, style.ColorOf("stroke.subtle", Color::Hex(0xFFE0E0E0)));
+    }
     PaintCore(renderer, dl, style);
     for (Control* c : Children()) {
         if (!c || c->Bounds().Empty()) continue;

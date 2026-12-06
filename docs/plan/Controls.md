@@ -95,8 +95,12 @@
 | 51 | LayoutPanel | 待做 | — | 自定义测量/排布委托 |
 | 52 | Spacing | 待做 | — | 统一间距令牌（4/8/12/16…） |
 
-> `Panel` 已落地（`include/xgui/Panel.h`），四个容器共用它：子控件拥有权、主题整棵树灌、
+> `Panel` 已落地（`include/xgui/Panel.h`），六个容器共用它：子控件拥有权、主题整棵树灌、
 > 递归 Measure/Arrange/Paint、指针往最内层钻。详见 `Layout.md`。
+>
+> 另外两个不在 86 项清单里的容器也补上了：`MasonryPanel`（瀑布流，最矮列优先）和
+> `FlexPanel`（grow / justify / align / wrap，无 shrink）。`ScrollView` 同时支持
+> `ScrollAxis::X / Y / Both` 三档轴。
 
 ## 组 G · 图形与绘制（53–57）
 

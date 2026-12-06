@@ -339,4 +339,190 @@ void Canvas::ArrangeCore(const Rect& inner) {
     }
 }
 
+// ============================ MasonryPanel ============================
+
+MasonryPanel::MasonryPanel() : Panel("masonry") {}
+
+int MasonryPanel::ColsFor(float availW) const {
+    if (columns_ > 0) return columns_;
+    if (colW_ > 0.f) {
+        const int n = (int)std::floor((availW + gapH_) / (colW_ + gapH_));
+        return (std::max)(1, n);
+    }
+    // 两个都没给：按 220 一列估，至少一列
+    const int n = (int)std::floor((availW + gapH_) / (220.f + gapH_));
+    return (std::max)(1, n);
+}
+
+float MasonryPanel::ColumnWidthFor(float availW, int cols) const {
+    if (colW_ > 0.f) return colW_;
+    if (cols <= 0) return availW;
+    return (std::max)(0.f, (availW - gapH_ * (float)(cols - 1)) / (float)cols);
+}
+
+Size MasonryPanel::MeasureCore(const Size& available, Renderer* renderer) {
+    const int cols = ColsFor(available.w);
+    lastCols_ = cols;
+    const float cw = ColumnWidthFor(available.w, cols);
+
+    // 每个子控件按列宽量出高度，再按"最矮的列优先"累加
+    std::vector<float> heights((size_t)cols, 0.f);
+    for (Control* c : Children()) {
+        const Size s = ChildMeasure(c, Size{ cw, 1e6f }, renderer);
+        size_t best = 0;
+        for (size_t i = 1; i < heights.size(); ++i)
+            if (heights[i] < heights[best]) best = i;
+        heights[best] += (std::max)(0.f, s.h) + gapV_;
+    }
+    float maxH = 0.f;
+    for (float h : heights) maxH = (std::max)(maxH, h);
+    if (maxH > 0.f) maxH -= gapV_;   // 最后一格后面不该留 gap
+
+    return Size{ cw * (float)cols + gapH_ * (float)(cols - 1), maxH };
+}
+
+void MasonryPanel::ArrangeCore(const Rect& inner) {
+    const int cols = ColsFor(inner.w);
+    lastCols_ = cols;
+    const float cw = ColumnWidthFor(inner.w, cols);
+
+    std::vector<float> heights((size_t)cols, 0.f);
+    for (Control* c : Children()) {
+        Size s = DesiredOf(c);
+        if (s.h <= 0.f) s = c->Measure(Size{ cw, 1e6f }, nullptr);
+        // 列宽可能和测量时不同（窗口变宽）：再对齐一次宽度，高度保持实测值
+        size_t best = 0;
+        for (size_t i = 1; i < heights.size(); ++i)
+            if (heights[i] < heights[best]) best = i;
+        const float x = inner.x + (cw + gapH_) * (float)best;
+        const float y = inner.y + heights[best];
+        c->Arrange(Rect(x, y, cw, (std::max)(0.f, s.h)));
+        heights[best] += (std::max)(0.f, s.h) + gapV_;
+    }
+}
+
+// ============================ FlexPanel ============================
+
+FlexPanel::FlexPanel() : Panel("flex") {}
+
+void FlexPanel::MeasureOne(Control* c, Renderer* renderer) {
+    if (!c) return;
+    const bool row = dir_ == Direction::Row;
+    // 主轴给无限、交叉轴给无限：先拿"内容想要多大"，grow 后面再分
+    ChildMeasure(c, Size{ 1e6f, 1e6f }, renderer);
+    (void)row;
+}
+
+void FlexPanel::BuildLines(float availMain, Renderer* renderer) {
+    lines_.clear();
+    const bool bounded = availMain > 0.f && availMain < 1e5f;
+    Line cur;
+    for (Control* c : Children()) {
+        if (!c) continue;
+        MeasureOne(c, renderer);
+        const Size d = DesiredOf(c);
+        const bool row = dir_ == Direction::Row;
+        Item it;
+        it.c = c;
+        it.main = row ? d.w : d.h;
+        it.cross = row ? d.h : d.w;
+        auto bit = basis_.find(c);
+        if (bit != basis_.end()) it.main = bit->second;
+        auto git = grow_.find(c);
+        if (git != grow_.end()) it.grow = git->second;
+
+        if (wrap_ == Wrap::Wrap && bounded && !cur.items.empty() &&
+            cur.mainSum + gapMain_ + it.main > availMain) {
+            cur.crossMax = 0.f;
+            for (const Item& i : cur.items) cur.crossMax = (std::max)(cur.crossMax, i.cross);
+            lines_.push_back(cur);
+            cur = Line();
+        }
+        cur.mainSum += (cur.items.empty() ? 0.f : gapMain_) + it.main;
+        cur.items.push_back(it);
+    }
+    if (!cur.items.empty()) {
+        for (const Item& i : cur.items) cur.crossMax = (std::max)(cur.crossMax, i.cross);
+        lines_.push_back(cur);
+    }
+}
+
+Size FlexPanel::MeasureCore(const Size& available, Renderer* renderer) {
+    const bool row = dir_ == Direction::Row;
+    const float availMain = row ? available.w : available.h;
+    BuildLines(availMain, renderer);
+
+    // grow：主轴剩余空间按权重分。只在有界时算，无限时让内容自己撑
+    const bool bounded = availMain > 0.f && availMain < 1e5f;
+    float totalMain = 0.f, totalCross = 0.f;
+    for (size_t li = 0; li < lines_.size(); ++li) {
+        Line& ln = lines_[li];
+        float growSum = 0.f;
+        for (const Item& i : ln.items) growSum += i.grow;
+        if (bounded && growSum > 0.f) {
+            const float rest = (std::max)(0.f, availMain - ln.mainSum);
+            ln.mainSum += rest;
+            for (Item& i : ln.items)
+                if (i.grow > 0.f) i.main += rest * (i.grow / growSum);
+        }
+        totalMain = (std::max)(totalMain, ln.mainSum);
+        totalCross += ln.crossMax + (li > 0 ? gapCross_ : 0.f);
+    }
+
+    return row ? Size{ totalMain, totalCross } : Size{ totalCross, totalMain };
+}
+
+void FlexPanel::ArrangeCore(const Rect& inner) {
+    const bool row = dir_ == Direction::Row;
+    const float availMain = row ? inner.w : inner.h;
+    BuildLines(availMain, nullptr);
+
+    const bool bounded = availMain > 0.f && availMain < 1e5f;
+    // 第二遍按同一规则分 grow（BuildLines 重建过，这里要再分一次）
+    for (Line& ln : lines_) {
+        float growSum = 0.f;
+        for (const Item& i : ln.items) growSum += i.grow;
+        if (bounded && growSum > 0.f) {
+            const float rest = (std::max)(0.f, availMain - ln.mainSum);
+            ln.mainSum += rest;
+            for (Item& i : ln.items)
+                if (i.grow > 0.f) i.main += rest * (i.grow / growSum);
+        }
+    }
+
+    // 交叉轴：Stretch 时每个子项撑满行高，否则按自己的尺寸对齐
+    float crossPos = row ? inner.y : inner.x;
+    for (Line& ln : lines_) {
+        // justify：主轴剩余空间怎么分
+        float lead = 0.f, between = gapMain_;
+        if (justify_ == Justify::Center) lead = (availMain - ln.mainSum) * 0.5f;
+        else if (justify_ == Justify::End) lead = availMain - ln.mainSum;
+        else if (justify_ == Justify::SpaceBetween && ln.items.size() > 1)
+            between = gapMain_ + (availMain - ln.mainSum) / (float)(ln.items.size() - 1);
+        else if (justify_ == Justify::SpaceAround && !ln.items.empty()) {
+            const float free = (std::max)(0.f, availMain - ln.mainSum);
+            const float per = free / (float)ln.items.size();
+            lead = per * 0.5f;
+            between = gapMain_ + per;
+        }
+        if (!bounded) lead = 0.f;
+
+        float mainPos = (row ? inner.x : inner.y) + (std::max)(0.f, lead);
+        for (Item& it : ln.items) {
+            float crossSize = it.cross;
+            float crossOffset = 0.f;
+            if (align_ == Align::Stretch) crossSize = ln.crossMax;
+            else if (align_ == Align::Center) crossOffset = (ln.crossMax - it.cross) * 0.5f;
+            else if (align_ == Align::End) crossOffset = ln.crossMax - it.cross;
+
+            if (row)
+                it.c->Arrange(Rect(mainPos, crossPos + crossOffset, it.main, crossSize));
+            else
+                it.c->Arrange(Rect(crossPos + crossOffset, mainPos, crossSize, it.main));
+            mainPos += it.main + between;
+        }
+        crossPos += ln.crossMax + gapCross_;
+    }
+}
+
 } // namespace xgui

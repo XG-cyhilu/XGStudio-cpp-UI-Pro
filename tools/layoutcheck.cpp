@@ -252,12 +252,92 @@ int wmain() {
         Check("nest/hit depth", hit == sp->Children()[1] ? 1.f : 0.f, 1.f);
     }
 
-    // ---- 10. 出一张图，肉眼确认没摆歪 ----
+    // ---- 10. FlexPanel：居中挤一排 + grow 吃满剩余 ----
+    {
+        FlexPanel fx;
+        fx.AttachTheme(&theme);
+        fx.SetDirection(FlexPanel::Direction::Row);
+        fx.SetJustify(FlexPanel::Justify::Center);
+        fx.SetAlign(FlexPanel::Align::Start);
+        fx.SetGap(10.f, 0.f);
+        for (int i = 0; i < 3; ++i) fx.AddChild(new Fixed(60.f, 20.f));
+        const Size got = fx.Measure(Size{ 300.f, 100.f }, &r);
+        Check("flex/width", got.w, 200.f);    // 60*3 + 10*2
+        Check("flex/height", got.h, 20.f);
+        fx.Arrange(Rect(0.f, 0.f, 300.f, 100.f));
+        Check("flex/center x0", fx.Children()[0]->Bounds().x, 50.f);    // (300-200)/2
+        Check("flex/center x1", fx.Children()[1]->Bounds().x, 120.f);
+        Check("flex/center x2", fx.Children()[2]->Bounds().x, 190.f);
+    }
+    {
+        FlexPanel fx;
+        fx.AttachTheme(&theme);
+        fx.SetDirection(FlexPanel::Direction::Row);
+        fx.SetJustify(FlexPanel::Justify::Start);
+        fx.SetAlign(FlexPanel::Align::Start);
+        fx.SetGap(10.f, 0.f);
+        auto* a = new Fixed(60.f, 20.f);
+        auto* b = new Fixed(60.f, 20.f);
+        fx.AddChild(a);
+        fx.AddChild(b);
+        fx.SetGrow(b, 1.f);
+        const Size got = fx.Measure(Size{ 300.f, 100.f }, &r);
+        Check("flex/grow width", got.w, 300.f);    // 剩余 170 全给 b
+        fx.Arrange(Rect(0.f, 0.f, 300.f, 100.f));
+        Check("flex/grow a x", a->Bounds().x, 0.f);
+        Check("flex/grow a w", a->Bounds().w, 60.f);
+        Check("flex/grow b x", b->Bounds().x, 70.f);
+        Check("flex/grow b w", b->Bounds().w, 230.f);   // 60 + 170
+    }
+    {
+        // 换行：250 宽放 3 个 100 宽 → 每行 2 个，两行
+        FlexPanel fx;
+        fx.AttachTheme(&theme);
+        fx.SetDirection(FlexPanel::Direction::Row);
+        fx.SetWrap(FlexPanel::Wrap::Wrap);
+        fx.SetAlign(FlexPanel::Align::Start);
+        fx.SetGap(10.f, 8.f);
+        for (int i = 0; i < 3; ++i) fx.AddChild(new Fixed(100.f, 20.f));
+        const Size got = fx.Measure(Size{ 250.f, 1e6f }, &r);
+        Check("flex/wrap width", got.w, 210.f);
+        Check("flex/wrap height", got.h, 48.f);   // 20 + 8 + 20
+        fx.Arrange(Rect(0.f, 0.f, 250.f, 60.f));
+        Check("flex/wrap item2 x", fx.Children()[2]->Bounds().x, 0.f);
+        Check("flex/wrap item2 y", fx.Children()[2]->Bounds().y, 28.f);
+    }
+
+    // ---- 11. MasonryPanel：最矮列优先，列宽均分 ----
+    {
+        MasonryPanel ms;
+        ms.AttachTheme(&theme);
+        ms.SetColumns(3);
+        ms.SetGap(12.f, 12.f);
+        for (float h : { 40.f, 60.f, 30.f, 50.f }) ms.AddChild(new Fixed(40.f, h));
+        const Size got = ms.Measure(Size{ 300.f, 1e6f }, &r);
+        // colW = (300 - 12*2) / 3 = 92
+        Check("masonry/cols", (float)ms.ActualColumns(), 3.f);
+        Check("masonry/width", got.w, 300.f);
+        Check("masonry/height", got.h, 92.f);   // 最高列 104 - 末尾 gap
+        ms.Arrange(Rect(0.f, 0.f, 300.f, 92.f));
+        const auto& ch = ms.Children();
+        Check("masonry/i0 x", ch[0]->Bounds().x, 0.f);
+        Check("masonry/i0 y", ch[0]->Bounds().y, 0.f);
+        Check("masonry/i0 w", ch[0]->Bounds().w, 92.f);
+        Check("masonry/i1 x", ch[1]->Bounds().x, 104.f);   // 92 + 12
+        Check("masonry/i1 y", ch[1]->Bounds().y, 0.f);
+        Check("masonry/i2 x", ch[2]->Bounds().x, 208.f);
+        Check("masonry/i2 y", ch[2]->Bounds().y, 0.f);
+        // 第四项塞进最矮的第三列（30 + 12 = 42）
+        Check("masonry/i3 x", ch[3]->Bounds().x, 208.f);
+        Check("masonry/i3 y", ch[3]->Bounds().y, 42.f);
+    }
+
+    // ---- 12. 出一张图，肉眼确认没摆歪 ----
     {
         Grid page;
         page.AttachTheme(&theme);
         page.SetColumns("1*,1*");
-        page.SetRows("auto,auto,auto");
+        page.SetRows("auto,auto,auto,auto");
         page.SetGap(16.f, 16.f);
         page.SetPadding(Insets(16.f));
 
@@ -298,6 +378,32 @@ int wmain() {
         page.SetCell(cardB, 0, 1);
         page.SetCell(cardC, 1, 0);
         page.SetCell(cardD, 1, 1);
+
+        auto* cardE = new MasonryPanel();
+        cardE->SetCard(true);
+        cardE->SetColumns(4);
+        cardE->SetGap(10.f, 10.f);
+        cardE->SetPadding(Insets(12.f));
+        for (float h : { 34.f, 52.f, 40.f, 62.f, 28.f, 46.f })
+            cardE->AddChild(new Fixed(40.f, h));
+
+        auto* cardF = new FlexPanel();
+        cardF->SetCard(true);
+        cardF->SetDirection(FlexPanel::Direction::Row);
+        cardF->SetJustify(FlexPanel::Justify::Start);
+        cardF->SetAlign(FlexPanel::Align::Center);
+        cardF->SetGap(8.f, 8.f);
+        cardF->SetPadding(Insets(12.f));
+        for (int i = 0; i < 4; ++i) {
+            auto* chip = new Fixed(40.f, 18.f + (float)i * 4.f);
+            cardF->AddChild(chip);
+            if (i == 3) cardF->SetGrow(chip, 1.f);
+        }
+
+        page.AddChild(cardE);
+        page.AddChild(cardF);
+        page.SetCell(cardE, 2, 0, 1, 2);
+        page.SetCell(cardF, 3, 0, 1, 2);
 
         page.Measure(Size{ 700.f, 1e6f }, &r);
         page.Arrange(Rect(24.f, 24.f, 700.f, 420.f));

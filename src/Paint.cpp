@@ -8,8 +8,17 @@
 #include <d2d1_1helper.h>
 
 #include <cmath>
+#include <vector>
 
 namespace xgui {
+
+namespace {
+// 剔除阶段用的"累积平移"，只关心位移，缩放/旋转忽略（它们不改变量级）
+struct XForm {
+    float tx = 0.f;
+    float ty = 0.f;
+};
+} // namespace
 
 namespace {
 
@@ -105,10 +114,34 @@ ID2D1Geometry* Renderer::ArcGeometry(float radius, float fromDeg, float sweepDeg
 }
 
 void Renderer::PrebakeShadows(const DrawList& list, const Rect& clip) {
+    // 和 ExecuteCmds 一样：命令里的坐标是"内容坐标"，滚动容器在外面套了平移，
+    // 判脏区必须先把位移加回去，否则滚出首屏的卡片阴影永远不烘。
+    std::vector<XForm> xf;
+    float tx = 0.f, ty = 0.f;
     for (size_t i = 0; i < list.cmds.size(); ++i) {
         const Cmd& k = list.cmds[i];
+        switch (k.op) {
+        case Op::PushTranslate:
+            xf.push_back(XForm{ tx, ty });
+            tx += k.f[0];
+            ty += k.f[1];
+            continue;
+        case Op::PushTransform:
+        case Op::PushRotate:
+            xf.push_back(XForm{ tx, ty });
+            continue;
+        case Op::PopTransform:
+            if (!xf.empty()) {
+                tx = xf.back().tx;
+                ty = xf.back().ty;
+                xf.pop_back();
+            }
+            continue;
+        default:
+            break;
+        }
         if (k.op != Op::Shadow) continue;
-        Rect r(k.f[0], k.f[1], k.f[2], k.f[3]);
+        Rect r(k.f[0] + tx, k.f[1] + ty, k.f[2], k.f[3]);
         // 脏区外的阴影不烘：烘焙要切渲染目标 + 跑高斯模糊，一次几毫秒，
         // 宁可等它真进视口再烘
         if (!r.Inflate(32.f).Intersects(clip)) continue;
@@ -119,24 +152,43 @@ void Renderer::PrebakeShadows(const DrawList& list, const Rect& clip) {
 void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
     clipKinds_.clear();
 
+    // 脏区剔除要按"变换后"的坐标算。滚动容器会给内容套 PushTranslate，命令里
+    // 存的还是内容坐标——长页面的下半截 y 上千，直接和窗口脏区比就被整段剔掉，
+    // 表现为"滚到底一片空白"。这里跟着变换栈累加位移。
+    std::vector<XForm> xf;
+    float tx = 0.f, ty = 0.f;
+
     for (size_t i = 0; i < list.cmds.size(); ++i) {
         const Cmd& k = list.cmds[i];
-        // 脏区剔除：命令包围盒和脏区不相交就别提交给 D2D 了。裁剪栈命令必须照样
-        // 执行，否则 Pop 配对乱掉；其余命令跳过一个是一个——局部刷新（悬停、按下、
-        // 滚动只在内容区）时，绝大部分命令其实都落在脏区外面。
+        // 裁剪栈命令必须照样执行，否则 Pop 配对乱掉；其余命令跳过一个是一个——
+        // 局部刷新（悬停、按下、滚动只在内容区）时，绝大部分命令都落在脏区外面。
         switch (k.op) {
+        case Op::PushTranslate:
+            xf.push_back(XForm{ tx, ty });
+            tx += k.f[0];
+            ty += k.f[1];
+            break;
+        case Op::PushTransform:
+        case Op::PushRotate:
+            xf.push_back(XForm{ tx, ty });
+            break;
+        case Op::PopTransform:
+            if (!xf.empty()) {
+                tx = xf.back().tx;
+                ty = xf.back().ty;
+                xf.pop_back();
+            }
+            break;
         case Op::PushClip:
         case Op::PushClipRound:
         case Op::PopClip:
         case Op::PushLayer:
         case Op::PopLayer:
-        case Op::PushTransform:
-        case Op::PushTranslate:
-        case Op::PushRotate:
-        case Op::PopTransform:
             break;
         default: {
             Rect bb = list.Bounds(i);
+            bb.x += tx;
+            bb.y += ty;
             // 阴影位图比矩形本身大一圈（模糊半径 + 位移），留够余量免得起硬边
             bb = bb.Inflate(k.op == Op::Shadow ? 32.f : 2.f);
             if (!bb.Intersects(clip)) {

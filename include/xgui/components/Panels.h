@@ -148,4 +148,121 @@ private:
     std::unordered_map<Control*, Pos> pos_;
 };
 
+// ---- MasonryPanel：瀑布流 ----
+//
+// 卡片等高不齐的场景（图片墙、便签）。按"当前最矮的那一列"依次塞，
+// 列高只增不减。列宽可以给死，也可以只给列数让宽度均分，或者两个都不给
+// 就按可用宽自动算列数。
+class MasonryPanel : public Panel {
+public:
+    MasonryPanel();
+
+    // 固定列宽。<=0 表示按列数均分（列数也没有就自动算）
+    void SetColumnWidth(float w) {
+        colW_ = w;
+        Invalidate();
+    }
+    // 固定列数。<=0 表示按列宽算
+    void SetColumns(int n) {
+        columns_ = n;
+        Invalidate();
+    }
+    void SetGap(float h, float v) {
+        gapH_ = h;
+        gapV_ = v;
+        Invalidate();
+    }
+    // 上一次排完之后实际用了几列（自检与读数用）
+    int ActualColumns() const { return lastCols_; }
+
+protected:
+    Size MeasureCore(const Size& available, Renderer* renderer) override;
+    void ArrangeCore(const Rect& inner) override;
+
+private:
+    int ColsFor(float availW) const;
+    float ColumnWidthFor(float availW, int cols) const;
+
+    float colW_ = 0.f;
+    int columns_ = 0;
+    float gapH_ = 12.f;
+    float gapV_ = 12.f;
+    int lastCols_ = 1;
+};
+
+// ---- FlexPanel：弹性盒 ----
+//
+// 只做布局这块，不追求 CSS 全语义：grow 会分主轴剩余空间，basis 会顶掉
+// 主轴期望尺寸，shrink 没做（内容超了就是超了，换行请开 Wrap）。
+class FlexPanel : public Panel {
+public:
+    enum class Direction { Row, Column };
+    enum class Wrap { NoWrap, Wrap };
+    enum class Justify { Start, Center, End, SpaceBetween, SpaceAround };
+    enum class Align { Start, Center, End, Stretch };
+
+    FlexPanel();
+
+    void SetDirection(Direction d) {
+        dir_ = d;
+        Invalidate();
+    }
+    void SetWrap(Wrap w) {
+        wrap_ = w;
+        Invalidate();
+    }
+    void SetJustify(Justify j) {
+        justify_ = j;
+        Invalidate();
+    }
+    void SetAlign(Align a) {
+        align_ = a;
+        Invalidate();
+    }
+    void SetGap(float main, float cross) {
+        gapMain_ = main;
+        gapCross_ = cross;
+        Invalidate();
+    }
+    void SetGrow(Control* c, float g) {
+        if (c) grow_[c] = (std::max)(0.f, g);
+        Invalidate();
+    }
+    void SetBasis(Control* c, float v) {
+        if (c) basis_[c] = v;
+        Invalidate();
+    }
+
+protected:
+    Size MeasureCore(const Size& available, Renderer* renderer) override;
+    void ArrangeCore(const Rect& inner) override;
+
+private:
+    struct Item {
+        Control* c = nullptr;
+        float main = 0.f;    // 主轴尺寸（含 basis 覆盖）
+        float cross = 0.f;   // 交叉轴尺寸
+        float grow = 0.f;
+    };
+    struct Line {
+        std::vector<Item> items;
+        float mainSum = 0.f;
+        float crossMax = 0.f;
+    };
+
+    // 按主/交叉轴切行，Measure 与 Arrange 共用同一套规则
+    void BuildLines(float availMain, Renderer* renderer);
+    void MeasureOne(Control* c, Renderer* renderer);
+
+    Direction dir_ = Direction::Row;
+    Wrap wrap_ = Wrap::NoWrap;
+    Justify justify_ = Justify::Start;
+    Align align_ = Align::Stretch;
+    float gapMain_ = 8.f;
+    float gapCross_ = 8.f;
+    std::unordered_map<Control*, float> grow_;
+    std::unordered_map<Control*, float> basis_;
+    std::vector<Line> lines_;
+};
+
 } // namespace xgui

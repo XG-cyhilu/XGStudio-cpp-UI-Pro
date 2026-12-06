@@ -1,7 +1,8 @@
-# 父子布局：Panel 与四个面板
+# 父子布局：Panel 与六个面板
 
 > 之前库里没有"父子布局"这一层：每个容器自己量、自己摆，谁也不能嵌谁。
-> 这一层现在叫 `Panel`，`StackPanel` / `Grid` / `WrapPanel` / `Canvas` 都从它继承。
+> 这一层现在叫 `Panel`，`StackPanel` / `Grid` / `WrapPanel` / `Canvas` /
+> `MasonryPanel` / `FlexPanel` 都从它继承。
 
 ## 1. Panel 的三条约定
 
@@ -29,7 +30,7 @@ void ArrangeCore(const Rect& inner);                          // inner 已扣 pa
 // 要画背景（卡片底、网格线）就再实现 PaintCore
 ```
 
-## 2. 四个面板
+## 2. 六个面板
 
 | 容器 | 语义 | 关键接口 |
 | --- | --- | --- |
@@ -37,6 +38,11 @@ void ArrangeCore(const Rect& inner);                          // inner 已扣 pa
 | `Grid` | 行列轨道 + 跨行跨列 | `SetColumns("auto,*,84")` / `SetRows(...)` / `SetCell(c,r,c,rs,cs)` / `SetCellStretch` |
 | `WrapPanel` | 自动换行，行高取行内最高 | `SetGap(h,v)` / `SetOrientation` / `SetItemWidth` |
 | `Canvas` | 绝对定位 | `SetPosition(c,x,y)` |
+| `MasonryPanel` | 瀑布流，最矮列优先 | `SetColumns(n)` / `SetColumnWidth(w)` / `SetGap(h,v)` |
+| `FlexPanel` | 弹性盒（grow / justify / wrap） | `SetDirection` / `SetWrap` / `SetJustify` / `SetAlign` / `SetGrow(c,g)` / `SetBasis(c,v)` |
+
+`Panel` 基类还带 `SetCard(on, radius)`：圆角底 + 1px 描边，画在子控件之前。
+`StackPanel` 有自己的同名实现（多一个 radius 参数的历史包袱），行为一致。
 
 `StackPanel` 交叉轴的语义：垂直排列时宽度撑满（列表项都是整行），水平排列时高度由最高
 的子控件决定、矮的自己贴顶或居中。
@@ -54,19 +60,39 @@ void ArrangeCore(const Rect& inner);                          // inner 已扣 pa
 `SetCellStretch(c, false)` 让子控件按自己的期望尺寸摆在格子左上——按钮、标签这类不该
 被拉成整行宽。默认是 true（XAML 的 Stretch）。
 
+### Masonry 的列高
+
+列宽三选一：`SetColumnWidth` 给死 → 按列宽算能放几列；只给 `SetColumns(n)` → 宽度
+均分；都不给 → 按 220 DIP 一列估算。每个子控件按列宽量一次，塞进当前最矮的那一列，
+列高只增不减。`MeasureCore` 与 `ArrangeCore` 走同一套塞法，所以量出来的高度就是摆出来
+的高度。
+
+### Flex 的语义边界
+
+只做日常够用的部分：`grow` 按权重分主轴剩余、`basis` 顶掉主轴期望尺寸、`justify` 管
+主轴对齐（Start / Center / End / SpaceBetween / SpaceAround）、`align` 管交叉轴
+（Start / Center / End / Stretch）、`wrap` 按可用主轴宽度切行。
+
+**没有 shrink**：内容超了就是超了，要么换行要么裁。交叉轴的 `Stretch` 会让一行里的所
+有项撑到该行最高——这是 CSS 的默认行为，按钮这种要给 `Align::Center` 才不被拉高。
+
+主轴尺寸取自控件自己的 `Measure` 结果（CSS 的 `width: auto` = max-content），所以里面
+放会自动换行的 `Text` 时，要自己给 `SetBasis` 一个明确宽度，否则它永远只排一行。
+
 ## 3. 自检
 
-`tools/layoutcheck.cpp` → `XGUILayoutCheck`，不建窗口，45 条断言：
+`tools/layoutcheck.cpp` → `XGUILayoutCheck`，不建窗口，71 条断言：
 
 ```powershell
-cd .build; .\XGUILayoutCheck.exe     # layout check: 45 pass, 0 fail
+cd .build; .\XGUILayoutCheck.exe     # layout check: 71 pass, 0 fail
 ```
 
 覆盖：空容器、垂直/水平 StackPanel 的尺寸与位置、padding 只作用于内容区、Grid 三档轨道
-与跨列、星轨道平分、WrapPanel 换行行高、Canvas 右下角尺寸与原点偏移、嵌套（Grid 里放
-StackPanel）时坐标逐层相加、深层命中。最后出一张 `layout.png` 供肉眼确认。
+与跨列、星轨道平分、WrapPanel 换行行高、Canvas 右下角尺寸与原点偏移、Flex 居中/grow/
+换行三组、Masonry 最矮列与列宽均分、嵌套（Grid 里放 StackPanel）时坐标逐层相加、深层
+命中。最后出一张 `layout.png` 供肉眼确认。
 
-画廊第 6 页（索引 5）是这四个容器的对照页。
+画廊第 6 页（索引 5）是这六个容器 + 横向滚动容器的对照页。
 
 ## 4. 踩过的坑
 
@@ -79,11 +105,34 @@ StackPanel）时坐标逐层相加、深层命中。最后出一张 `layout.png`
 4. **`ArrangeCore` 拿到的是 `Rect` 不是 `Size`**，转一下再往下传。
 5. 跨列子控件不参与 auto 列宽计算（只按起始列算），混合 auto + star 时会差一点。
    真要精确就得做"约束求解"，这一版先不摊这个复杂度。
+6. **脏区剔除把滚动内容的下半截整段吃掉。** 性能优化时给 `ExecuteCmds` 加了"命令包围盒
+   不和脏区相交就跳过"，但命令里存的是**内容坐标**——滚动容器在外面套了一层
+   `PushTranslate`，长页面下半截的 y 上千，直接和窗口脏区比就判成"窗口外"，滚到底一片
+   空白。修法：剔除循环跟着变换栈累加平移量，按变换后的包围盒判交。`PrebakeShadows`
+   同样的坑一起修了。回归断言在 `XGUIRenderCheck`（`cull after translate`）。
+7. **同一条命的另一个表现：Masonry 卡只画出前六个。** 卡片在内容里排到 y 894，被上面
+   那条剔除规则判成窗口外——页面上看到的是"卡片下半截消失"，而不是报错。
 
-## 5. 还没做
+## 5. 滚动容器的轴
+
+`ScrollView` 现在支持三档轴（`ScrollAxis::Y / X / Both`，默认 Y）：
+
+```cpp
+sv->SetAxis(ScrollAxis::X);   // 内容给死高度，宽度交给内容，横向滚
+sv->ScrollToX(120.f); sv->ScrollByX(-72.f);
+```
+
+- 能滚的轴，`Measure` 时给内容无限尺寸让它自己长；不能滚的轴给死视口尺寸。
+- 视口尺寸由 `SetFixedHeight` / `SetFixedWidth` 或可用空间决定。
+- 两根条各自独立：悬停哪根亮哪根，拖哪根动哪根；同时出现时各自让出对方粗细，右下角
+  留空，不叠成 L 形。
+- 内容优先吃滚轮：内层能滚就内层先滚；纵向没得滚而横向有，滚轮直接转成横向。
+
+## 6. 还没做
 
 - `RelativePanel`（相对约束）、`VariableSizedWrapGrid`（跨格）、`Viewbox`（等比缩放，
   需要绘制期缩放 + 命中反算）、`LayoutPanel`（自定义测量委托）。
 - 子控件的 `HorizontalAlignment / VerticalAlignment`（现在只有 Grid 的 `SetCellStretch`
-  一个开关，够用但不是通用机制）。
+  和 Flex 的 `SetAlign`，够用但不是通用机制）。
 - `Grid` 的 `MinWidth/MaxWidth` 与轨道自动测量（Auto 与星混合的精确分摊）。
+- `Flex` 的 shrink、`order`、`align-self`；`Masonry` 的列数自适应目前只按 220 估算。
