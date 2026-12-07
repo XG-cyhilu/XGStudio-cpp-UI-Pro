@@ -2477,8 +2477,20 @@ void BuildWindowChrome() {
     row->SetCell(cPips, 0, 1);
     col->AddChild(plate(L"MenuBar · 菜单栏",
                         L"一排菜单名字，点开是 Menu；开着时横移换菜单。", mbWrap));
-    col->AddChild(plate(L"TabView · 标签页",
-                        L"标签栏 + 内容区，选中项底部强调条；可关、可新建、可拖着重排。", tvWrap));
+    // TabView 得坐在页面底上：它的选中标签是三级实底，压在白卡里会跟卡底糊成一片
+    {
+        auto* tvBlock = new StackPanel();
+        tvBlock->SetGap(8.f);
+        tvBlock->SetPadding(Insets(0.f, 6.f, 0.f, 6.f));
+        auto* tt = VText(14.f, 600, false, true);
+        tt->SetText(L"TabView · 标签页");
+        tvBlock->AddChild(tt);
+        auto* tn = VText(12.f, 400, true, true);
+        tn->SetText(L"标签栏 + 内容区，选中项是实底 + 上圆角；可关、可新建、可拖着重排。");
+        tvBlock->AddChild(tn);
+        tvBlock->AddChild(tvWrap);
+        col->AddChild(tvBlock);
+    }
 
     col->AddChild(row);
 

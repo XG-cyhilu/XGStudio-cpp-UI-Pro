@@ -57,6 +57,11 @@
 | Menu / MenuFlyout 项 | 有 | 有（2026-12-07 补，整块淡入 / 换项瞬切） | 由宿主给 | 有 |
 | VirtualList / VirtualStack 行 | 有 | 硬切 | — | 有 |
 | ScrollView 滚动条 | — | 有 | — | 有 |
+| TitleBar 三系统键 / 返回键 | 有 | 有（关闭键红色只跟悬停，按下再深一档） | — | 有 |
+| PagerControl / PipsPager | 有 | 有 | 有 | 有 |
+| MenuBar | 有 | 有（开着时横移换菜单） | 有 | 有 |
+| TabView 标签 | 有 | 有（叉位只在选中/悬停占宽） | 有 | 有 |
+| CommandBarFlyout | 有 | 有 | 有 | 有 |
 
 ## 4. 还没做
 

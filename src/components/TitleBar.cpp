@@ -258,6 +258,16 @@ bool AppWindowTitleBar::ExtendIntoTitleBar(void* hwnd) {
     SetWindowLongPtrW(w, GWL_STYLE, style);
     SetWindowPos(w, nullptr, 0, 0, 0, 0,
                  SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+
+    // 去掉 WS_CAPTION 以后 DWM 就不再给圆角了，得自己把它要回来（Win11 才有，失败就算了）
+    using DwmSetFn = HRESULT(WINAPI*)(HWND, DWORD, const void*, DWORD);
+    if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll")) {
+        if (auto set = (DwmSetFn)GetProcAddress(dwm, "DwmSetWindowAttribute")) {
+            const int kCornerPreference = 33;   // DWMWA_WINDOW_CORNER_PREFERENCE
+            const int kRound = 2;               // DWMWCP_ROUND
+            set(w, kCornerPreference, &kRound, sizeof(kRound));
+        }
+    }
     return true;
 }
 

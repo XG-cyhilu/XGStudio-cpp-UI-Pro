@@ -75,7 +75,7 @@
 | 37 | PipsPager | 完成 | 圆点 + 箭头，当前页 1.5 倍宽胶囊；超一屏按当前页居中开窗 |
 | 38 | TitleBar | 完成 | 图标 + 标题 + 三键，图标全用 `Line` 画；`ButtonRect` / `IsDragArea` 把拖拽区和按钮区切给宿主 |
 | 39 | AppWindowTitleBar | 完成 | 静态辅助：去掉系统标题栏 + `WM_NCCALCSIZE` 补边；命中测试由宿主拿 `IsDragArea` 判 |
-| 40 | TabView | 完成 | 标签栏 + 内容区、选中项底部强调条；可关、可新建、拖着重排；溢出横向滚并自动滚到选中项 |
+| 40 | TabView | 完成 | 标签栏 + 内容区；选中项按 WinUI 做成三级实底 + 只圆上两角 + 底边线断开，未选中靠 1px 分隔线分；可关（叉位只在选中/悬停占宽）、可新建、拖着重排；溢出横向滚并自动滚到选中项 |
 | 41 | MenuBar | 完成 | 一排菜单名字，点开是 `Menu`；开着时横移换项直接换菜单 |
 | 42 | MenuFlyout | 部分 | `Menu` | 子菜单、图标列、快捷键文本、勾选态、滚动（已做） |
 | 43 | CommandBarFlyout | 完成 | 紧凑图标按钮（`AppBarButton` compact），放不下时尾巴收进 `…`，点开是 `Menu` |

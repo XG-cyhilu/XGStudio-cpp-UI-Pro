@@ -15,7 +15,7 @@ const std::wstring kEmptyHeader;
 }
 
 TabView::TabView() : Panel("tabview") {
-    spec_.size = 13.f;
+    spec_.size = 12.f;
     spec_.weight = 400;
     spec_.align = 0;
     A11y().role = "tabview";
@@ -147,6 +147,10 @@ void TabView::SetSelectedIndex(int i) {
     if (i == selected_) return;
     selected_ = i;
     RefreshContents();
+    if (!tabsRect_.Empty()) {
+        MeasureTabs(nullptr);   // 选中态带叉位，宽度会变
+        LayoutTabs(tabsRect_.w);
+    }
     InvalidateChildLayout(nullptr);
     EnsureVisible(i);
     Invalidate();
@@ -164,6 +168,10 @@ void TabView::MoveTab(int from, int to) {
     if (selected_ == from) selected_ = to;
     else if (from < selected_ && to >= selected_) --selected_;
     else if (from > selected_ && to <= selected_) ++selected_;
+    if (!tabsRect_.Empty()) {
+        MeasureTabs(nullptr);
+        LayoutTabs(tabsRect_.w);
+    }
     Invalidate();
 }
 
@@ -174,52 +182,55 @@ void TabView::SetAllowAddTab(bool on) {
 
 void TabView::OnStyleChanged() {
     const StyleSnapshot& s = Style();
-    fg_ = s.ColorOf("tabview.fg", Color::Hex(0xFF1B1B1B));
-    fgSel_ = s.ColorOf("tabview.fg.selected", Color::Hex(0xFF0F6CBD));
-    hoverBg_ = s.ColorOf("tabview.bg.hover", Color::Hex(0x0F000000));
-    pressBg_ = s.ColorOf("tabview.bg.press", Color::Hex(0x17000000));
-    selBg_ = s.ColorOf("tabview.bg.selected", Color::Hex(0x00000000));
-    indie_ = s.ColorOf("tabview.indicator", Color::Hex(0xFF0F6CBD));
+    // 照 WinUI TabView 的语义：未选中用次要文字色 + 透明底，选中用主文字色 + 三级实底，
+    // 强调色只体现在别处，标签本身不沾 accent
+    fg_ = s.ColorOf("tabview.fg", Color::Hex(0xFF5C5C5C));
+    fgSel_ = s.ColorOf("tabview.fg.selected", Color::Hex(0xFF1B1B1B));
+    hoverBg_ = s.ColorOf("tabview.bg.hover", Color::Hex(0x0A000000));
+    pressBg_ = s.ColorOf("tabview.bg.press", Color::Hex(0x06000000));
+    selBg_ = s.ColorOf("tabview.bg.selected", Color::Hex(0xFFF9F9F9));
+    stroke_ = s.ColorOf("tabview.stroke", Color::Hex(0xFFE5E5E5));
+    sep_ = s.ColorOf("tabview.separator", Color::Hex(0x14000000));
     closeFg_ = s.ColorOf("tabview.close.fg", Color::Hex(0xFF1B1B1B));
-    closeHoverBg_ = s.ColorOf("tabview.close.bg.hover", Color::Hex(0x14000000));
+    closeHoverBg_ = s.ColorOf("tabview.close.bg.hover", Color::Hex(0x0A000000));
     addFg_ = s.ColorOf("tabview.add.fg", Color::Hex(0xFF1B1B1B));
-    stroke_ = s.ColorOf("tabview.stroke", Color::Hex(0xFFE0E0E0));
     tabH_ = s.Number("tabview.tab.height", tabH_);
-    tabPad_ = s.Number("tabview.tab.padx", tabPad_);
-    tabGap_ = s.Number("tabview.tab.gap", tabGap_);
+    headerPad_ = s.Number("tabview.header.padding", headerPad_);
+    tabPadL_ = s.Number("tabview.tab.padl", tabPadL_);
+    tabPadR_ = s.Number("tabview.tab.padr", tabPadR_);
     closeW_ = s.Number("tabview.close.size", closeW_);
+    closeIcon_ = s.Number("tabview.close.icon", closeIcon_);
     iconSize_ = s.Number("tabview.icon.size", iconSize_);
-    indH_ = s.Number("tabview.indicator.height", indH_);
     radius_ = s.Number("tabview.radius", radius_);
     spec_.size = s.Number("tabview.font.size", spec_.size);
-    for (Tab& t : tabs_) t.w = 0.f;
+    // 千万不能在这里把 t.w 清零：样式有可能在 Arrange 之后才来，
+    // 清零以后又没人重新 MeasureTabs，标签就变成 0 宽，底色和关闭键全画不出来
 }
 
 // ---------------------------------------------------------------- 布局
 
 void TabView::MeasureTabs(Renderer* renderer) {
-    for (Tab& t : tabs_) {
-        float tw = t.w;
-        if (renderer) {
-            uint32_t th = renderer->AddText(t.header, spec_, 400.f);
-            tw = renderer->TextBounds(th).w;
-            t.w = tw + tabPad_ * 2.f;
-            if (t.glyph) t.w += iconSize_ + 6.f;
-            if (t.closable) t.w += closeW_ + 2.f;
-        } else if (tw <= 0.f) {
-            // 没有渲染器时按字数估，别让标签挤成一个点
-            t.w = (float)t.header.size() * spec_.size * 0.62f + tabPad_ * 2.f +
-                  (t.glyph ? iconSize_ + 6.f : 0.f) + (t.closable ? closeW_ + 2.f : 0.f);
-            t.w = (std::max)(t.w, 64.f);
-        }
+    (void)renderer;
+    // 标签都很短，按字宽估比问渲染器稳：TextBounds 会带出额外的排版余量，
+    // 结果就是标签之间空一大块，连线也对不上
+    for (size_t i = 0; i < tabs_.size(); ++i) {
+        Tab& t = tabs_[i];
+        float tw = 0.f;
+        for (wchar_t c : t.header) tw += (c >= 0x2E80 ? 1.f : 0.56f) * spec_.size;
+        // 叉位只在显形时占宽度：WinUI 是靠 Padding 切换做的，未选中不白占 32
+        const bool showClose = t.closable && ((int)i == selected_ || (int)i == hot_);
+        t.w = tabPadL_ + tw + (showClose ? tabPadR_ + closeW_ : tabPadR_);
+        if (t.glyph) t.w += iconSize_ + 10.f;
+        t.w = (std::max)(t.w, 48.f);
     }
 }
 
 void TabView::LayoutTabs(float availW) {
+    // 标签之间不留缝：WinUI 是紧挨着，中间靠 1px 分隔线分
     float x = 0.f;
     for (Tab& t : tabs_) {
         t.x = x;
-        x += t.w + tabGap_;
+        x += t.w;
     }
     contentW_ = x;
 
@@ -227,8 +238,9 @@ void TabView::LayoutTabs(float availW) {
     const float maxOff = (std::max)(0.f, contentW_ - limit);
     xOffset_ = Clampf(xOffset_, 0.f, maxOff);
 
-    addRect_ = Rect(tabsRect_.x + contentW_ - xOffset_ + 2.f,
-                    tabsRect_.y + (tabH_ - 28.f) * 0.5f, addW_ - 6.f, 28.f);
+    // 加号 32x24，底部对齐，左边留 3
+    addRect_ = Rect(tabsRect_.x + contentW_ - xOffset_ + 3.f,
+                    tabsRect_.B() - addH_, addW_, addH_);
 }
 
 void TabView::EnsureVisible(int i) {
@@ -254,23 +266,25 @@ Size TabView::MeasureCore(const Size& available, Renderer* renderer) {
     float contentH = 200.f;
     if (selected_ >= 0 && selected_ < (int)tabs_.size() && tabs_[(size_t)selected_].content) {
         const float cw = available.w > 1e5f ? 640.f : (available.w > 0.f ? available.w : 640.f);
-        const float ch = available.h > 1e5f ? 480.f : (std::max)(0.f, available.h - tabH_);
+        const float ch = available.h > 1e5f ? 480.f : (std::max)(0.f, available.h - headerPad_ - tabH_);
         Size cs = ChildMeasure(tabs_[(size_t)selected_].content, Size{ cw, ch }, renderer);
         if (cs.h > 0.f) contentH = cs.h;
     }
 
-    const float wantH = tabH_ + contentH;
+    const float wantH = headerPad_ + tabH_ + contentH;
     float w = available.w > 1e5f || available.w <= 0.f ? 640.f : available.w;
     const float h = available.h > 0.f ? (std::min)(available.h, wantH) : wantH;
     return Size{ w, h };
 }
 
 void TabView::ArrangeCore(const Rect& inner) {
-    tabsRect_ = Rect(inner.x, inner.y, inner.w, (std::min)(tabH_, inner.h));
+    // 标签栏 = 上方 8 留白 + 32 标签；内容从它下面开始
+    const float headerH = (std::min)(headerPad_ + tabH_, inner.h);
+    tabsRect_ = Rect(inner.x, inner.y, inner.w, headerH);
     LayoutTabs(inner.w);
 
-    const Rect cr(inner.x, inner.y + tabsRect_.h, inner.w,
-                  (std::max)(0.f, inner.h - tabsRect_.h));
+    const Rect cr(inner.x, inner.y + headerH, inner.w,
+                  (std::max)(0.f, inner.h - headerH));
     for (size_t i = 0; i < tabs_.size(); ++i) {
         Control* c = tabs_[i].content;
         if (!c) continue;
@@ -281,7 +295,8 @@ void TabView::ArrangeCore(const Rect& inner) {
 Rect TabView::TabRect(int i) const {
     if (i < 0 || i >= (int)tabs_.size() || tabsRect_.Empty()) return Rect();
     const Tab& t = tabs_[(size_t)i];
-    return Rect(tabsRect_.x + t.x - xOffset_, tabsRect_.y, t.w, tabsRect_.h);
+    return Rect(tabsRect_.x + t.x - xOffset_, tabsRect_.y + headerPad_, t.w,
+                (std::max)(0.f, tabsRect_.h - headerPad_));
 }
 
 int TabView::TabAt(const Point& p) const {
@@ -294,9 +309,11 @@ int TabView::TabAt(const Point& p) const {
 
 int TabView::CloseAt(const Point& p) const {
     const int i = TabAt(p);
+    // 叉只在选中/悬停时才存在，没显形的地方不能点
     if (i < 0 || !tabs_[(size_t)i].closable) return -1;
+    if (i != selected_ && i != hot_) return -1;
     const Rect r = TabRect(i);
-    const Rect cb(r.R() - closeW_ - 4.f, r.y + (r.h - closeW_) * 0.5f, closeW_, closeW_);
+    const Rect cb(r.R() - tabPadR_ - closeW_, r.y, closeW_, r.h);
     return cb.Contains(p) ? i : -1;
 }
 
@@ -356,8 +373,13 @@ void TabView::OnPointerMove(const Point& p) {
     const int t = TabAt(p);
     const int a = AddRectAt(p) ? -2 : -1;
     if (close != hotClose_ || t != hot_ || a != -1) {
+        const bool reflow = (t != hot_);   // 换标签了：叉位要不要占宽得重算
         hotClose_ = close;
         hot_ = t;
+        if (reflow) {
+            MeasureTabs(nullptr);
+            LayoutTabs(tabsRect_.w);
+        }
         Invalidate();
     }
     if (t < 0) Panel::OnPointerMove(p);
@@ -399,7 +421,12 @@ void TabView::OnPointerUp(const Point& p) {
 
 void TabView::OnPointerLeave() {
     if (hot_ < 0 && hotClose_ < 0) return;
+    const bool reflow = (hot_ >= 0);
     hot_ = hotClose_ = -1;
+    if (reflow && !tabsRect_.Empty()) {
+        MeasureTabs(nullptr);
+        LayoutTabs(tabsRect_.w);
+    }
     Invalidate();
 }
 
@@ -424,6 +451,9 @@ void TabView::PaintCore(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
 
     const bool dis = Disabled();
 
+    // 底边那条卡边线先画：选中的标签是不透明实底、下沿不圆，会把它正好盖掉
+    dl.FillRect(Rect(tabsRect_.x, tabsRect_.B() - 1.f, tabsRect_.w, 1.f), stroke_);
+
     // 标签栏整体裁切：溢出时标签不该画到内容区上去
     dl.PushClip(tabsRect_);
 
@@ -436,15 +466,17 @@ void TabView::PaintCore(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
         const bool isHot = (i == hot_);
         const bool isDown = (i == pressed_ && !pressedClose_);
 
+        // WinUI 的选中标签是"三级实底 + 只圆上面两个角"，不是底部划一条强调线
         if (sel) {
-            if (selBg_.a > 0) dl.FillRound(r, radius_, selBg_);
+            dl.FillRound(r, radius_, selBg_);
+            dl.FillRect(Rect(r.x, r.B() - radius_, r.w, radius_), selBg_);   // 下沿补直角
         } else if (isDown) {
             dl.FillRound(r, radius_, pressBg_);
         } else if (isHot) {
             dl.FillRound(r, radius_, hoverBg_);
         }
 
-        float x = r.x + tabPad_;
+        float x = r.x + tabPadL_;
         if (t.glyph) {
             TextSpec g;
             g.family = renderer.FamilyOfFile(L"icons.ttf");
@@ -456,36 +488,53 @@ void TabView::PaintCore(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
             Rect gb = renderer.TextBounds(gh);
             dl.Text(gh, Rect(x, detail::CenterY(r, gb.h), iconSize_ * 1.3f, gb.h),
                     sel ? fgSel_ : (dis ? Color::Hex(0xFFBDBDBD) : fg_));
-            x += iconSize_ + 6.f;
+            x += iconSize_ + 10.f;
         }
 
-        const float textW = (std::max)(0.f, r.w - (x - r.x) - (t.closable ? closeW_ + 2.f : tabPad_));
+        const bool showClose = t.closable && (sel || isHot);
+        const float textW = (std::max)(
+            0.f, r.w - (x - r.x) - tabPadR_ - (showClose ? closeW_ : 0.f));
         Color tc = dis ? Color::Hex(0xFFBDBDBD) : (sel ? fgSel_ : fg_);
         uint32_t th = renderer.AddText(t.header, spec_, textW);
         Rect tb = renderer.TextBounds(th);
         dl.Text(th, Rect(x, detail::CenterY(r, tb.h), textW, tb.h), tc);
 
-        // 关闭键：选中或悬停才显形，省得整排叉号吵眼
-        if (t.closable && (sel || isHot)) {
-            const Rect cb(r.R() - closeW_ - 4.f, r.y + (r.h - closeW_) * 0.5f, closeW_, closeW_);
+        // 关闭键：宽 32 撑满标签高，只在选中或悬停时显形，省得整排叉号吵眼
+        if (showClose) {
+            const Rect cb(r.R() - tabPadR_ - closeW_, r.y, closeW_, r.h);
             const bool cHot = (i == hotClose_);
-            if (cHot) dl.FillRound(cb, 4.f, closeHoverBg_);
+            if (cHot) {
+                dl.FillRound(cb.Inflate(-4.f), 4.f, closeHoverBg_);
+            }
             const float cx = cb.CX();
             const float cy = cb.CY();
-            const float a = 4.f;
+            const float a = closeIcon_ * 0.28f;
             const Color cc = dis ? Color::Hex(0xFFBDBDBD) : closeFg_;
             dl.Line(Point(cx - a, cy - a), Point(cx + a, cy + a), 1.f, cc);
             dl.Line(Point(cx + a, cy - a), Point(cx - a, cy + a), 1.f, cc);
         }
+    }
 
-        // 选中指示条：压在标签底边，左右各让 10
-        if (sel) {
-            const Rect ir(r.x + 10.f, r.B() - indH_, (std::max)(0.f, r.w - 20.f), indH_);
-            dl.FillRound(ir, indH_ * 0.5f, indie_);
+    // 选中标签底部两侧各画一段 4x4 的过渡弧：WinUI 靠它把底边线在标签两侧卷上去
+    if (selected_ >= 0 && selected_ < (int)tabs_.size()) {
+        const Rect r = TabRect(selected_);
+        if (!r.Empty() && r.x >= tabsRect_.x - 1.f && r.R() <= tabsRect_.R() + 1.f) {
+            dl.Arc(Point(r.x, r.B() - 4.f), 3.5f, 180.f, 90.f, 1.f, stroke_);
+            dl.Arc(Point(r.R(), r.B() - 4.f), 3.5f, 270.f, 90.f, 1.f, stroke_);
         }
     }
 
-    // 新建按钮
+    // 标签之间的 1px 分隔线：上下各让 8，选中标签两侧不画
+    for (int i = 1; i < (int)tabs_.size(); ++i) {
+        if (i - 1 == selected_ || i == selected_) continue;
+        const float sx = TabRect(i).x;
+        if (sx < tabsRect_.x || sx > tabsRect_.R()) continue;
+        dl.FillRect(Rect(sx, tabsRect_.y + headerPad_ + 8.f, 1.f,
+                         (std::max)(0.f, tabH_ - 16.f)),
+                    sep_);
+    }
+
+    // 新建按钮：32x24，底部对齐
     if (allowAdd_) {
         const float cx = addRect_.CX();
         const float cy = addRect_.CY();
@@ -496,9 +545,6 @@ void TabView::PaintCore(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
     }
 
     dl.PopClip();
-
-    // 标签栏和内容区之间的分隔线
-    dl.FillRect(Rect(tabsRect_.x, tabsRect_.B() - 1.f, tabsRect_.w, 1.f), stroke_);
 }
 
 } // namespace xgui

@@ -110,16 +110,18 @@ private:
     Rect addRect_;
 
     TextSpec spec_;
-    Color fg_, fgSel_, hoverBg_, pressBg_, selBg_, indie_, closeFg_, closeHoverBg_, addFg_;
-    Color stroke_;
-    float tabH_ = 40.f;
-    float tabPad_ = 12.f;
-    float tabGap_ = 2.f;
-    float closeW_ = 24.f;
-    float iconSize_ = 14.f;
-    float indH_ = 3.f;
+    Color fg_, fgSel_, hoverBg_, pressBg_, selBg_, stroke_, sep_, closeFg_, closeHoverBg_, addFg_;
+    // 尺寸照 WinUI TabViewItem：标签高 32，标签栏上方留 8，字号 12
+    float tabH_ = 32.f;
+    float headerPad_ = 8.f;
+    float tabPadL_ = 8.f;
+    float tabPadR_ = 4.f;
+    float closeW_ = 32.f;
+    float closeIcon_ = 16.f;
+    float iconSize_ = 16.f;
     float addW_ = 32.f;
-    float radius_ = 4.f;
+    float addH_ = 24.f;
+    float radius_ = 8.f;
 
     std::function<void(int)> onSelect_;
     std::function<void(int)> onClose_;

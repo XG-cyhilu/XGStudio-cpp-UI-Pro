@@ -27,7 +27,7 @@ void Nav::SetSelected(int i) {
 int Nav::IndexAt(const Point& p) const {
     if (rect_.Empty() || items_.empty()) return -1;
     float top = rect_.y + padY_;
-    float x0 = rect_.x + padX_, x1 = rect_.R() - padX_;
+    float x0 = rect_.x, x1 = rect_.R() - padX_;
     if (p.x < x0 || p.x > x1 || p.y < top) return -1;
     int idx = (int)((p.y - top) / itemH_);
     return idx < 0 || idx >= (int)items_.size() ? -1 : idx;
@@ -105,20 +105,23 @@ void Nav::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
 
     for (size_t i = 0; i < items_.size(); ++i) {
         float y = rect_.y + padY_ + (float)i * itemH_;
-        Rect row(rect_.x + padX_, y, rect_.w - padX_ * 2.f, itemH_ - 2.f);
+        // 照 Win11 NavigationView：选中底从导航栏左缘贴边起，右边留一个 padX
+        Rect row(rect_.x, y, rect_.w - padX_, itemH_ - 2.f);
         bool sel = (int)i == selected_;
         bool hovered = (int)i == hot_;
 
         if (sel) {
             dl.FillRound(row, radius_, itemSelected_);
-            // 选中竖条：左侧短竖线，上下各留 6
-            dl.FillRound(Rect(row.x, row.y + 6.f, barW_, row.h - 12.f), barW_ * 0.5f, barColor_);
+            // 选中竖条：3x16 圆角条，垂直居中贴在左缘
+            const float barH = 16.f;
+            dl.FillRound(Rect(row.x, row.CY() - barH * 0.5f, barW_, barH), barW_ * 0.5f,
+                         barColor_);
         } else if (!dis && hovered && hovT > 0.01f) {
             dl.FillRound(row, radius_, itemHover_.WithAlpha(itemHover_.a * hovT));
         }
 
         const Color fg = dis ? disabledColor_ : (sel ? itemTextSel_ : itemText_);
-        float x = row.x + 10.f;
+        float x = row.x + padX_ + 8.f;
         if (items_[i].glyph) {
             std::wstring ch(1, (wchar_t)items_[i].glyph);
             uint32_t gh = renderer.AddText(ch, iconSpec, iconSpec.size);
