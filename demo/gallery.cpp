@@ -110,9 +110,9 @@ struct Gallery {
     std::vector<Rect> baseRects;
     // 页头不跟着滚：标题和副标题是"这个页面是什么"的定位锚，滚走就找不着北了
     std::vector<Control*> pinned;
-    // 自绘标题栏模式（XGUI_TITLEBAR=1）：客户区顶上被标题栏吃掉 32，内容整体下移。
-    // 只在 baseRects 里加，页面代码不用知道这件事。
-    bool customFrame = false;
+    // 自绘标题栏：默认开（Fluent 的窗口本来就该自己画标题栏），XGUI_TITLEBAR=0 退回系统框。
+    // 客户区顶上被标题栏吃掉 32，内容整体下移。只在 baseRects 里加，页面代码不用知道这件事。
+    bool customFrame = true;
     float contentTop = 0.f;
     TitleBar* titleBar = nullptr;
     HWND hwnd = nullptr;        // 主窗口（标题栏按钮要 PostMessage 用它）
@@ -128,7 +128,7 @@ struct Gallery {
     // 外观设置（第 9 页）
     bool dark = false;
     bool themeDark = false;   // 主题当前真正铺的是哪一套，避免每次 Build 都重铺
-    int backdropKind = 2;     // 0 = Mica，1 = Mica Alt，2 = 关闭（纯色，Fluent 的窗口壳本色）
+    int backdropKind = 0;     // 0 = Mica，1 = Mica Alt，2 = 关闭（纯色）
     bool acrylicOn = true;
     Control* probeSwitch = nullptr;
 };
@@ -3457,12 +3457,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                                 nullptr);
     if (!hwnd) return 1;
     g.hwnd = hwnd;
-    // XGUI_TITLEBAR=1：换成自绘边框（去系统标题栏 + 客户区顶上画 TitleBar）。
-    // 默认不开，截图基线还是带系统标题栏的普通窗口。
+    // 默认自绘边框（去系统标题栏 + 客户区顶上画 TitleBar）。
+    // XGUI_TITLEBAR=0 可以退回系统标题栏，对比用。
     {
         wchar_t tb[8] = {};
-        if (GetEnvironmentVariableW(L"XGUI_TITLEBAR", tb, 8) > 0 && tb[0] == L'1')
-            g.customFrame = AppWindowTitleBar::ExtendIntoTitleBar(hwnd);
+        const bool sysFrame =
+            GetEnvironmentVariableW(L"XGUI_TITLEBAR", tb, 8) > 0 && tb[0] == L'0';
+        g.customFrame = !sysFrame && AppWindowTitleBar::ExtendIntoTitleBar(hwnd);
     }
     if (!g.r.InitWindow(hwnd, true)) {
         MessageBoxW(hwnd, L"渲染器初始化失败（详细原因见 xgui.log）", L"XGStudio", MB_ICONERROR);

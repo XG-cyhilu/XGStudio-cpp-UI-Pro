@@ -162,6 +162,7 @@ private:
         Microsoft::WRL::ComPtr<ID2D1Effect> floodTint;
         Microsoft::WRL::ComPtr<ID2D1Effect> tintFade;  // 按 tintOpacity 向 tint 色淡入，末端取图
         Microsoft::WRL::ComPtr<ID2D1Effect> satFx;    // Mica 非激活态：饱和度拉到 0
+        Microsoft::WRL::ComPtr<ID2D1Effect> lumFx;    // 亮度归一：把壁纸整体提亮/压暗到主题色的量级
     };
 
     bool CreateDevices();

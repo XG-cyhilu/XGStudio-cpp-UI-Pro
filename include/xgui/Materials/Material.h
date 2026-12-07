@@ -41,6 +41,15 @@ struct MaterialSpec {
     Color tint = Color::White();
     float tintOpacity = 0.f;
 
+    // 底图先去饱和再染色。Win11 的 Mica 只剩一点点壁纸色调，靠的就是这一步：
+    // 1 = 原样，0 = 全灰。Acrylic 更接近"模糊玻璃"，可以给高一点。
+    float saturation = 1.f;
+    // 亮度归一：先把壁纸的明暗压平、再整体抬（压）到主题色的量级，最后才往 tint 淡入。
+    // 只做乘法不够——壁纸的亮部和暗部差好几倍，乘完不是一片白就是一片黑。
+    // out = in * lumScale + lumOffset（0..1）
+    float lumScale = 1.f;
+    float lumOffset = 0.f;
+
     // 模糊。0 表示不糊，只叠色（Acrylic 在某些环境下会退化成这个）
     float blurSigma = 0.f;
     float noiseOpacity = 0.02f;
@@ -60,6 +69,9 @@ inline uint32_t MaterialKeyHash(const MaterialSpec& s) {
     h = h * 1000003u + q(s.tintOpacity);
     h = h * 1000003u + q(s.blurSigma);
     h = h * 1000003u + q(s.noiseOpacity);
+    h = h * 1000003u + q(s.saturation);
+    h = h * 1000003u + q(s.lumScale);
+    h = h * 1000003u + q(s.lumOffset);
     h = h * 1000003u + s.tint.Key();
     h = h * 1000003u + s.fallback.Key();
     h = h * 1000003u + (uint32_t)(s.bakeWidth + 0.5f);

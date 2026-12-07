@@ -81,8 +81,24 @@ bool Renderer::BuildMaterialEffects(MaterialEntry& e) {
     if (!make(CLSID_D2D1Flood, e.floodTint)) return false;
     if (!make(CLSID_D2D1CrossFade, e.tintFade)) return false;
     if (!make(CLSID_D2D1Saturation, e.satFx)) return false;
+    if (!make(CLSID_D2D1ColorMatrix, e.lumFx)) return false;
 
     const MaterialSpec& s = e.spec;
+
+    // 亮度归一：out = in * lumScale + lumOffset。先把糊过的壁纸的明暗压平
+    // （乘以小于 1 的系数），再整体抬到主题色的亮度上，这样它才和 tint 同量级，
+    // 后面按权重淡入时不会把整窗拖暗。alpha 保持 1。
+    {
+        const float k = Clampf(s.lumScale, 0.f, 8.f);
+        const float o = Clampf(s.lumOffset, 0.f, 1.f);
+        D2D1_MATRIX_5X4_F m = D2D1::Matrix5x4F(k, 0.f, 0.f, 0.f,
+                                              0.f, k, 0.f, 0.f,
+                                              0.f, 0.f, k, 0.f,
+                                              0.f, 0.f, 0.f, 1.f,
+                                              o, o, o, 0.f);
+        e.lumFx->SetValue(D2D1_COLORMATRIX_PROP_COLOR_MATRIX, m);
+        e.lumFx->SetInputEffect(0, e.blurFx.Get());
+    }
 
     // 模糊：边缘硬截断，质量让位给速度（素材本来就是低频的）
     e.blurFx->SetValue(D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_BORDER_MODE_HARD);
@@ -101,7 +117,7 @@ bool Renderer::BuildMaterialEffects(MaterialEntry& e) {
     e.floodTint->SetValue(D2D1_FLOOD_PROP_COLOR, s.tint.WithAlpha(1.f).D2D());
     e.tintFade->SetValue(D2D1_CROSSFADE_PROP_WEIGHT, Clampf(s.tintOpacity, 0.f, 1.f));
     e.tintFade->SetInputEffect(0, e.floodTint.Get());
-    e.tintFade->SetInputEffect(1, e.blurFx.Get());
+    e.tintFade->SetInputEffect(1, e.lumFx.Get());
 
     // 两种材质的输入不一样：
     //   Mica   壁纸 -> [去饱和] -> blur

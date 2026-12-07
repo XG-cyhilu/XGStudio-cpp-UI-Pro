@@ -34,12 +34,20 @@ std::wstring DesktopWallpaperPath() {
 MaterialSpec MicaSpec(bool dark) {
     MaterialSpec s;
     s.kind = MaterialKind::Mica;
-    // 数值照 Fluent 2 的 Mica 主题资源：浅色 #F3F3F3 / 深色 #202020。
-    // 但权重必须比官方资源高得多（0.85 / 0.88，官方是 0.50 / 0.80）：
-    // Win11 的 Mica 底色是 DWM 给出的"已匀化"壁纸色，我们直接糊原图，
-    // 只剩 0.5 的话壁纸的亮斑、色块会整块留在窗口底上。0.85 之后只余一层淡色晕。
+    // tint 照 Fluent 2 的 Mica 资源：浅色 #F3F3F3 / 深色 #202020。
+    // 权重比官方资源（0.50 / 0.80）更高一点（0.72 / 0.68），因为 Win11 拿到的是 DWM
+    // 匀化过的壁纸，我们糊的是原图，得多压一层才不留色块。真正让窗口不脏的是下面的
+    // 去饱和 + 亮度归一：壁纸被推到和 tint 同一量级之后，权重才有意义。
     s.tint = dark ? Color::Hex(0xFF202020) : Color::Hex(0xFFF3F3F3);
-    s.tintOpacity = dark ? 0.88f : 0.85f;
+    s.tintOpacity = dark ? 0.68f : 0.72f;
+    // 去饱和是关键的另一半：Win11 的 Mica 几乎看不出壁纸的色相，只留明暗块。
+    s.saturation = dark ? 0.40f : 0.30f;
+    // 亮度归一：把糊过的壁纸压平再抬到主题色的量级（out = in * k + o）。
+    // 暗壁纸不压不抬的话，15% 的空档就能把 #F3F3F3 拖成 #D2D7D8 那种脏灰绿；
+    // 反过来只做乘法又会把亮部顶爆成一片白。这组数是按"壁纸暗部 R≈40、亮部 R≈120"
+    // 推到浅色 235~250 / 深色 26~38 算的。
+    s.lumScale = dark ? 0.15f : 0.20f;
+    s.lumOffset = dark ? 0.078f : 0.89f;
     s.bakeWidth = 640.f;
     // sigma 必须按"占宽度的比例"换算，不能直接抄像素值。
     // 参考实现（d2d-mica）在 1920 宽的壁纸原图上跑 sigma 80，即宽度的 1/24；
@@ -95,7 +103,9 @@ bool Renderer::BakeMicaLike(MaterialEntry& e) {
     }
 
     // 输入接上：src -> 饱和度 -> 模糊
-    e.satFx->SetValue(D2D1_SATURATION_PROP_SATURATION, backdropActive_ ? 1.f : 0.f);
+    // 失焦（backdropActive_ == false）直接全灰，等于 Win11 的"非活动窗口去饱和"
+    e.satFx->SetValue(D2D1_SATURATION_PROP_SATURATION,
+                      backdropActive_ ? e.spec.saturation : 0.f);
     e.blurFx->SetInputEffect(0, e.satFx.Get());
 
     // 目标位图（尺寸固定，窗口缩放不重烘）
