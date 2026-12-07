@@ -23,12 +23,11 @@
 | 15 | ProgressBar | 完成 | — | 确定 / 不确定 / 暂停 / 错误 四态，Fluent 2 配色 |
 | 16 | RatingControl | 已移除 | — | 用户判定"没啥用"，控件连同 token、演示一起删掉 |
 | 17 | ToggleSwitch | 完成 | `Switch` | 滑块位移贝塞尔、on/off 文本位、按住拖动 |
-| 18 | PersonPicture | 完成 | `Avatar` | 图片 / 缩写 / 图标三种源、在线小圆点、尺寸档 |
+| 18 | PersonPicture | 完成 | `Avatar` | 位图 / 缩写 / 图标三路源、在线小圆点、尺寸档 |
 
 > **组 A 遗留（不影响"完成"，但要记着）**
 > - AppBarButton 的**溢出折叠**没做：画廊里的命令条是固定宽度，没有真正的溢出场景，
 >   等 CommandBar（#78）再做。
-> - PersonPicture **位图头像**没做：现在只有缩写 / 图标 / 状态点三路。
 
 ## 组 B · 文本与输入（19–26）
 
@@ -85,15 +84,15 @@
 
 | # | 控件 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 44 | Grid | 部分 | `Grid` | Pixel/Auto/Star 三档轨道、gap、跨行跨列、`SetCellStretch`；缺 Min/Max 与 Auto 星精确分摊 |
+| 44 | Grid | 完成 | `Grid` | Pixel/Auto/Star 三档轨道、gap、跨行跨列、`SetCellStretch`；`SetColumnSize` / `SetRowSize` 给轨道 min/max，星轨被夹住后余量回头再分 |
 | 45 | StackPanel | 完成 | `StackPanel` | 垂直/水平、gap、内边距、卡片底；`Panel` 基类管父子与事件 |
 | 46 | WrapPanel | 完成 | `WrapPanel` | 自动换行、行高取行内最高、横/纵两向 |
 | 47 | Canvas | 完成 | `Canvas` | `SetPosition` 绝对定位，尺寸取右下角 |
 | 48 | RelativePanel | 待做 | — | 相对约束（左/右/上/下/居中于） |
 | 49 | VariableSizedWrapGrid | 待做 | — | 跨格（RowSpan/ColumnSpan） |
-| 50 | Viewbox | 待做 | — | 等比缩放到容器 |
+| 50 | Viewbox | 完成 | `Viewbox` | 原始 DIP 量、原始 DIP 排，绘制时整体缩放；Stretch 四档（None / Fill / Uniform / UniformToFill） |
 | 51 | LayoutPanel | 待做 | — | 自定义测量/排布委托 |
-| 52 | Spacing | 待做 | — | 统一间距令牌（4/8/12/16…） |
+| 52 | Spacing | 完成 | `Spacing.h` | `gap::XXSmall 2 / XSmall 4 / Small 8 / Medium 12 / Large 16 / XLarge 24 / XXLarge 32` |
 
 > `Panel` 已落地（`include/xgui/Panel.h`），六个容器共用它：子控件拥有权、主题整棵树灌、
 > 递归 Measure/Arrange/Paint、指针往最内层钻。详见 `Layout.md`。
@@ -131,7 +130,7 @@
 
 | # | 控件 | 状态 | 说明 |
 | --- | --- | --- | --- |
-| 68 | ListView | 部分 | 虚拟化清单已落地（`VirtualList`：槽位复用，12,000 项约 8 个实例、选中、行 hover）；待补键盘导航、多选、拖拽排序 |
+| 68 | ListView | 部分 | 虚拟化清单已落地（`VirtualList`：槽位复用，12,000 项约 8 个实例、选中、行 hover 跟随指针）；待补键盘导航、多选、拖拽排序 |
 | 69 | GridView | 待做 | 网格排布、项模板 |
 | 70 | ItemsRepeater | 部分 | `VirtualStack`：item 是任意控件树，按可见区间创建/回收、变高缓存、按 kind 分池。缺布局插件化与锚点补偿 |
 | 71 | ItemsView | 待做 | 统一集合视图（列表/网格切换） |
@@ -162,6 +161,6 @@
 
 ## 统计
 
-- 完成：1–15、17–27、33–35、45–47、82（含 16 已移除）
-- 部分：28、29、31、32、42、44、56、57、66、83、84、86
-- 待做：30、36–41、43、48–55、58–65、67–81、85
+- 完成：1–15、17–27、33–35、44–47、50、52、82（含 16 已移除）
+- 部分：28、29、31、32、42、56、57、66、68、70、83、84、86
+- 待做：30、36–41、43、48、49、51、53–55、58–65、67、69、71–81、85

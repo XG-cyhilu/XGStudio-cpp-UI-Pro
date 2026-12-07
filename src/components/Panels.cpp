@@ -78,6 +78,22 @@ void Grid::SetCell(Control* c, int row, int col, int rowSpan, int colSpan) {
     Invalidate();
 }
 
+void Grid::SetColumnSize(int i, float minW, float maxW) {
+    if (i < 0) return;
+    if ((int)cols_.size() <= i) cols_.resize((size_t)i + 1, Track{ TrackKind::Auto, 0.f, 0.f });
+    cols_[(size_t)i].minV = (std::max)(0.f, minW);
+    cols_[(size_t)i].maxV = maxW;   // <= 0 表示不限
+    Invalidate();
+}
+
+void Grid::SetRowSize(int i, float minH, float maxH) {
+    if (i < 0) return;
+    if ((int)rows_.size() <= i) rows_.resize((size_t)i + 1, Track{ TrackKind::Auto, 0.f, 0.f });
+    rows_[(size_t)i].minV = (std::max)(0.f, minH);
+    rows_[(size_t)i].maxV = maxH;
+    Invalidate();
+}
+
 void Grid::SolveAxis(std::vector<Track>& tracks, float available, bool horizontal) {
     if (tracks.empty()) return;
     const float gap = horizontal ? gapH_ : gapV_;
@@ -87,9 +103,14 @@ void Grid::SolveAxis(std::vector<Track>& tracks, float available, bool horizonta
     const bool bounded = available < 1e5f;
 
     float used = 0.f;
+    auto clampT = [](const Track& t, float v) {
+        if (t.maxV > 0.f && v > t.maxV) v = t.maxV;
+        if (v < t.minV) v = t.minV;
+        return v;
+    };
     for (auto& t : tracks) {
         if (t.kind == TrackKind::Pixel) {
-            t.actual = t.value;
+            t.actual = clampT(t, t.value);
             used += t.actual;
         } else {
             t.actual = 0.f;
@@ -109,22 +130,68 @@ void Grid::SolveAxis(std::vector<Track>& tracks, float available, bool horizonta
         if (t.kind != TrackKind::Auto) continue;
         t.actual = (std::max)(t.actual, horizontal ? d.w : d.h);
     }
-    for (auto& t : tracks)
-        if (t.kind == TrackKind::Auto) used += t.actual;
-
-    // star：分剩余
-    float weightSum = 0.f;
-    for (auto& t : tracks)
-        if (t.kind == TrackKind::Star) weightSum += t.value;
-    float rest = bounded ? (available - used - gaps) : 0.f;
-    if (rest < 0.f) rest = 0.f;
     for (auto& t : tracks) {
-        if (t.kind != TrackKind::Star) continue;
-        // 无限可用宽时星轨道按内容需求走（退化成 auto），否则给 0 会整块看不见
-        t.actual = bounded ? rest * (t.value / weightSum) : 0.f;
+        if (t.kind != TrackKind::Auto) continue;
+        t.actual = clampT(t, t.actual);
         used += t.actual;
     }
-    if (!bounded) {
+
+    // star：分剩余。带 min/max 的轨道夹住之后，余量要再分给还能长的那些，
+    // 否则 "*,max=200,*" 就会留下一条永远填不上的空缝（最多迭代 8 轮）。
+    if (bounded) {
+        float rest = available - used - gaps;
+        if (rest < 0.f) rest = 0.f;
+
+        std::vector<int> active;
+        for (int i = 0; i < (int)tracks.size(); ++i)
+            if (tracks[(size_t)i].kind == TrackKind::Star) active.push_back(i);
+
+        float remaining = rest;
+        for (int pass = 0; pass < 8 && !active.empty(); ++pass) {
+            float weightSum = 0.f;
+            for (int i : active) weightSum += tracks[(size_t)i].value;
+            if (weightSum <= 0.f) break;
+
+            std::vector<int> still;
+            float consumed = 0.f;
+            bool clampedAny = false;
+            for (int i : active) {
+                Track& t = tracks[(size_t)i];
+                const float share = remaining * t.value / weightSum;
+                const float v = clampT(t, share);
+                if (v != share) {
+                    // 被夹住的当场定死，剩下的人分剩下的
+                    t.actual = v;
+                    consumed += v;
+                    clampedAny = true;
+                } else {
+                    still.push_back(i);
+                }
+            }
+            if (!clampedAny) {
+                for (int i : active) {
+                    Track& t = tracks[(size_t)i];
+                    t.actual = clampT(t, remaining * t.value / weightSum);
+                }
+                break;
+            }
+            remaining -= consumed;
+            if (remaining < 0.f) remaining = 0.f;
+            active.swap(still);
+        }
+        // 迭代用尽还有没落地的（理论上不会，兜个底）
+        if (!active.empty()) {
+            float weightSum = 0.f;
+            for (int i : active) weightSum += tracks[(size_t)i].value;
+            for (int i : active) {
+                Track& t = tracks[(size_t)i];
+                t.actual = weightSum > 0.f ? clampT(t, remaining * t.value / weightSum) : 0.f;
+            }
+        }
+
+        for (auto& t : tracks)
+            if (t.kind == TrackKind::Star) used += t.actual;
+    } else {
         for (const auto& kv : cells_) {
             Control* c = kv.first;
             const Cell& cell = kv.second;
@@ -136,6 +203,7 @@ void Grid::SolveAxis(std::vector<Track>& tracks, float available, bool horizonta
             Track& t = tracks[(size_t)idx];
             if (t.kind != TrackKind::Star) continue;
             t.actual = (std::max)(t.actual, horizontal ? d.w : d.h);
+            t.actual = clampT(t, t.actual);
         }
     }
 }
@@ -337,6 +405,119 @@ void Canvas::ArrangeCore(const Rect& inner) {
         if (s.w <= 0.f && s.h <= 0.f) s = c->Measure(Size{ 1e6f, 1e6f }, nullptr);
         c->Arrange(Rect(inner.x + LeftOf(c), inner.y + TopOf(c), s.w, s.h));
     }
+}
+
+// ============================ Viewbox ============================
+
+Viewbox::Viewbox() : Panel("viewbox") {}
+
+Size Viewbox::MeasureCore(const Size& available, Renderer* renderer) {
+    auto measureInto = [&](const Size& bound) {
+        Rect r;
+        for (Control* c : Children()) {
+            const Size d = ChildMeasure(c, bound, renderer);
+            r = Rect(0.f, 0.f, (std::max)(r.w, d.w), (std::max)(r.h, d.h));
+        }
+        return r;
+    };
+    Rect nat = measureInto(Size{ 1e6f, 1e6f });
+    // 有一类子控件（换行文本、垂直 StackPanel 里的撑满项）会把"无限可用"原样
+    // 当成自己的宽高报回来——1e6 不是它的自然尺寸。这种情况换一个有界宽再量一次，
+    // 让它按容器宽折行；否则自然尺寸是 1e6，缩放算出来接近 0，内容直接消失。
+    if (nat.w >= 1e5f || nat.h >= 1e5f) {
+        const Size bound{ available.w < 1e5f && available.w > 0.f ? available.w : 640.f,
+                          available.h < 1e5f && available.h > 0.f ? available.h : 480.f };
+        nat = measureInto(bound);
+    }
+    // 没有渲染器的重量（Arrange 阶段容器会这么问一次）量不出文字宽高，会得到 0。
+    // 这种结果不能拿来回写自然尺寸，否则卡片会突然"内容消失、只剩壳"。
+    if (renderer || natural_.Empty()) natural_ = nat;
+    if (natural_.Empty()) return Size{};
+
+    const float nw = natural_.w, nh = natural_.h;
+    const bool bounded = available.w < 1e5f && available.h < 1e5f;
+    switch (stretch_) {
+    case Stretch::None:
+        // 保持原尺寸，容器不够就让它溢出（由外面的 ScrollView 兜）
+        return Size{ nw, nh };
+    case Stretch::Fill:
+        return bounded ? available : Size{ nw, nh };
+    case Stretch::Uniform:
+    case Stretch::UniformToFill: {
+        if (!bounded) return Size{ nw, nh };
+        // Measure 阶段只缩不放：塞在 StackPanel 里时按原尺寸占位，
+        // 真给了一个定死的格子，Arrange 再按格子放大
+        const float s = (std::min)(1.f, (std::min)(available.w / nw, available.h / nh));
+        return Size{ nw * s, nh * s };
+    }
+    }
+    return Size{ nw, nh };
+}
+
+void Viewbox::ArrangeCore(const Rect& inner) {
+    if (natural_.Empty()) {
+        scaleX_ = scaleY_ = 1.f;
+        return;
+    }
+    switch (stretch_) {
+    case Stretch::None:
+        scaleX_ = scaleY_ = 1.f;
+        break;
+    case Stretch::Fill:
+        scaleX_ = inner.w / natural_.w;
+        scaleY_ = inner.h / natural_.h;
+        break;
+    case Stretch::Uniform: {
+        const float s = (std::min)(inner.w / natural_.w, inner.h / natural_.h);
+        scaleX_ = scaleY_ = s;
+        break;
+    }
+    case Stretch::UniformToFill: {
+        const float s = (std::max)(inner.w / natural_.w, inner.h / natural_.h);
+        scaleX_ = scaleY_ = s;
+        break;
+    }
+    }
+    // 0 或者负数会让绘制时的除法炸掉（容器还没分到尺寸的那一帧）
+    if (scaleX_ < 0.001f) scaleX_ = 0.001f;
+    if (scaleY_ < 0.001f) scaleY_ = 0.001f;
+
+    // 子控件按原始尺寸排，屏幕位置由 Paint 的变换算
+    const Rect nat(0.f, 0.f, natural_.w, natural_.h);
+    for (Control* c : Children()) c->Arrange(nat);
+}
+
+void Viewbox::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
+    if (rect_.Empty() || natural_.Empty()) return;
+    // 卡片底照画：Viewbox 常常当"缩略图框"用，自己得有底和描边
+    if (Card()) {
+        dl.FillRound(rect_, 8.f, style.ColorOf("surface.overlay", Color::Hex(0xFFFFFFFF)));
+        dl.StrokeRound(rect_, 8.f, 1.f, style.ColorOf("stroke.subtle", Color::Hex(0xFFE0E0E0)));
+    }
+    const Rect inner = InnerRect();
+    if (inner.Empty()) return;
+
+    const float dw = natural_.w * scaleX_;
+    const float dh = natural_.h * scaleY_;
+    const float dx = inner.x + (inner.w - dw) * 0.5f;
+    const float dy = inner.y + (inner.h - dh) * 0.5f;
+
+    // 先裁（裁的是屏幕上的内容区，压栈时还没变换，所以不受缩放影响）
+    dl.PushClip(inner);
+    // 平移量要除以缩放：命令是 s*(p + d)，展开后 s*p + s*d，正好等于 s*p + (dx - s*nat.x)
+    dl.PushTranslate(dx / scaleX_ - natural_.x, dy / scaleY_ - natural_.y);
+    dl.PushTransform(scaleX_, scaleY_, Point(0.f, 0.f));
+    for (Control* c : Children()) {
+        if (!c || c->Bounds().Empty()) continue;
+        c->Paint(renderer, dl, c->Style());
+    }
+    dl.PopTransform();
+    dl.PopTransform();
+    dl.PopClip();
+}
+
+Rect Viewbox::DamageBounds(const Renderer&) const {
+    return rect_.Inflate(2.f);
 }
 
 // ============================ MasonryPanel ============================

@@ -332,12 +332,68 @@ int wmain() {
         Check("masonry/i3 y", ch[3]->Bounds().y, 42.f);
     }
 
+    // ---- 11b. Viewbox：原始尺寸排、绘制时整体缩放 ----
+    {
+        Viewbox vb;
+        vb.AttachTheme(&theme);
+        vb.AddChild(new Fixed(100.f, 40.f));
+
+        Size got = vb.Measure(Size{ 1e6f, 1e6f }, &r);
+        Check("viewbox/unbounded w", got.w, 100.f);
+        Check("viewbox/unbounded h", got.h, 40.f);
+
+        // 可用空间只有一半：Measure 只缩不放，返回 50x20
+        got = vb.Measure(Size{ 50.f, 50.f }, &r);
+        Check("viewbox/shrink w", got.w, 50.f);
+        Check("viewbox/shrink h", got.h, 20.f);
+
+        // 给一个 200x200 的格子：等比放到 2 倍（min(200/100, 200/40)）
+        vb.Arrange(Rect(0.f, 0.f, 200.f, 200.f));
+        Check("viewbox/scale x", vb.ScaleX(), 2.f);
+        Check("viewbox/scale y", vb.ScaleY(), 2.f);
+        Check("viewbox/natural w", vb.NaturalSize().w, 100.f);
+    }
+
+    // ---- 11c. Grid 轨道 min/max：夹住之后余量回头再分 ----
+    {
+        Grid gm;
+        gm.AttachTheme(&theme);
+        gm.SetColumns("*,*,*");
+        gm.SetGap(0.f, 0.f);
+        gm.SetColumnSize(1, 0.f, 96.f);
+        for (int i = 0; i < 3; ++i) {
+            auto* c = new Fixed(10.f, 10.f);
+            gm.AddChild(c);
+            gm.SetCell(c, 0, i);
+        }
+        gm.Measure(Size{ 300.f, 100.f }, &r);
+        gm.Arrange(Rect(0.f, 0.f, 300.f, 100.f));
+        Check("grid/max clamp mid", gm.ColumnWidth(1), 96.f);
+        Check("grid/max residue left", gm.ColumnWidth(0), 102.f);
+        Check("grid/max residue right", gm.ColumnWidth(2), 102.f);
+
+        Grid gm2;
+        gm2.AttachTheme(&theme);
+        gm2.SetColumns("*,*");
+        gm2.SetGap(0.f, 0.f);
+        gm2.SetColumnSize(0, 200.f, 0.f);
+        for (int i = 0; i < 2; ++i) {
+            auto* c = new Fixed(10.f, 10.f);
+            gm2.AddChild(c);
+            gm2.SetCell(c, 0, i);
+        }
+        gm2.Measure(Size{ 300.f, 100.f }, &r);
+        gm2.Arrange(Rect(0.f, 0.f, 300.f, 100.f));
+        Check("grid/min clamp left", gm2.ColumnWidth(0), 200.f);
+        Check("grid/min residue right", gm2.ColumnWidth(1), 100.f);
+    }
+
     // ---- 12. 出一张图，肉眼确认没摆歪 ----
     {
         Grid page;
         page.AttachTheme(&theme);
         page.SetColumns("1*,1*");
-        page.SetRows("auto,auto,auto,auto");
+        page.SetRows("auto,auto,auto,auto,auto");
         page.SetGap(16.f, 16.f);
         page.SetPadding(Insets(16.f));
 
@@ -405,14 +461,34 @@ int wmain() {
         page.SetCell(cardE, 2, 0, 1, 2);
         page.SetCell(cardF, 3, 0, 1, 2);
 
+        auto* cardG = new Viewbox();
+        cardG->SetCard(true);
+        cardG->SetStretch(Viewbox::Stretch::Uniform);
+        cardG->SetPadding(Insets(12.f));
+        {
+            auto* vbi = new StackPanel();
+            vbi->SetGap(6.f);
+            vbi->AddChild(new Fixed(90.f, 12.f));
+            vbi->AddChild(new Fixed(56.f, 8.f));
+            cardG->AddChild(vbi);
+        }
+
+        page.AddChild(cardG);
+        page.SetCell(cardG, 4, 0, 1, 2);
+
         page.Measure(Size{ 700.f, 1e6f }, &r);
-        page.Arrange(Rect(24.f, 24.f, 700.f, 420.f));
+        page.Arrange(Rect(24.f, 24.f, 700.f, 520.f));
 
         DrawList dl;
         dl.FillRect(Rect(0.f, 0.f, 900.f, 620.f), Color::Hex(0xFFF3F3F3));
         page.Paint(r, dl, page.Style());
         r.Draw(dl, r.ClientRect());
         r.SavePng(L"layout.png");
+
+        // Viewbox 卡是空的还是挺热闹，光看断言看不出来：数一下它出了几条命令
+        DrawList probe;
+        static_cast<Control*>(cardG)->Paint(r, probe, cardG->Style());
+        Check("viewbox/emits cmds", (float)probe.cmds.size(), 12.f, 0.1f);
     }
 
     printf("layout check: %d pass, %d fail\n", g_pass, g_fail);

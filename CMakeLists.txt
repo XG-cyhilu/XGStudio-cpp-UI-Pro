@@ -151,6 +151,14 @@ if (XGUI_BUILD_DEMO)
             COMMENT "copying Fluent icon fonts + codepoint maps next to XGUIGallery")
     endif()
 
+    # 演示用素材（头像位图等）：拷到 exe 旁，画廊按相对路径 "assets/xxx.png" 取
+    add_custom_command(TARGET XGUIGallery POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:XGUIGallery>/assets"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_CURRENT_SOURCE_DIR}/demo/assets"
+                "$<TARGET_FILE_DIR:XGUIGallery>/assets"
+        COMMENT "copying demo assets next to XGUIGallery")
+
     # 离屏渲染自检：不创建窗口，画一帧输出 PNG
     add_executable(XGUIRenderCheck tools/rendercheck.cpp)
     target_link_libraries(XGUIRenderCheck PRIVATE XGUI::xgui)

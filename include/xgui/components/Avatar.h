@@ -1,7 +1,8 @@
 // Copyright 2026 XGstudio
 // SPDX-License-Identifier: Apache-2.0
 //
-// Avatar：圆形或圆角方块的头像位。现在画姓名缩写；位图头像等 DrawList 支持位图再补。
+// Avatar：圆形或圆角方块的头像位。三种源：姓名缩写 / 图标 / 位图。
+// 位图优先，其次是缩写，最后是图标。
 
 #pragma once
 
@@ -22,6 +23,12 @@ public:
     void SetInitials(std::wstring s) { initials_ = std::move(s); }
     const std::wstring& Initials() const { return initials_; }
 
+    // 位图头像：给路径，第一次绘制时解码（和 Image 一样懒加载）。
+    // 传空字符串回到缩写/图标。
+    void SetSource(std::wstring path);
+    const std::wstring& Source() const { return path_; }
+    bool HasSource() const { return !path_.empty(); }
+
     void SetCircle(bool on) { circle_ = on; }
     bool IsCircle() const { return circle_; }
 
@@ -40,6 +47,9 @@ public:
 
 private:
     std::wstring initials_;
+    std::wstring path_;
+    uint32_t image_ = 0xFFFFFFFFu;   // 位图句柄，0xFFFFFFFF = 还没解码
+    bool imageTried_ = false;
     bool circle_ = true;
     float size_ = 32.f;
     TextSpec spec_;

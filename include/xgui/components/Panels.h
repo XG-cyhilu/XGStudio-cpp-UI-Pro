@@ -49,6 +49,11 @@ public:
         gapV_ = v;
         Invalidate();
     }
+    // 轨道的最小 / 最大尺寸（WinUI 的 MinWidth / MaxWidth）。max <= 0 表示不限。
+    // 星轨道被 max 夹住后，夹出来的余量会再分给还没到上限的星轨道（最多迭代 8 轮），
+    // 所以 "*,max=200,*" 这种写法不会留下一条空缝。
+    void SetColumnSize(int i, float minW, float maxW);
+    void SetRowSize(int i, float minH, float maxH);
 
     int ColumnCount() const { return (int)cols_.size(); }
     int RowCount() const { return (int)rows_.size(); }
@@ -70,6 +75,8 @@ private:
         TrackKind kind = TrackKind::Auto;
         float value = 1.f;   // Pixel: DIP / Star: 权重
         float actual = 0.f;  // 上一次解出来的尺寸
+        float minV = 0.f;    // 最小尺寸（0 = 不限）
+        float maxV = 0.f;    // 最大尺寸（<= 0 = 不限）
     };
     struct Cell {
         int row = 0, col = 0, rowSpan = 1, colSpan = 1;
@@ -146,6 +153,45 @@ private:
         float top = 0.f;
     };
     std::unordered_map<Control*, Pos> pos_;
+};
+
+// ---- Viewbox：把内容整体缩放塞进容器 ----
+//
+// 和"按容器尺寸重新量一遍"不同：子控件仍按原始 DIP 量、原始 DIP 排，只在绘制时
+// 套一层缩放。所以 14px 的字缩到 0.7 是"看起来 9.8px 的字"，不是把字号改成 10——
+// 圆角、1px 描边、图标相对比例全都跟着一起缩，这才是等比缩放该有的样子。
+//
+// 只能有一个子控件（和 XAML 一致）。里面的控件不接指针：Viewbox 是展示容器，
+// 缩放后的命中换算没做，别往里放按钮。
+class Viewbox : public Panel {
+public:
+    enum class Stretch { None, Fill, Uniform, UniformToFill };
+
+    Viewbox();
+
+    void SetStretch(Stretch s) {
+        stretch_ = s;
+        Invalidate();
+    }
+    Stretch StretchMode() const { return stretch_; }
+    // 上一次排完之后两个轴的实际缩放（自检与读数用）
+    float ScaleX() const { return scaleX_; }
+    float ScaleY() const { return scaleY_; }
+    // 子控件的原始尺寸（未缩放）
+    Size NaturalSize() const { return Size{ natural_.w, natural_.h }; }
+
+protected:
+    Size MeasureCore(const Size& available, Renderer* renderer) override;
+    void ArrangeCore(const Rect& inner) override;
+    void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
+    Rect DamageBounds(const Renderer& renderer) const override;
+    bool Interactive() const override { return false; }
+
+private:
+    Stretch stretch_ = Stretch::Uniform;
+    float scaleX_ = 1.f;
+    float scaleY_ = 1.f;
+    Rect natural_;   // 子控件按原始尺寸占的矩形，原点固定在 0,0
 };
 
 // ---- MasonryPanel：瀑布流 ----

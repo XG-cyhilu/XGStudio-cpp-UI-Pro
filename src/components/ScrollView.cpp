@@ -234,6 +234,9 @@ bool ScrollView::Tick(float dt) {
         if (onScroll_) onScroll_();
         moved = true;
     }
+    // 内容跟着滚了，指针没动但"指针底下是哪个控件"变了：
+    // 用最后已知的指针位置再发一次 move，行 hover / 时停提示才会跟到新内容上。
+    if (moved && hasPt_ && content_) content_->OnPointerMove(ToContent(lastPt_));
     // 滚动条显隐：两根条各自独立，悬停哪根亮哪根
     const float kf = 1.f - std::exp(-dt / kFadeSpeed);
     const float wantV = (dragging_ || scrollbarHot_) ? 1.f : 0.f;
@@ -358,6 +361,8 @@ void ScrollView::OnPointerDown(const Point& p) {
 }
 
 void ScrollView::OnPointerMove(const Point& p) {
+    lastPt_ = p;
+    hasPt_ = true;
     if (dragging_) {
         const Rect track = TrackRectV();
         const Rect thumb = ThumbRectV();
@@ -394,6 +399,7 @@ void ScrollView::OnPointerUp(const Point& p) {
 }
 
 void ScrollView::OnPointerLeave() {
+    hasPt_ = false;
     if (scrollbarHot_ || scrollbarHotX_) {
         scrollbarHot_ = false;
         scrollbarHotX_ = false;

@@ -108,6 +108,10 @@ private:
     bool scrollbarHotX_ = false;     // 横条悬停
     bool dragging_ = false;          // 竖条拖动
     bool draggingX_ = false;         // 横条拖动
+    // 最后一次指针位置（屏幕坐标）。滚动时用它给内容重发一次 move，
+    // 否则鼠标不动、内容滚动后，行 hover 会留在旧的那一行上。
+    Point lastPt_{};
+    bool hasPt_ = false;
     float grab_ = 0.f;
     float grabX_ = 0.f;
     float fade_ = 0.f;          // 滚动条显隐（0 收起 / 1 悬停或拖动）

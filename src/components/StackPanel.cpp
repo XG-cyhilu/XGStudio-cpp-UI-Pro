@@ -40,8 +40,11 @@ Size StackPanel::MeasureCore(const Size& available, Renderer* renderer) {
     if (n > 1) main += gap_ * (float)(n - 1);
 
     if (orient_ == Orientation::Vertical) {
-        // 垂直：宽度撑满可用宽（列表项都是整行），高度按内容
-        const float w = available.w > 0.f ? available.w : cross;
+        // 垂直：宽度撑满可用宽（列表项都是整行），高度按内容。
+        // "可用宽"是 1e6 的时候（Grid / Viewbox 量内容的第一遍）不能原样还回去，
+        // 那不是"撑满"而是"内容有一百万宽"，整块会被撑爆、缩放算出来是 0。
+        const bool unbounded = available.w >= 1e5f;
+        const float w = (!unbounded && available.w > 0.f) ? available.w : cross;
         return Size{ w, main };
     }
     // 水平：宽度按内容，高度也按内容。绝不能把 available.h（调用方通常给 1e6）

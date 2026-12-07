@@ -571,10 +571,25 @@ void BuildFoundation() {
     // ---- Avatar ----
     {
         y += 8.f;
-        auto* s6 = Section(L"PersonPicture · 40 / 32 / 24 三档，圆形与方形；在线状态点，没人像时给图标");
+        auto* s6 = Section(L"PersonPicture · 40 / 32 / 24 三档，圆形与方形；位图 / 缩写 / 图标三路源，右下角在线状态点");
         Layout(s6, L, y, W); y += 22.f;
 
         float x = L;
+        // 位图头像排第一个：和后面的缩写头像对比着看，能看出是"图"不是"字"
+        {
+            auto* av = Add(new Avatar());
+            av->SetSource(L"assets\\avatar.png");
+            av->SetSize(40.f);
+            av->SetPresence(Avatar::Presence::Online);
+            av->Arrange(Rect(x, y, 40.f, 40.f));
+            x += 52.f;
+            auto* av2 = Add(new Avatar());
+            av2->SetSource(L"assets\\avatar.png");
+            av2->SetSize(32.f);
+            av2->SetCircle(false);
+            av2->Arrange(Rect(x, y + 8.f, 32.f, 32.f));
+            x += 44.f;
+        }
         struct Av { const wchar_t* txt; float size; bool circle; uint32_t color; Avatar::Presence pr; };
         const Av avs[] = {
             { L"XG", 40.f, true, 0, Avatar::Presence::Online },
@@ -733,7 +748,7 @@ void BuildFoundation() {
         auto* s12 = Section(L"Image · WIC 解码；Uniform 留白 / UniformToFill 裁切 / 无图占位");
         Layout(s12, L, y, W); y += 22.f;
 
-        const wchar_t* kShot = L"D:\\XGstudio\\XGStudio-cpp-UI-Pro\\docs\\screenshots\\_p1new.png";
+        const wchar_t* kShot = L"assets\\avatar.png";
         struct IDef { const wchar_t* note; Image::Stretch st; };
         const IDef kI[] = {
             { L"Uniform", Image::Stretch::Uniform },
@@ -1905,7 +1920,45 @@ void BuildLayoutPanels() {
         hs->SetContent(strip);
     }
 
-    // 六张卡加一段说明会超出页面，整块塞进滚动容器：这也顺手证明了
+    // ---- Viewbox：原始尺寸排、绘制时整体缩放
+    auto* vb = new Viewbox();
+    vb->SetStretch(Viewbox::Stretch::Uniform);
+    {
+        // 内容用"按自身尺寸排"的容器：Canvas 的尺寸取最右下角，不会被可用宽拉满，
+        // 这样自然尺寸小、格子大，才能看出缩放倍数
+        auto* inner = new Canvas();
+        auto* av = new Avatar();
+        av->SetSource(L"assets\\avatar.png");
+        av->SetSize(40.f);
+        inner->AddChild(av);
+        inner->SetPosition(av, 0.f, 0.f);
+        auto* fl = chip(L"Fluent 2", "primary");
+        inner->AddChild(fl);
+        inner->SetPosition(fl, 48.f, 6.f);
+        vb->AddChild(inner);
+    }
+
+    // ---- Grid 的轨道 min/max：中间夹住，余量再均分给两边
+    auto* gm = new Grid();
+    gm->SetColumns("*,*,*");
+    gm->SetRows("auto,auto");
+    gm->SetGap(8.f, 8.f);
+    gm->SetColumnSize(0, 80.f, 0.f);    // 左边至少 80
+    gm->SetColumnSize(1, 0.f, 96.f);    // 中间最多 96
+    {
+        auto* a = chip(L">= 80", "secondary");
+        auto* b = chip(L"<= 96", "secondary");
+        auto* c = chip(L"分余量", "secondary");
+        gm->AddChild(a); gm->SetCell(a, 0, 0);
+        gm->AddChild(b); gm->SetCell(b, 0, 1);
+        gm->AddChild(c); gm->SetCell(c, 0, 2);
+
+        // 第二行整行跨列，让这一格有高度：min/max 说的是列，行也吃同一套
+        auto* d = chip(L"整行跨三列 · rows 用 auto", "subtle");
+        gm->AddChild(d); gm->SetCell(d, 1, 0, 1, 3);
+    }
+
+    // 七个布局容器加一段说明会超出页面，整块塞进滚动容器：这也顺手证明了
     // 布局面板可以整体放进 ScrollView。
     const float pageH = (std::max)(320.f, g.client.h - 108.f - 16.f);
     auto* sv = Add(new ScrollView());
@@ -1933,10 +1986,13 @@ void BuildLayoutPanels() {
     auto* c5 = card(L"MasonryPanel · 瀑布流", L"按\"当前最矮的那一列\"依次塞，列高只增不减。列宽可以给死，也可以只给列数均分。", ms);
     auto* c6 = card(L"FlexPanel · 弹性盒", L"grow 分主轴剩余，justify 管对齐，wrap 换行。不追求 CSS 全语义，只覆盖日常排布。", fx);
     auto* c7 = card(L"ScrollView · 横向滚动", L"SetAxis(ScrollAxis::X)：内容给死高度、宽度交给内容，滚轮或拖横条左右走。", hs);
+    auto* c8 = card(L"Viewbox · 等比缩放", L"子控件按原始 DIP 量、原始 DIP 排，只在绘制时套缩放：字号、圆角、1px 描边一起缩，比例不会走样。", vb);
+    auto* c9 = card(L"Grid · 轨道 min/max", L"SetColumnSize 给轨道上下限。中间夹到 96 之后，被让出来的余量会回头分给两边，不会留空缝。", gm);
 
     col->AddChild(row(c1, c2));
     col->AddChild(row(c3, c4));
     col->AddChild(row(c5, c6));
+    col->AddChild(row(c8, c9));
     col->AddChild(c7);
 
     auto* note = label(
@@ -3122,10 +3178,31 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             }
             // XGUI_SHOT_SCROLL=n：先把内容往下滚 n DIP，用来核对长页面下半截。
             // 走 ScrollTo 而不是直接改 scrollY，这样"滚动收起浮层"的行为也一并被测到。
+            // 页面内容自己包在 ScrollView 里时（第 5、6 页这种），宿主那层滚不动，
+            // 就直接跳页面里的那个 ScrollView。
             {
                 wchar_t sb[16] = {};
-                if (GetEnvironmentVariableW(L"XGUI_SHOT_SCROLL", sb, 16) > 0)
-                    ScrollTo((float)_wtoi(sb));
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SCROLL", sb, 16) > 0) {
+                    const float y = (float)_wtoi(sb);
+                    if (g.scrollMax > 0.f) {
+                        ScrollTo(y);
+                    } else {
+                        // 页面内容自己包在 ScrollView 里：找出能滚的那个，直接跳。
+                        // 先看 pinned，再看全量控件表（第 5/6 页的容器在 g.owned 里）。
+                        ScrollView* target = nullptr;
+                        for (Control* c : g.pinned) {
+                            auto* sv = dynamic_cast<ScrollView*>(c);
+                            if (sv && sv->MaxOffset() > 0.f) { target = sv; break; }
+                        }
+                        if (!target) {
+                            for (Control* c : g.all) {
+                                auto* sv = dynamic_cast<ScrollView*>(c);
+                                if (sv && sv->MaxOffset() > 0.f) { target = sv; break; }
+                            }
+                        }
+                        if (target) target->ScrollTo(y);
+                    }
+                }
             }
             // XGUI_SHOT_TIP=1：把第一条提示直接挂出来，方便离线核对提示的外观
             {

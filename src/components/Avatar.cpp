@@ -35,6 +35,13 @@ void Avatar::OnStyleChanged() {
     spec_.weight = (int)s.Number("font.weight", (float)spec_.weight);
 }
 
+void Avatar::SetSource(std::wstring path) {
+    path_ = std::move(path);
+    image_ = 0xFFFFFFFFu;
+    imageTried_ = false;
+    Invalidate();
+}
+
 Size Avatar::Measure(const Size& available, Renderer* r) {
     (void)r;
     float box = (std::min)(size_, (std::min)(available.w, available.h));
@@ -50,21 +57,39 @@ void Avatar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
     if (rect_.Empty()) return;
 
     const float radius = circle_ ? rect_.h * 0.5f : (std::min)(squareRadius_, rect_.h * 0.5f);
-    dl.FillRound(rect_, radius, bg_);
 
-    if (!initials_.empty()) {
-        uint32_t h = renderer.AddText(initials_, spec_, rect_.w);
-        Rect b = renderer.TextBounds(h);
-        dl.Text(h, Rect(rect_.x, detail::CenterY(rect_, b.h), rect_.w, b.h), fg_);
-    } else if (icon_) {
-        TextSpec g;
-        g.family = renderer.FamilyOfFile(iconFile_);
-        if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
-        g.size = Clampf(rect_.w * 0.6f, 12.f, 40.f);
-        std::wstring ch(1, (wchar_t)icon_);
-        uint32_t h = renderer.AddText(ch, g, g.size);
-        Rect b = renderer.TextBounds(h);
-        dl.Text(h, Rect(rect_.CX() - b.w * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h), fg_);
+    // 位图优先：解码一次，之后只查句柄。圆形头像靠 Bitmap 的圆角蒙版裁，
+    // 半径给半高（几何那层会自己夹到不超过半宽），出来就是正圆。
+    bool drewImage = false;
+    if (!path_.empty()) {
+        if (image_ == 0xFFFFFFFFu && !imageTried_) {
+            imageTried_ = true;
+            image_ = renderer.AddImageFile(path_);
+        }
+        if (image_ != 0xFFFFFFFFu) {
+            dl.Bitmap(image_, rect_, radius);
+            drewImage = true;
+        }
+    }
+
+    // 位图底不画底色：透明 PNG 的边缘要透出后面的东西
+    if (!drewImage) {
+        dl.FillRound(rect_, radius, bg_);
+
+        if (!initials_.empty()) {
+            uint32_t h = renderer.AddText(initials_, spec_, rect_.w);
+            Rect b = renderer.TextBounds(h);
+            dl.Text(h, Rect(rect_.x, detail::CenterY(rect_, b.h), rect_.w, b.h), fg_);
+        } else if (icon_) {
+            TextSpec g;
+            g.family = renderer.FamilyOfFile(iconFile_);
+            if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
+            g.size = Clampf(rect_.w * 0.6f, 12.f, 40.f);
+            std::wstring ch(1, (wchar_t)icon_);
+            uint32_t h = renderer.AddText(ch, g, g.size);
+            Rect b = renderer.TextBounds(h);
+            dl.Text(h, Rect(rect_.CX() - b.w * 0.5f, detail::CenterY(rect_, b.h), b.w, b.h), fg_);
+        }
     }
 
     // 在线状态点：贴右下角，外面一圈同底色描边把它和头像切开

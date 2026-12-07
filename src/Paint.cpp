@@ -13,11 +13,20 @@
 namespace xgui {
 
 namespace {
-// 剔除阶段用的"累积平移"，只关心位移，缩放/旋转忽略（它们不改变量级）
+// 剔除阶段用的"累积变换"：平移 + 等比/异比缩放。
+// 点 p 的屏幕坐标 = (sx * p.x + tx, sy * p.y + ty)。
+// 旋转不参与（只影响包围盒形状，不影响量级），按恒等近似。
 struct XForm {
     float tx = 0.f;
     float ty = 0.f;
+    float sx = 1.f;
+    float sy = 1.f;
 };
+
+// 把内容坐标的包围盒折算到当前变换下的屏幕坐标
+inline Rect ApplyXForm(const Rect& r, float tx, float ty, float sx, float sy) {
+    return Rect(r.x * sx + tx, r.y * sy + ty, r.w * sx, r.h * sy);
+}
 } // namespace
 
 namespace {
@@ -118,22 +127,34 @@ void Renderer::PrebakeShadows(const DrawList& list, const Rect& clip) {
     // 判脏区必须先把位移加回去，否则滚出首屏的卡片阴影永远不烘。
     std::vector<XForm> xf;
     float tx = 0.f, ty = 0.f;
+    float sx = 1.f, sy = 1.f;
     for (size_t i = 0; i < list.cmds.size(); ++i) {
         const Cmd& k = list.cmds[i];
         switch (k.op) {
         case Op::PushTranslate:
-            xf.push_back(XForm{ tx, ty });
+            xf.push_back(XForm{ tx, ty, sx, sy });
             tx += k.f[0];
             ty += k.f[1];
             continue;
-        case Op::PushTransform:
+        case Op::PushTransform: {
+            // S(s, pivot) 压在栈顶：输出坐标先缩放再平移到 pivot
+            xf.push_back(XForm{ tx, ty, sx, sy });
+            const float psx = k.f[0], psy = k.f[1], px = k.f[2], py = k.f[3];
+            tx = psx * tx - psx * px + px;
+            ty = psy * ty - psy * py + py;
+            sx *= psx;
+            sy *= psy;
+            continue;
+        }
         case Op::PushRotate:
-            xf.push_back(XForm{ tx, ty });
+            xf.push_back(XForm{ tx, ty, sx, sy });
             continue;
         case Op::PopTransform:
             if (!xf.empty()) {
                 tx = xf.back().tx;
                 ty = xf.back().ty;
+                sx = xf.back().sx;
+                sy = xf.back().sy;
                 xf.pop_back();
             }
             continue;
@@ -141,7 +162,7 @@ void Renderer::PrebakeShadows(const DrawList& list, const Rect& clip) {
             break;
         }
         if (k.op != Op::Shadow) continue;
-        Rect r(k.f[0] + tx, k.f[1] + ty, k.f[2], k.f[3]);
+        Rect r = ApplyXForm(Rect(k.f[0], k.f[1], k.f[2], k.f[3]), tx, ty, sx, sy);
         // 脏区外的阴影不烘：烘焙要切渲染目标 + 跑高斯模糊，一次几毫秒，
         // 宁可等它真进视口再烘
         if (!r.Inflate(32.f).Intersects(clip)) continue;
@@ -157,6 +178,7 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
     // 表现为"滚到底一片空白"。这里跟着变换栈累加位移。
     std::vector<XForm> xf;
     float tx = 0.f, ty = 0.f;
+    float sx = 1.f, sy = 1.f;
 
     for (size_t i = 0; i < list.cmds.size(); ++i) {
         const Cmd& k = list.cmds[i];
@@ -164,18 +186,28 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
         // 局部刷新（悬停、按下、滚动只在内容区）时，绝大部分命令都落在脏区外面。
         switch (k.op) {
         case Op::PushTranslate:
-            xf.push_back(XForm{ tx, ty });
+            xf.push_back(XForm{ tx, ty, sx, sy });
             tx += k.f[0];
             ty += k.f[1];
             break;
-        case Op::PushTransform:
+        case Op::PushTransform: {
+            xf.push_back(XForm{ tx, ty, sx, sy });
+            const float psx = k.f[0], psy = k.f[1], px = k.f[2], py = k.f[3];
+            tx = psx * tx - psx * px + px;
+            ty = psy * ty - psy * py + py;
+            sx *= psx;
+            sy *= psy;
+            break;
+        }
         case Op::PushRotate:
-            xf.push_back(XForm{ tx, ty });
+            xf.push_back(XForm{ tx, ty, sx, sy });
             break;
         case Op::PopTransform:
             if (!xf.empty()) {
                 tx = xf.back().tx;
                 ty = xf.back().ty;
+                sx = xf.back().sx;
+                sy = xf.back().sy;
                 xf.pop_back();
             }
             break;
@@ -186,9 +218,7 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
         case Op::PopLayer:
             break;
         default: {
-            Rect bb = list.Bounds(i);
-            bb.x += tx;
-            bb.y += ty;
+            Rect bb = ApplyXForm(list.Bounds(i), tx, ty, sx, sy);
             // 阴影位图比矩形本身大一圈（模糊半径 + 位移），留够余量免得起硬边
             bb = bb.Inflate(k.op == Op::Shadow ? 32.f : 2.f);
             if (!bb.Intersects(clip)) {
