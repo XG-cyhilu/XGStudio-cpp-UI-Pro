@@ -50,6 +50,8 @@
 #include "xgui/components/BreadcrumbBar.h"
 #include "xgui/components/SelectorBar.h"
 #include "xgui/components/SectionPage.h"
+#include "xgui/components/TitleBar.h"
+#include "xgui/components/Paging.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -105,6 +107,12 @@ struct Gallery {
     std::vector<Rect> baseRects;
     // 页头不跟着滚：标题和副标题是"这个页面是什么"的定位锚，滚走就找不着北了
     std::vector<Control*> pinned;
+    // 自绘标题栏模式（XGUI_TITLEBAR=1）：客户区顶上被标题栏吃掉 32，内容整体下移。
+    // 只在 baseRects 里加，页面代码不用知道这件事。
+    bool customFrame = false;
+    float contentTop = 0.f;
+    TitleBar* titleBar = nullptr;
+    HWND hwnd = nullptr;        // 主窗口（标题栏按钮要 PostMessage 用它）
     bool skipPresent = false;   // 基准测试用：跳过垂直同步，只量 CPU 与提交耗时
     Button* probeBtn = nullptr; // 第 3 页的"次按钮"，给截图模式挂悬停/按下态用
     Button* probePrimary = nullptr;   // 同一行的"主按钮"，用来看强调色按下有多深
@@ -2167,8 +2175,148 @@ void BuildStructureExtras() {
     Layout(col, L, 108.f, W);
 }
 
-void BuildLists() {
+// 第十二页：窗口壳与分页。TitleBar / PagerControl / PipsPager
+void BuildWindowChrome() {
     const float L = g.contentX, W = g.contentW;
+
+    auto plate = [](const wchar_t* title, const wchar_t* note, Control* body) {
+        auto* p = new StackPanel();
+        p->SetPadding(Insets(16.f));
+        p->SetGap(8.f);
+        p->SetCard(true, 8.f);
+        auto* t = VText(14.f, 600, false, true);
+        t->SetText(title);
+        p->AddChild(t);
+        auto* n = VText(12.f, 400, true, true);
+        n->SetText(note);
+        p->AddChild(n);
+        p->AddChild(body);
+        return p;
+    };
+
+    // ---- TitleBar ----
+    auto* tbWrap = new StackPanel();
+    tbWrap->SetGap(10.f);
+    {
+        auto* tbOut = VText(12.f, 400, true, true);
+        tbOut->SetText(L"点上面的键，这里显示点了哪个。");
+
+        auto* tb = new TitleBar();
+        tb->SetTitle(L"XGStudio UI Pro");
+        tb->SetSubtitle(L"组件画廊");
+        tb->SetShowBack(true);
+        if (g_hasIcons) {
+            uint32_t cp = 0;
+            if (g_icons.Glyph(L"apps_24_regular", &cp)) tb->SetIcon(cp);
+        }
+        tb->SetOnButton([tbOut](TitleBar::Button b) {
+            tbOut->SetText((b == TitleBar::Button::Close)      ? L"点了关闭（演示不真关窗）"
+                           : (b == TitleBar::Button::Minimize) ? L"点了最小化"
+                           : (b == TitleBar::Button::Maximize) ? L"点了最大化 / 还原"
+                                                               : L"点了返回");
+            tbOut->Invalidate();
+        });
+        tbWrap->AddChild(tb);
+
+        auto* tb2 = new TitleBar();
+        tb2->SetTitle(L"设计稿 · 深色版");
+        tb2->SetSubtitle(L"未保存");
+        tb2->SetMaximized(true);   // 中间那颗变"还原"，图标也换成两个错位矩形
+        tbWrap->AddChild(tb2);
+        tbWrap->AddChild(tbOut);
+
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"图标全是 Line 画的（10×10），不依赖图标字体有没有那几个字形。"
+                     L"返回键、最小化、最大化、关闭都能点；悬停底色和关闭键的红色是连续的。");
+        tbWrap->AddChild(tip);
+    }
+
+    // ---- PagerControl ----
+    auto* pgWrap = new StackPanel();
+    pgWrap->SetGap(14.f);
+    {
+        auto* readout = VText(12.f, 400, true, true);
+        readout->SetText(L"第 6 页 / 共 10 页");
+
+        auto* pg = new PagerControl();
+        pg->SetPageCount(10);
+        pg->SetPage(5);
+        pg->SetOnPage([readout](int p) {
+            readout->SetText(L"第 " + std::to_wstring(p + 1) + L" 页 / 共 10 页");
+            readout->Invalidate();
+        });
+        pgWrap->AddChild(readout);
+        pgWrap->AddChild(pg);
+
+        auto* pg2 = new PagerControl();
+        pg2->SetPageCount(5);
+        pg2->SetPage(2);
+        pgWrap->AddChild(pg2);
+
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"7 页以内全列；超过之后常驻首末日、当前页左右各一页，中间断开处放省略号，"
+                     L"断开只剩一页就直接显示那一页。");
+        pgWrap->AddChild(tip);
+    }
+
+    // ---- PipsPager ----
+    auto* pipsWrap = new StackPanel();
+    pipsWrap->SetGap(14.f);
+    {
+        auto* readout = VText(12.f, 400, true, true);
+        readout->SetText(L"第 10 点 / 共 20 点");
+
+        auto* pips = new PipsPager();
+        pips->SetPageCount(20);
+        pips->SetPage(9);
+        pips->SetOnPage([readout](int p) {
+            readout->SetText(L"第 " + std::to_wstring(p + 1) + L" 点 / 共 20 点");
+            readout->Invalidate();
+        });
+        pipsWrap->AddChild(readout);
+        pipsWrap->AddChild(pips);
+
+        auto* pips2 = new PipsPager();
+        pips2->SetPageCount(4);
+        pips2->SetPage(1);
+        pips2->SetArrowButtons(false);
+        pipsWrap->AddChild(pips2);
+
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"当前页是 1.5 倍宽的胶囊；页数超过一屏时按当前页居中开窗，"
+                     L"首尾自动贴边。箭头点到头就停在头，不会绕回去。");
+        pipsWrap->AddChild(tip);
+    }
+
+    auto* col = new StackPanel();
+    col->SetGap(16.f);
+    col->AddChild(plate(L"TitleBar · 自绘标题栏",
+                        L"左边返回键 + 图标 + 标题，右边三个系统键。真正去掉系统边框由 AppWindowTitleBar 负责，"
+                        L"控件自己只管画和认出点了哪个键。",
+                        tbWrap));
+
+    auto* row = new Grid();
+    row->SetColumns("1*,1*");
+    row->SetGap(16.f, 16.f);
+    auto* cPg = plate(L"PagerControl · 页码", L"首末页常驻、当前页左右各一页，中间折叠。", pgWrap);
+    auto* cPips = plate(L"PipsPager · 圆点", L"一排点 + 前后箭头，超出一屏按当前页开窗。", pipsWrap);
+    row->AddChild(cPg);
+    row->AddChild(cPips);
+    row->SetCell(cPg, 0, 0);
+    row->SetCell(cPips, 0, 1);
+    col->AddChild(row);
+
+    auto* note = VText(12.f, 400, true, true);
+    note->SetText(L"窗口壳这套的分工：TitleBar 是纯控件，能在页面上直接摆；"
+                  L"AppWindowTitleBar 是给宿主窗口用的静态辅助，负责 NCCALCSIZE 和去掉系统标题栏。"
+                  L"两者不互相绑，做演示和真接窗口互不影响。");
+    col->AddChild(note);
+
+    Add(col);
+    Layout(col, L, 108.f, W);
+}
+
+void BuildLists() {    const float L = g.contentX, W = g.contentW;
     float y = 108.f;
 
     const float leftW = (std::min)(500.f, (std::max)(320.f, W - 250.f));
@@ -2514,6 +2662,7 @@ void BuildIcons() {
 }
 
 void Paint(const Rect& dirty);
+void ApplyScroll();
 
 void BuildHeader(const wchar_t* title, const wchar_t* sub) {
     auto* t = Add(new Text());
@@ -2558,6 +2707,8 @@ void Build() {
     g.probePrimary = nullptr;
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
+    g.contentTop = g.customFrame ? 32.f : 0.f;
+    g.titleBar = nullptr;
 
     // 主题色与材质句柄必须先落地：下面构建页面时就要拿它去挂控件（Popover 等）。
     ApplyThemeColors();
@@ -2578,6 +2729,7 @@ void Build() {
             { L"虚拟滚动", L"apps_list_24_regular" },
             { L"设置", L"settings_24_regular" },
             { L"折叠与路径", L"chevron_down_24_regular" },
+            { L"窗口与分页", L"window_24_regular" },
         };
         const int kCount = (int)(sizeof(kItems) / sizeof(kItems[0]));
 
@@ -2596,14 +2748,14 @@ void Build() {
             g.pendingPage = i;
             g.needRebuild = true;
         });
-        nav->Arrange(Rect(0.f, 0.f, 220.f, g.client.h));
+        nav->Arrange(Rect(0.f, g.contentTop, 220.f, g.client.h - g.contentTop));
         g.nav = nav;
     }
 
     static const wchar_t* kTitles[] = {
         L"基础组件", L"输入组件", L"按钮家族", L"字段家族",
         L"选择与浮层", L"结构与导航", L"列表与滚动", L"图标", L"虚拟滚动", L"设置",
-        L"折叠与路径"
+        L"折叠与路径", L"窗口与分页"
     };
     static const wchar_t* kSubs[] = {
         L"Text / Icon / Divider / Badge / Tag / PersonPicture / Skeleton / Spinner / ProgressRing / ProgressBar / Border / Image",
@@ -2616,7 +2768,8 @@ void Build() {
         L"Fluent System Icons 全量浏览 · 按名字筛选 · 点击复制",
         L"VirtualStack · 卡片 / 按钮 / 选项 / 嵌套列表都是被回收的 item",
         L"深浅色 · 窗口底材质 · 浮层材质",
-        L"Expander / BreadcrumbBar / SelectorBar · 高度动画与整块滑动的胶囊"
+        L"Expander / BreadcrumbBar / SelectorBar · 高度动画与整块滑动的胶囊",
+        L"TitleBar / AppWindowTitleBar / PagerControl / PipsPager · 窗口壳与分页"
     };
     BuildHeader(kTitles[g.page], kSubs[g.page]);
 
@@ -2632,23 +2785,56 @@ void Build() {
     case 8: BuildVirtual(); break;
     case 9: BuildSettings(); break;
     case 10: BuildStructureExtras(); break;
+    case 11: BuildWindowChrome(); break;
     default: break;   // 占位页只有标题和副标题
     }
 
     // 记下原始位置并算出可滚范围。内容控件指"在内容区里的"，左导航不算。
+    // 标题栏先建：它要一起进 baseRects，不然 ApplyScroll 的尺寸检查会直接放弃。
+    // 自绘标题栏贴在客户区顶上，不进内容滚动（x=0 天然被 IsScrolled 排除）
+    if (g.customFrame) {
+        auto* tb = Add(new TitleBar());
+        tb->SetTitle(L"XGStudio UI Pro · 组件画廊");
+        uint32_t cp = 0;
+        if (g_hasIcons && g_icons.Glyph(L"apps_24_regular", &cp)) tb->SetIcon(cp);
+        tb->SetOnButton([](TitleBar::Button b) {
+            HWND w = g.hwnd;
+            if (!w) return;
+            if (b == TitleBar::Button::Close) PostMessageW(w, WM_CLOSE, 0, 0);
+            else if (b == TitleBar::Button::Minimize) ShowWindow(w, SW_MINIMIZE);
+            else if (b == TitleBar::Button::Maximize)
+                ShowWindow(w, IsZoomed(w) ? SW_RESTORE : SW_MAXIMIZE);
+        });
+        tb->Arrange(Rect(0.f, 0.f, g.client.w, 32.f));
+        g.titleBar = tb;
+    }
+
     g.scrollY = 0.f;
     g.scrollTarget = 0.f;
     g.baseRects.clear();
     g.baseRects.reserve(g.all.size());
     float bottom = 0.f;
     for (Control* c : g.all) {
-        const Rect& b = c->Bounds();
+        Rect b = c->Bounds();
+        // 内容区整体让开标题栏：只在这里抬一次，页面代码不用管
+        if (b.x >= g.contentX - 1.f) b.y += g.contentTop;
         g.baseRects.push_back(b);
         // 自己会滚的容器（SectionPage / ScrollView）不参与宿主的总高度
         if (std::find(g.pinned.begin(), g.pinned.end(), c) != g.pinned.end()) continue;
         if (b.x >= g.contentX - 1.f) bottom = (std::max)(bottom, b.B());
     }
     g.scrollMax = (std::max)(0.f, bottom + 24.f - g.client.B());
+
+    // 页头不吃滚动，但要让开标题栏，单独摆一次
+    if (g.contentTop > 0.f) {
+        for (Control* c : g.pinned) {
+            const Rect& b = c->Bounds();
+            c->Arrange(Rect(b.x, b.y + g.contentTop, b.w, b.h));
+        }
+    }
+
+    // 标题栏占位要立刻落到控件上（平时靠滚动那一步顺带排，这里 scrollY=0 不会触发）
+    ApplyScroll();
 }
 
 // 内容区控件（左导航之外的都算）
@@ -2817,6 +3003,22 @@ void PlaceCompositionWindow(HWND hwnd) {
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_NCCALCSIZE:
+        // 自绘边框：客户区铺满整窗，最大化时按边框厚度补边（不然会漏到屏幕外）
+        if (g.customFrame &&
+            AppWindowTitleBar::HandleNcCalcSize(hwnd, (int)wp, (void*)lp, true))
+            return 0;
+        break;
+    case WM_NCHITTEST: {
+        LRESULT hit = DefWindowProcW(hwnd, msg, wp, lp);
+        if (!g.customFrame || !g.titleBar) return hit;
+        POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(hwnd, &pt);
+        const Point p((float)pt.x, (float)pt.y);
+        // 顶部 32 里，除了四个键以外都是拖拽区；双击最大化、拖到边缘吸附交给系统
+        if (g.titleBar->IsDragArea(p)) return HTCAPTION;
+        return hit;
+    }
     case WM_ERASEBKGND:
         return 1;
     case WM_ACTIVATE:
@@ -3053,6 +3255,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                                 WS_OVERLAPPEDWINDOW, 120, 50, 1100, 800, nullptr, nullptr, inst,
                                 nullptr);
     if (!hwnd) return 1;
+    g.hwnd = hwnd;
+    // XGUI_TITLEBAR=1：换成自绘边框（去系统标题栏 + 客户区顶上画 TitleBar）。
+    // 默认不开，截图基线还是带系统标题栏的普通窗口。
+    {
+        wchar_t tb[8] = {};
+        if (GetEnvironmentVariableW(L"XGUI_TITLEBAR", tb, 8) > 0 && tb[0] == L'1')
+            g.customFrame = AppWindowTitleBar::ExtendIntoTitleBar(hwnd);
+    }
     if (!g.r.InitWindow(hwnd, true)) {
         MessageBoxW(hwnd, L"渲染器初始化失败（详细原因见 xgui.log）", L"XGStudio", MB_ICONERROR);
         return 2;

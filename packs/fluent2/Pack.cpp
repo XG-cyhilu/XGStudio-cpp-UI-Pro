@@ -529,6 +529,31 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("colorpicker.stroke.disabled", Color::Hex(0xFFE5E5E5), P);
 
     theme.SetNumber("dialog.button.height", 32.0, P);
+
+    // ---- TitleBar / Pager (窗口壳与分页) ----
+    // 标题栏本身不画底色（透 Mica），只画字和三个系统键的悬停层。
+    theme.SetColor("titlebar.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("titlebar.sub.fg", Color::Hex(0xFF6E6E6E), P);
+    theme.SetColor("titlebar.button.hover", Color::Hex(0x0F000000), P);
+    theme.SetColor("titlebar.button.press", Color::Hex(0x17000000), P);
+    theme.SetColor("titlebar.close.hover", Color::Hex(0xFFC42B1C), P);
+    theme.SetColor("titlebar.close.press", Color::Hex(0xFFB22A1E), P);
+    theme.SetColor("titlebar.close.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetNumber("titlebar.height", 32.0, P);
+
+    theme.SetColor("pager.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("pager.fg.current", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("pager.bg.current", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("pager.bg.hover", Color::Hex(0x0F000000), P);
+    theme.SetColor("pager.bg.press", Color::Hex(0x17000000), P);
+    theme.SetColor("pager.fg.ellipsis", Color::Hex(0xFF808080), P);
+    theme.SetColor("pager.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+
+    theme.SetColor("pips.dot.rest", Color::Hex(0x33000000), P);
+    theme.SetColor("pips.dot.active", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("pips.dot.hover", Color::Hex(0x66000000), P);
+    theme.SetColor("pips.arrow.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("pips.fg.disabled", Color::Hex(0xFFBDBDBD), P);
 }
 
 void ApplyFluent2Dark(Theme& theme) {
@@ -835,6 +860,29 @@ void ApplyFluent2Dark(Theme& theme) {
     theme.SetColor("colorpicker.stroke.hover", Color::Hex(0xFF5A5A5A), P);
     theme.SetColor("colorpicker.focus", Color::Hex(0xFFFFFFFF), P);
     theme.SetColor("colorpicker.stroke.disabled", Color::Hex(0xFF2E2E2E), P);
+
+    // ---- TitleBar / Pager (窗口壳与分页) ----
+    theme.SetColor("titlebar.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("titlebar.sub.fg", Color::Hex(0xFFB4B4B4), P);
+    theme.SetColor("titlebar.button.hover", Color::Hex(0x17FFFFFF), P);
+    theme.SetColor("titlebar.button.press", Color::Hex(0x0FFFFFFF), P);
+    theme.SetColor("titlebar.close.hover", Color::Hex(0xFFC42B1C), P);
+    theme.SetColor("titlebar.close.press", Color::Hex(0xFFB22A1E), P);
+    theme.SetColor("titlebar.close.fg", Color::Hex(0xFFFFFFFF), P);
+
+    theme.SetColor("pager.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("pager.fg.current", Color::Hex(0xFF000000), P);
+    theme.SetColor("pager.bg.current", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("pager.bg.hover", Color::Hex(0x17FFFFFF), P);
+    theme.SetColor("pager.bg.press", Color::Hex(0x0FFFFFFF), P);
+    theme.SetColor("pager.fg.ellipsis", Color::Hex(0xFF9A9A9A), P);
+    theme.SetColor("pager.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+
+    theme.SetColor("pips.dot.rest", Color::Hex(0x33FFFFFF), P);
+    theme.SetColor("pips.dot.active", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("pips.dot.hover", Color::Hex(0x66FFFFFF), P);
+    theme.SetColor("pips.arrow.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("pips.fg.disabled", Color::Hex(0xFF5C5C5C), P);
 }
 
 

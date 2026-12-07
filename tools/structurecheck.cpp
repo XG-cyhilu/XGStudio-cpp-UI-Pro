@@ -20,6 +20,8 @@
 #include "xgui/components/Expander.h"
 #include "xgui/components/BreadcrumbBar.h"
 #include "xgui/components/SelectorBar.h"
+#include "xgui/components/TitleBar.h"
+#include "xgui/components/Paging.h"
 #include "xgui/components/Button.h"
 #include "xgui/components/Text.h"
 
@@ -222,6 +224,104 @@ int wmain() {
         Check("sb/equal w0", sb.ItemRect(0).w, sb.ItemRect(1).w);
         Check("sb/equal w2", sb.ItemRect(2).w, sb.ItemRect(1).w);
         Check("sb/equal packed", sb.ItemRect(1).x, sb.ItemRect(0).R() + 2.f);
+    }
+
+    // ---- 9. TitleBar：三个系统键从右往左排，中间是拖拽区 ----
+    {
+        TitleBar tb;
+        tb.AttachTheme(&theme);
+        tb.SetTitle(L"文档");
+        tb.SetSubtitle(L"未保存");
+        tb.Measure(Size{ 800.f, 800.f }, &r);
+        tb.Arrange(Rect(0.f, 0.f, 800.f, 32.f));
+
+        Check("tb/height", tb.Bounds().h, 32.f);
+        Check("tb/close x", tb.ButtonRect(TitleBar::Button::Close).x, 800.f - 46.f);
+        Check("tb/max x", tb.ButtonRect(TitleBar::Button::Maximize).x, 800.f - 92.f);
+        Check("tb/min x", tb.ButtonRect(TitleBar::Button::Minimize).x, 800.f - 138.f);
+        Check("tb/button w", tb.ButtonRect(TitleBar::Button::Close).w, 46.f);
+        // 中间任意一处都是拖拽区，三个键上都不能拖
+        CheckTrue("tb/drag in middle", tb.IsDragArea(Point(300.f, 16.f)));
+        CheckTrue("tb/close not drag", !tb.IsDragArea(Point(780.f, 16.f)));
+        CheckTrue("tb/min not drag", !tb.IsDragArea(Point(670.f, 16.f)));
+        // 返回键只在要求显示时出现，且不能让出系统键的位置
+        tb.SetShowBack(true);
+        tb.Arrange(Rect(0.f, 0.f, 800.f, 32.f));
+        Check("tb/back x", tb.ButtonRect(TitleBar::Button::Back).x, 8.f);
+    }
+
+    // ---- 10. PagerControl：折叠规则（7 页以内全列，多了首末常驻） ----
+    {
+        PagerControl pg;
+        pg.AttachTheme(&theme);
+        pg.Measure(Size{ 600.f, 32.f }, &r);
+        pg.Arrange(Rect(0.f, 0.f, 600.f, 32.f));
+        CheckTrue("pg/empty slots", pg.SlotCount() == 0);
+
+        pg.SetPageCount(5);
+        pg.SetPage(2);
+        pg.Arrange(Rect(0.f, 0.f, 600.f, 32.f));
+        // 两侧箭头 + 5 页
+        Check("pg/5 slots", (float)pg.SlotCount(), 7.f);
+        CheckTrue("pg/5 text", pg.SlotText(3) == L"3");
+
+        pg.SetPageCount(10);
+        pg.SetPage(5);
+        pg.Arrange(Rect(0.f, 0.f, 600.f, 32.f));
+        // 箭头 + 1 … 5 6 7 … 10 + 箭头
+        Check("pg/10 slots", (float)pg.SlotCount(), 9.f);
+        CheckTrue("pg/first", pg.SlotText(1) == L"1");
+        CheckTrue("pg/ellipsis lo", pg.SlotText(2) == L"\u2026");
+        CheckTrue("pg/cur lo", pg.SlotText(3) == L"5");
+        CheckTrue("pg/cur", pg.SlotText(4) == L"6");
+        CheckTrue("pg/cur hi", pg.SlotText(5) == L"7");
+        CheckTrue("pg/ellipsis hi", pg.SlotText(6) == L"\u2026");
+        CheckTrue("pg/last", pg.SlotText(7) == L"10");
+        CheckTrue("pg/next arrow no text", pg.SlotText(8).empty());
+
+        // 首尾贴边时省略号只剩一个，断开只剩一页时直接列出来
+        pg.SetPage(0);
+        pg.Arrange(Rect(0.f, 0.f, 600.f, 32.f));
+        Check("pg/page0 slots", (float)pg.SlotCount(), 6.f);
+        CheckTrue("pg/page0 second", pg.SlotText(2) == L"2");
+
+        // 页数变少时当前页要被夹回去
+        pg.SetPage(9);
+        pg.SetPageCount(3);
+        Check("pg/clamp page", (float)pg.Page(), 2.f);
+    }
+
+    // ---- 11. PipsPager：点宽 + 箭头，页数超一屏才开窗 ----
+    {
+        PipsPager pips;
+        pips.AttachTheme(&theme);
+        Size m = pips.Measure(Size{ 800.f, 40.f }, &r);
+        // 没页可翻时只剩两侧箭头（各 24 + 8 间隙）
+        Check("pips/empty w", m.w, 2.f * 32.f);
+
+        pips.SetPageCount(4);
+        Size m2 = pips.Measure(Size{ 800.f, 40.f }, &r);
+        // 4 点 8 宽 + 3 个 8 间隙 + 两侧箭头 (24 + 8)
+        Check("pips/4 w", m2.w, 4.f * 8.f + 3.f * 8.f + 2.f * 32.f);
+        pips.Arrange(Rect(0.f, 0.f, m2.w, 24.f));
+        Check("pips/4 h", pips.Bounds().h, 24.f);
+
+        pips.SetPageCount(20);
+        Size m3 = pips.Measure(Size{ 800.f, 40.f }, &r);
+        // 一屏只开 7 个点
+        Check("pips/20 w", m3.w, 7.f * 8.f + 6.f * 8.f + 2.f * 32.f);
+
+        pips.SetArrowButtons(false);
+        Size m4 = pips.Measure(Size{ 800.f, 40.f }, &r);
+        Check("pips/no arrows w", m4.w, 7.f * 8.f + 6.f * 8.f);
+
+        // 圆点本身很小，命中区要放宽到能点到
+        pips.SetPageCount(3);
+        pips.SetArrowButtons(false);
+        pips.Arrange(Rect(0.f, 0.f, 200.f, 24.f));
+        CheckTrue("pips/accepts pointer", pips.AcceptsPointer());
+        pips.SetStateBit(ControlState::Disabled, true);
+        CheckTrue("pips/disabled rejects", !pips.AcceptsPointer());
     }
 
     // ---- 8. 禁用：不接指针、不给手型 ----
