@@ -128,7 +128,7 @@ struct Gallery {
     // 外观设置（第 9 页）
     bool dark = false;
     bool themeDark = false;   // 主题当前真正铺的是哪一套，避免每次 Build 都重铺
-    int backdropKind = 0;     // 0 = Mica，1 = Mica Alt，2 = 关闭
+    int backdropKind = 2;     // 0 = Mica，1 = Mica Alt，2 = 关闭（纯色，Fluent 的窗口壳本色）
     bool acrylicOn = true;
     Control* probeSwitch = nullptr;
 };
@@ -3065,10 +3065,19 @@ void ScrollTo(float y) {
 
 void Paint(const Rect& dirty) {
     g.dl.Reset();
-    // 有 Mica 底就别自己填底色：透明处直接透出烘焙好的壁纸层，
-    // 自己盖一层会把材质白做
+    // Fluent 的窗口壳：导航栏不是一块独立面板，它和窗口底是同一层颜色，一路连过去。
+    // 主内容区是一张压在右下角的卡片，右边和下边故意伸出窗口，所以只看得到左上那个圆角。
+    // 叠了材质（Mica）的时候不填底色，把壁纸层让出来。
     if (g.r.Backdrop() == Renderer::kNoMaterial)
-        g.dl.FillRect(g.client, g.theme.ColorOf("surface.base", kBg));
+        g.dl.FillRect(g.client, g.theme.ColorOf("shell.bg", kBg));
+
+    const float cardX = 220.f;                       // 导航栏宽
+    const float cardY = g.contentTop + 92.f;         // 页头（大标题 + 副标题）留在壳上
+    if (g.client.w > cardX + 40.f && g.client.h > cardY + 40.f) {
+        const Rect card(cardX, cardY, g.client.R() - cardX + 8.f, g.client.B() - cardY + 8.f);
+        g.dl.FillRound(card, 8.f, g.theme.ColorOf("shell.card", kBg));
+        g.dl.StrokeRound(card, 8.f, 1.f, g.theme.ColorOf("shell.card.stroke", kBg));
+    }
 
     // 三层：内容层（裁到内容区，上沿压在页头下面）→ 页头 → 导航。
     // 上沿不裁的话，滚上去的第一行会糊在固定的标题上。

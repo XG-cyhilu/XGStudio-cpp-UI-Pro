@@ -370,7 +370,12 @@ void ApplyFluent2(Theme& theme) {
     theme.SetNumber("suggest.item.height", 32.0, P);
     theme.SetNumber("suggest.gap", 4.0, P);
 
-    theme.SetColor("nav.bg", Color::Hex(0xFFF0F0F0), P);
+    // 窗口壳：导航栏与窗底同色，内容区是压在上面的一张卡片（右/下溢出，只露左上圆角）
+    theme.SetColor("shell.bg", Color::Hex(0xFFF3F3F3), P);
+    theme.SetColor("shell.card", Color::Hex(0xFFF9F9F9), P);
+    theme.SetColor("shell.card.stroke", Color::Hex(0xFFE5E5E5), P);
+
+    theme.SetColor("nav.bg", Color::Hex(0x00000000), P);
     theme.SetColor("nav.item.hover", Color::Hex(0x06000000), P);
     theme.SetColor("nav.item.selected", Color::Hex(0x0A000000), P);
     theme.SetColor("nav.item.fg", Color::Hex(0xFF1B1B1B), P);
@@ -567,6 +572,7 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("tabview.bg.hover", Color::Hex(0x0A000000), P);
     theme.SetColor("tabview.bg.press", Color::Hex(0x06000000), P);
     theme.SetColor("tabview.bg.selected", Color::Hex(0xFFF9F9F9), P);
+    theme.SetColor("tabview.header.bg", Color::Hex(0xFFF3F3F3), P);
     theme.SetColor("tabview.separator", Color::Hex(0x14000000), P);
     theme.SetColor("tabview.close.fg", Color::Hex(0xFF1B1B1B), P);
     theme.SetColor("tabview.close.bg.hover", Color::Hex(0x0A000000), P);
@@ -769,8 +775,13 @@ void ApplyFluent2Dark(Theme& theme) {
     theme.SetColor("suggest.item.hover", Color::Hex(0x14FFFFFF), P);
     theme.SetColor("suggest.fg", Color::Hex(0xFFFFFFFF), P);
 
+    // ---- 窗口壳 ----
+    theme.SetColor("shell.bg", Color::Hex(0xFF202020), P);
+    theme.SetColor("shell.card", Color::Hex(0xFF272727), P);
+    theme.SetColor("shell.card.stroke", Color::Hex(0x0FFFFFFF), P);
+
     // ---- 导航 ----
-    theme.SetColor("nav.bg", Color::Hex(0xFF262626), P);
+    theme.SetColor("nav.bg", Color::Hex(0x00000000), P);
     theme.SetColor("nav.item.hover", Color::Hex(0x08FFFFFF), P);
     theme.SetColor("nav.item.selected", Color::Hex(0x0FFFFFFF), P);
     theme.SetColor("nav.item.fg", Color::Hex(0xFFFFFFFF), P);
@@ -914,6 +925,7 @@ void ApplyFluent2Dark(Theme& theme) {
     theme.SetColor("tabview.bg.hover", Color::Hex(0x0FFFFFFF), P);
     theme.SetColor("tabview.bg.press", Color::Hex(0x08FFFFFF), P);
     theme.SetColor("tabview.bg.selected", Color::Hex(0xFF2D2D2D), P);
+    theme.SetColor("tabview.header.bg", Color::Hex(0xFF202020), P);
     theme.SetColor("tabview.separator", Color::Hex(0x15FFFFFF), P);
     theme.SetColor("tabview.close.fg", Color::Hex(0xFFFFFFFF), P);
     theme.SetColor("tabview.close.bg.hover", Color::Hex(0x0FFFFFFF), P);

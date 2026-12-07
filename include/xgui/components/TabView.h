@@ -110,7 +110,7 @@ private:
     Rect addRect_;
 
     TextSpec spec_;
-    Color fg_, fgSel_, hoverBg_, pressBg_, selBg_, stroke_, sep_, closeFg_, closeHoverBg_, addFg_;
+    Color fg_, fgSel_, hoverBg_, pressBg_, selBg_, headerBg_, stroke_, sep_, closeFg_, closeHoverBg_, addFg_;
     // 尺寸照 WinUI TabViewItem：标签高 32，标签栏上方留 8，字号 12
     float tabH_ = 32.f;
     float headerPad_ = 8.f;

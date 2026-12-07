@@ -189,6 +189,7 @@ void TabView::OnStyleChanged() {
     hoverBg_ = s.ColorOf("tabview.bg.hover", Color::Hex(0x0A000000));
     pressBg_ = s.ColorOf("tabview.bg.press", Color::Hex(0x06000000));
     selBg_ = s.ColorOf("tabview.bg.selected", Color::Hex(0xFFF9F9F9));
+    headerBg_ = s.ColorOf("tabview.header.bg", Color::Hex(0x00000000));
     stroke_ = s.ColorOf("tabview.stroke", Color::Hex(0xFFE5E5E5));
     sep_ = s.ColorOf("tabview.separator", Color::Hex(0x14000000));
     closeFg_ = s.ColorOf("tabview.close.fg", Color::Hex(0xFF1B1B1B));
@@ -450,6 +451,10 @@ void TabView::PaintCore(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
     if (tabsRect_.Empty()) return;
 
     const bool dis = Disabled();
+
+    // 标签栏坐在窗口壳色上（Mica / 壳底），内容区才是卡片：选中标签是卡片色，
+    // 这块底一铺，选中项自然比周围"亮一档"跳出来
+    if (headerBg_.a > 0) dl.FillRect(tabsRect_, headerBg_);
 
     // 底边那条卡边线先画：选中的标签是不透明实底、下沿不圆，会把它正好盖掉
     dl.FillRect(Rect(tabsRect_.x, tabsRect_.B() - 1.f, tabsRect_.w, 1.f), stroke_);
