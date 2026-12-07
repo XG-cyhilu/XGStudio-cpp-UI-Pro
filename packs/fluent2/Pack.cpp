@@ -554,6 +554,24 @@ void ApplyFluent2(Theme& theme) {
     theme.SetColor("pips.dot.hover", Color::Hex(0x66000000), P);
     theme.SetColor("pips.arrow.fg", Color::Hex(0xFF1B1B1B), P);
     theme.SetColor("pips.fg.disabled", Color::Hex(0xFFBDBDBD), P);
+
+    // ---- MenuBar / TabView ----
+    theme.SetColor("menubar.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("menubar.fg.open", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("menubar.bg.hover", Color::Hex(0x0F000000), P);
+    theme.SetColor("menubar.bg.press", Color::Hex(0x17000000), P);
+    theme.SetColor("menubar.bg.open", Color::Hex(0x0F000000), P);
+
+    theme.SetColor("tabview.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("tabview.fg.selected", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("tabview.bg.hover", Color::Hex(0x0F000000), P);
+    theme.SetColor("tabview.bg.press", Color::Hex(0x17000000), P);
+    theme.SetColor("tabview.bg.selected", Color::Hex(0x00000000), P);
+    theme.SetColor("tabview.indicator", Color::Hex(0xFF0F6CBD), P);
+    theme.SetColor("tabview.close.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("tabview.close.bg.hover", Color::Hex(0x14000000), P);
+    theme.SetColor("tabview.add.fg", Color::Hex(0xFF1B1B1B), P);
+    theme.SetColor("tabview.stroke", Color::Hex(0xFFE0E0E0), P);
 }
 
 void ApplyFluent2Dark(Theme& theme) {
@@ -883,6 +901,24 @@ void ApplyFluent2Dark(Theme& theme) {
     theme.SetColor("pips.dot.hover", Color::Hex(0x66FFFFFF), P);
     theme.SetColor("pips.arrow.fg", Color::Hex(0xFFFFFFFF), P);
     theme.SetColor("pips.fg.disabled", Color::Hex(0xFF5C5C5C), P);
+
+    // ---- MenuBar / TabView ----
+    theme.SetColor("menubar.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("menubar.fg.open", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("menubar.bg.hover", Color::Hex(0x17FFFFFF), P);
+    theme.SetColor("menubar.bg.press", Color::Hex(0x0FFFFFFF), P);
+    theme.SetColor("menubar.bg.open", Color::Hex(0x17FFFFFF), P);
+
+    theme.SetColor("tabview.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("tabview.fg.selected", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("tabview.bg.hover", Color::Hex(0x17FFFFFF), P);
+    theme.SetColor("tabview.bg.press", Color::Hex(0x0FFFFFFF), P);
+    theme.SetColor("tabview.bg.selected", Color::Hex(0x00000000), P);
+    theme.SetColor("tabview.indicator", Color::Hex(0xFF60CDFF), P);
+    theme.SetColor("tabview.close.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("tabview.close.bg.hover", Color::Hex(0x14FFFFFF), P);
+    theme.SetColor("tabview.add.fg", Color::Hex(0xFFFFFFFF), P);
+    theme.SetColor("tabview.stroke", Color::Hex(0xFF3D3D3D), P);
 }
 
 

@@ -52,6 +52,9 @@
 #include "xgui/components/SectionPage.h"
 #include "xgui/components/TitleBar.h"
 #include "xgui/components/Paging.h"
+#include "xgui/components/MenuBar.h"
+#include "xgui/components/TabView.h"
+#include "xgui/components/CommandBarFlyout.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -2295,6 +2298,174 @@ void BuildWindowChrome() {
                         L"控件自己只管画和认出点了哪个键。",
                         tbWrap));
 
+    // ---- MenuBar ----
+    auto* mbWrap = new StackPanel();
+    mbWrap->SetGap(10.f);
+    {
+        auto* readout = VText(12.f, 400, true, true);
+        readout->SetText(L"从上面点一条命令，这里会显示你点了什么。");
+
+        auto* mb = new MenuBar();
+        mb->AddItem(L"文件", [readout](Menu& m) {
+            m.AddItem(L"新建标签页", L"Ctrl+T");
+            m.AddItem(L"打开文件…", L"Ctrl+O");
+            m.AddToggle(L"自动保存", true);
+            m.AddSeparator();
+            m.AddItem(L"关闭", L"Ctrl+W");
+            m.SetOnPick([readout](size_t i) {
+                static const wchar_t* k[] = { L"新建标签页", L"打开文件…", L"自动保存", L"关闭" };
+                readout->SetText(std::wstring(L"文件 › ") + (i < 4 ? k[i] : L"?"));
+                readout->Invalidate();
+            });
+        });
+        mb->AddItem(L"编辑", [readout](Menu& m) {
+            m.AddItem(L"撤销", L"Ctrl+Z");
+            m.AddItem(L"重做", L"Ctrl+Y");
+            m.AddSeparator();
+            m.AddItem(L"查找…", L"Ctrl+F");
+            m.SetOnPick([readout](size_t i) {
+                static const wchar_t* k[] = { L"撤销", L"重做", L"查找…" };
+                readout->SetText(std::wstring(L"编辑 › ") + (i < 3 ? k[i] : L"?"));
+                readout->Invalidate();
+            });
+        });
+        mb->AddItem(L"视图", [readout](Menu& m) {
+            m.AddItem(L"放大", L"Ctrl++");
+            m.AddItem(L"缩小", L"Ctrl+-");
+            m.AddItem(L"实际大小", L"Ctrl+0");
+            m.SetOnPick([readout](size_t i) {
+                static const wchar_t* k[] = { L"放大", L"缩小", L"实际大小" };
+                readout->SetText(std::wstring(L"视图 › ") + (i < 3 ? k[i] : L"?"));
+                readout->Invalidate();
+            });
+        });
+
+        mbWrap->AddChild(mb);
+        mbWrap->AddChild(readout);
+
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"菜单开着的时候指针横着移到下一项，菜单直接换过去，不用再点一下。");
+        mbWrap->AddChild(tip);
+    }
+
+    // ---- TabView ----
+    auto* tvWrap = new StackPanel();
+    tvWrap->SetGap(10.f);
+    {
+        auto* tv = new TabView();
+        tv->SetAllowAddTab(true);
+
+        auto makeBody = [](const wchar_t* title, const wchar_t* line) {
+            auto* body = new StackPanel();
+            body->SetPadding(Insets(16.f));
+            body->SetGap(6.f);
+            auto* t = VText(14.f, 600, false, true);
+            t->SetText(title);
+            body->AddChild(t);
+            auto* d = VText(13.f, 400, true, true);
+            d->SetText(line);
+            body->AddChild(d);
+            return body;
+        };
+
+        tv->AddTab(L"文档");
+        tv->SetContent(0, makeBody(L"文档", L"每个标签的内容是随便一棵控件树，未选中的那份被摆成空矩形，不画也不吃点击。"));
+        tv->AddTab(L"设置");
+        tv->SetContent(1, makeBody(L"设置", L"切标签不会重建内容，控件状态（滚动位置、输入到一半的文本）都留着。"));
+        tv->AddTab(L"关于");
+        tv->SetContent(2, makeBody(L"关于", L"标签可以拖着横向换位置，也可以点叉关掉；关到没标签就空着。"));
+        tv->SetSelectedIndex(0);
+
+        tv->SetOnTabCloseRequested([tv](int i) { tv->RemoveTab(i); });
+        tv->SetOnAddTabRequested([tv] {
+            static int n = 0;
+            const int idx = tv->AddTab(L"新标签 " + std::to_wstring(++n));
+            auto* body = new StackPanel();
+            body->SetPadding(Insets(16.f));
+            auto* d = VText(13.f, 400, true, true);
+            d->SetText(L"这是新建出来的标签，内容随便填。");
+            body->AddChild(d);
+            tv->SetContent(idx, body);
+            tv->SetSelectedIndex(idx);
+            // 标签变多了，让父容器把布局重跑一遍
+            tv->InvalidateChildLayout(tv);
+            tv->Arrange(tv->Bounds());
+        });
+
+        auto* tvBox = new Grid();
+        tvBox->SetColumns("1*");
+        tvBox->SetRows("250");
+        tvBox->AddChild(tv);
+        tvBox->SetCell(tv, 0, 0);
+
+        tvWrap->AddChild(tvBox);
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"底部那条强调色是选中的位置；标签多了会横向滚，切到看不见的标签会自动滚进来。");
+        tvWrap->AddChild(tip);
+    }
+
+    // ---- CommandBarFlyout ----
+    auto* cbWrap = new StackPanel();
+    cbWrap->SetGap(12.f);
+    {
+        auto* readout = VText(12.f, 400, true, true);
+        readout->SetText(L"点图标执行命令；点右边的“…”展开被收起来的那些。");
+
+        struct CmdDef { const wchar_t* label; const wchar_t* icon; };
+        static const CmdDef kWide[] = {
+            { L"剪切", L"cut_24_regular" },   { L"复制", L"copy_24_regular" },
+            { L"粘贴", L"clipboard_paste_24_regular" }, { L"分享", L"share_24_regular" },
+            { L"删除", L"delete_24_regular" }, { L"重命名", L"edit_24_regular" },
+        };
+        static const CmdDef kNarrow[] = {
+            { L"剪切", L"cut_24_regular" },   { L"复制", L"copy_24_regular" },
+            { L"粘贴", L"clipboard_paste_24_regular" }, { L"分享", L"share_24_regular" },
+            { L"删除", L"delete_24_regular" }, { L"重命名", L"edit_24_regular" },
+        };
+
+        auto buildBar = [&](const CmdDef* defs, int n, float h) {
+            auto* bar = new CommandBarFlyout();
+            for (int i = 0; i < n; ++i) {
+                uint32_t cp = 0;
+                if (g_hasIcons) g_icons.Glyph(defs[i].icon, &cp);
+                bar->AddCommand(defs[i].label, cp, [readout, defs, i] {
+                    readout->SetText(std::wstring(L"执行了：") + defs[i].label);
+                    readout->Invalidate();
+                });
+            }
+            auto* box = new Grid();
+            box->SetColumns("1*");
+            box->SetRows(std::to_string((int)h));
+            box->AddChild(bar);
+            box->SetCell(bar, 0, 0);
+            return box;
+        };
+
+        cbWrap->AddChild(buildBar(kWide, (int)(sizeof(kWide) / sizeof(kWide[0])), 48.f));
+
+        // 窄的那条：只给 180 宽，后面几条自动收进 "…"
+        auto* narrowBox = new Grid();
+        narrowBox->SetColumns("180");
+        narrowBox->SetRows("48");
+        auto* narrow = new CommandBarFlyout();
+        for (int i = 0; i < (int)(sizeof(kNarrow) / sizeof(kNarrow[0])); ++i) {
+            uint32_t cp = 0;
+            if (g_hasIcons) g_icons.Glyph(kNarrow[i].icon, &cp);
+            narrow->AddCommand(kNarrow[i].label, cp, [readout, i] {
+                readout->SetText(L"窄条执行了第 " + std::to_wstring(i + 1) + L" 条");
+                readout->Invalidate();
+            });
+        }
+        narrowBox->AddChild(narrow);
+        narrowBox->SetCell(narrow, 0, 0);
+        cbWrap->AddChild(narrowBox);
+
+        cbWrap->AddChild(readout);
+        auto* tip = VText(12.f, 400, true, true);
+        tip->SetText(L"上面全宽放得下就全显示；下面只给 180，放不下的收进 “…”，点开是一个 Menu。");
+        cbWrap->AddChild(tip);
+    }
+
     auto* row = new Grid();
     row->SetColumns("1*,1*");
     row->SetGap(16.f, 16.f);
@@ -2304,7 +2475,15 @@ void BuildWindowChrome() {
     row->AddChild(cPips);
     row->SetCell(cPg, 0, 0);
     row->SetCell(cPips, 0, 1);
+    col->AddChild(plate(L"MenuBar · 菜单栏",
+                        L"一排菜单名字，点开是 Menu；开着时横移换菜单。", mbWrap));
+    col->AddChild(plate(L"TabView · 标签页",
+                        L"标签栏 + 内容区，选中项底部强调条；可关、可新建、可拖着重排。", tvWrap));
+
     col->AddChild(row);
+
+    col->AddChild(plate(L"CommandBarFlyout · 命令条",
+                        L"紧凑图标按钮，放不下时尾巴收进 “…”。", cbWrap));
 
     auto* note = VText(12.f, 400, true, true);
     note->SetText(L"窗口壳这套的分工：TitleBar 是纯控件，能在页面上直接摆；"
@@ -2316,7 +2495,8 @@ void BuildWindowChrome() {
     Layout(col, L, 108.f, W);
 }
 
-void BuildLists() {    const float L = g.contentX, W = g.contentW;
+void BuildLists() {
+    const float L = g.contentX, W = g.contentW;
     float y = 108.f;
 
     const float leftW = (std::min)(500.f, (std::max)(320.f, W - 250.f));

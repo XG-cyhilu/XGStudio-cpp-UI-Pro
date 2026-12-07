@@ -22,6 +22,10 @@
 #include "xgui/components/SelectorBar.h"
 #include "xgui/components/TitleBar.h"
 #include "xgui/components/Paging.h"
+#include "xgui/components/MenuBar.h"
+#include "xgui/components/Menu.h"
+#include "xgui/components/TabView.h"
+#include "xgui/components/CommandBarFlyout.h"
 #include "xgui/components/Button.h"
 #include "xgui/components/Text.h"
 
@@ -322,6 +326,80 @@ int wmain() {
         CheckTrue("pips/accepts pointer", pips.AcceptsPointer());
         pips.SetStateBit(ControlState::Disabled, true);
         CheckTrue("pips/disabled rejects", !pips.AcceptsPointer());
+    }
+
+    // ---- 12. MenuBar：项横向排开，谁也别压谁 ----
+    {
+        MenuBar mb;
+        mb.AttachTheme(&theme);
+        mb.AddItem(L"文件", [](Menu& m) { m.AddItem(L"新建"); });
+        mb.AddItem(L"编辑", [](Menu& m) { m.AddItem(L"撤销"); });
+        mb.AddItem(L"视图", [](Menu& m) { m.AddItem(L"放大"); });
+
+        Size s = mb.Measure(Size{ 600.f, 40.f }, &r);
+        mb.Arrange(Rect(0.f, 0.f, s.w, s.h));
+        CheckTrue("mb/items", mb.ItemCount() == 3);
+        CheckTrue("mb/order", mb.ItemRect(1).x >= mb.ItemRect(0).R());
+        CheckTrue("mb/same row", mb.ItemRect(2).y == mb.ItemRect(0).y);
+        CheckTrue("mb/height", mb.ItemRect(0).h <= 32.f + 0.5f);
+        CheckTrue("mb/no overlap", mb.ItemRect(1).x >= mb.ItemRect(0).R() - 0.01f);
+    }
+
+    // ---- 13. TabView：只排选中的那份内容，其余摆成空 ----
+    {
+        TabView tv;
+        tv.AttachTheme(&theme);
+        tv.AddTab(L"一");
+        tv.AddTab(L"二");
+        tv.AddTab(L"三");
+
+        auto* c0 = new Fixed(120.f, 60.f);
+        auto* c1 = new Fixed(120.f, 60.f);
+        tv.SetContent(0, c0);
+        tv.SetContent(1, c1);
+        tv.SetSelectedIndex(0);
+
+        tv.Measure(Size{ 480.f, 300.f }, &r);
+        tv.Arrange(Rect(0.f, 0.f, 480.f, 300.f));
+
+        CheckTrue("tv/tabs", tv.TabCount() == 3);
+        CheckTrue("tv/tab order", tv.TabRect(1).x >= tv.TabRect(0).R());
+        CheckTrue("tv/selected content laid", !c0->Bounds().Empty());
+        CheckTrue("tv/unselected collapsed", c1->Bounds().Empty());
+        CheckTrue("tv/content under tabs",
+                  c0->Bounds().y >= tv.TabRect(0).B() - 0.5f);
+
+        tv.SetSelectedIndex(1);
+        CheckTrue("tv/switch", !c1->Bounds().Empty() && c0->Bounds().Empty());
+
+        tv.RemoveTab(0);
+        CheckTrue("tv/remove", tv.TabCount() == 2 && tv.SelectedIndex() == 0);
+
+        // 关到空也得出得来，不能崩
+        tv.RemoveTab(0);
+        tv.RemoveTab(0);
+        CheckTrue("tv/empty", tv.TabCount() == 0 && tv.SelectedIndex() == -1);
+    }
+
+    // ---- 14. CommandBarFlyout：放不下就收进 "…" ----
+    {
+        CommandBarFlyout cb;
+        cb.AttachTheme(&theme);
+        for (int i = 0; i < 6; ++i) cb.AddCommand(L"命令", 0, nullptr);
+
+        Size s = cb.Measure(Size{ 800.f, 60.f }, &r);
+        // 6 个 40 宽 + 5 个 2 间隙 + 左右各 4 内边距
+        Check("cb/wide w", s.w, 6.f * 40.f + 5.f * 2.f + 8.f);
+
+        cb.Arrange(Rect(0.f, 0.f, 700.f, 48.f));
+        Check("cb/all shown", (float)cb.HiddenCount(), 0.f);
+
+        cb.Arrange(Rect(0.f, 0.f, 180.f, 48.f));
+        // 172 内容宽，去掉 "…" 32 + 2 后能放 3 个
+        Check("cb/hidden", (float)cb.HiddenCount(), 3.f);
+
+        cb.Arrange(Rect(0.f, 0.f, 180.f, 60.f));
+        CheckTrue("cb/button size", std::fabs(cb.Children()[0]->Bounds().w - 40.f) <= 0.5f);
     }
 
     // ---- 8. 禁用：不接指针、不给手型 ----

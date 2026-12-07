@@ -78,6 +78,9 @@ set(XGUI_SOURCES
     # 窗口壳与分页
     src/components/TitleBar.cpp
     src/components/Paging.cpp
+    src/components/MenuBar.cpp
+    src/components/TabView.cpp
+    src/components/CommandBarFlyout.cpp
     # 材质：数据层 + Mica / MicaAlt / Acrylic 各自的输入与烘焙
     src/Materials/Material.cpp
     src/Materials/Mica/Mica.cpp
