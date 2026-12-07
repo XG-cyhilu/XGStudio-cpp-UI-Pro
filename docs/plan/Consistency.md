@@ -29,6 +29,8 @@
 
 - 圆角：控件自己的 `radius_` 走 token，再经 `EffectiveRadius()` 收口（胶囊形要收敛到半高）。
 - 描边：一律 1px，颜色走 `stroke.subtle` 一系；带底边的按钮按下时底边收回 8%。
+  1px 的吸附在 `Renderer::ExecuteCmds` 统一做（`StrokeRound` 按像素中心、
+  线状 `FillRect` 按像素边界、`Line` 吸到 `.5`），控件里不要再各写一遍。
 - 焦点环：`rect_.Inflate(2)` + 2px 单环，颜色 `focusRing`（没有就回落 `text.primary`）。
 - 文字：一律 `detail::CenterY()` 垂直居中，宽度给实测 `TextBounds().w`，别用 `1e6`。
 - 禁用前景：`text.disabled`，缺省 `detail::DisabledForeground(dark)`。
@@ -41,7 +43,7 @@
 | 控件 | 禁用拦截 | 悬停淡入 | 焦点环 | 手型光标 |
 | --- | --- | --- | --- | --- |
 | Button / ToggleButton / RepeatButton | 有 | 有 | 有 | 有 |
-| DropDownButton / SplitButton / ToggleSplitButton | 有 | 部分（两段各自硬切） | 有 | 有 |
+| DropDownButton / SplitButton / ToggleSplitButton | 有 | 有（2026-12-07 补，两段交叉淡变） | 有 | 有 |
 | AppBarButton 系列 | 有 | 有 | 有 | 有 |
 | Checkbox / Radio / Switch | 有 | 有 | 有 | 有 |
 | Input / NumberBox / 各 Picker / ComboBox | 有 | 有 | 有 | 有 |
@@ -52,14 +54,12 @@
 | Expander | 有（2026-12-07 补） | 有（2026-12-07 补） | 有（2026-12-07 补） | 有 |
 | BreadcrumbBar | 有（2026-12-07 补） | 有（2026-12-07 补） | 有（2026-12-07 补） | 有 |
 | SelectorBar | 有（2026-12-07 补） | 有（2026-12-07 补） | 有（2026-12-07 补） | 有 |
-| Menu / MenuFlyout 项 | 有 | 硬切 | 由宿主给 | 有 |
+| Menu / MenuFlyout 项 | 有 | 有（2026-12-07 补，整块淡入 / 换项瞬切） | 由宿主给 | 有 |
 | VirtualList / VirtualStack 行 | 有 | 硬切 | — | 有 |
 | ScrollView 滚动条 | — | 有 | — | 有 |
 
 ## 4. 还没做
 
-- SplitButton 两个分段的悬停还是布尔切换，要做成"每段一条连续量"才顺。
-- Menu 与列表行的悬停是硬切。行高亮在 Windows 上本来就接近瞬切，优先级低。
-- 1px 描边的设备像素吸附只有 SplitButton 的分隔线做了，其余控件在 125% 缩放下会糊成 1.5px 灰线。
-  要做得在 `Renderer::ExecuteCmds` 统一吸附，别在控件里各写一遍。
+- VirtualList / VirtualStack 的行悬停还是硬切（12,000 行的列表里逐行挂 Motion 不划算，
+  要做的话按"当前指针那一行单独一条 Motion"做）。行高亮在 Windows 上本来就接近瞬切，优先级低。
 - 无障碍只有元数据，`name` 大多没填，UIA Provider 也没接。

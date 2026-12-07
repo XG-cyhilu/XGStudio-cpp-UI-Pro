@@ -203,7 +203,23 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
         case Op::FillRect: {
             ID2D1SolidColorBrush* b = Brush(k.color);
             if (!b) break;
-            dc_->FillRectangle(D2D1::RectF(k.f[0], k.f[1], k.f[0] + k.f[2], k.f[1] + k.f[3]), b);
+            float x0 = k.f[0], y0 = k.f[1];
+            float x1 = k.f[0] + k.f[2], y1 = k.f[1] + k.f[3];
+            const float sc = Scale() > 0.f ? Scale() : 1.f;
+            // 线状的填充（分隔线、进度条、底边）吸到设备像素边界。
+            // 1px 的条正好跨在半像素上时会被摊成两条半透明边，看着比实际粗一档、还发灰。
+            // 只碰"有一边很薄"的矩形，普通色块不做吸附，免得整体位移半像素。
+            const float minSide = (std::min)(k.f[2], k.f[3]);
+            if (minSide > 0.f && minSide <= 1.5f) {
+                x0 = std::round(x0 * sc) / sc;
+                x1 = std::round(x1 * sc) / sc;
+                y0 = std::round(y0 * sc) / sc;
+                y1 = std::round(y1 * sc) / sc;
+                const float px = 1.f / sc;
+                if (x1 - x0 < px) x1 = x0 + px;
+                if (y1 - y0 < px) y1 = y0 + px;
+            }
+            dc_->FillRectangle(D2D1::RectF(x0, y0, x1, y1), b);
             break;
         }
         case Op::FillRound: {
@@ -263,8 +279,20 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
         case Op::Line: {
             ID2D1SolidColorBrush* b = Brush(k.color);
             if (!b) break;
-            dc_->DrawLine(D2D1::Point2F(k.f[0], k.f[1]), D2D1::Point2F(k.f[2], k.f[3]), b,
-                          k.f[4] > 0.f ? k.f[4] : 1.f);
+            const float sw = k.f[4] > 0.f ? k.f[4] : 1.f;
+            const float sc = Scale() > 0.f ? Scale() : 1.f;
+            float x0 = k.f[0], y0 = k.f[1], x1 = k.f[2], y1 = k.f[3];
+            // 细线吸到像素中心：chevron 折线、分隔线、图表线都是 1px，
+            // 端点落在任意坐标上就会被抗锯齿摊成两像素灰带。
+            // 端点都吸到 .5，横线/竖线的中心正好压在像素中心；
+            // 斜线最多整体偏半像素，比糊成两像素好。
+            if (sw * sc <= 1.5f) {
+                x0 = SnapEdge(x0, sc, true);
+                y0 = SnapEdge(y0, sc, true);
+                x1 = SnapEdge(x1, sc, true);
+                y1 = SnapEdge(y1, sc, true);
+            }
+            dc_->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1), b, sw);
             break;
         }
         case Op::Underline: {

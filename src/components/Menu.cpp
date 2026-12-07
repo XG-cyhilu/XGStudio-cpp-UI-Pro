@@ -213,7 +213,11 @@ void Menu::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
         Rect row(rect_.x + padH_, top, rect_.w - padH_ * 2.f, rowH_);
         bool hot = (int)i == hot_ || (int)i == active_;
         if (hot && it.enabled) {
-            dl.FillRound(row, (std::max)(2.f, radius_ - 2.f), itemHover_);
+            // 菜单是浮层，整张菜单的悬停淡入跟着 HoverT 走；
+            // 项与项之间还是立刻跟手，换项要跟得上指针
+            const float hovT = HoverT() > 0.01f ? HoverT() : 1.f;
+            dl.FillRound(row, (std::max)(2.f, radius_ - 2.f),
+                         itemHover_.WithAlpha(itemHover_.a * hovT));
         }
 
         float x = row.x + rowPadX_;

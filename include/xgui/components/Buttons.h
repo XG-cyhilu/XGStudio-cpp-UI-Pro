@@ -98,7 +98,7 @@ protected:
     void PaintParts(Renderer& renderer, DrawList& dl);
     Rect MainRect() const;
     Rect DropRect() const;
-    virtual Color DropBg(bool hov, bool prs) const;
+    virtual Color DropBgT(float hovT, float prsT) const;
 
     std::wstring text_;
     uint32_t glyph_ = 0, arrow_ = 0;
@@ -114,6 +114,9 @@ protected:
     float radius_ = 4.f, padH_ = 12.f, minH_ = 32.f, gap_ = 8.f, iconSize_ = 16.f;
     float dropW_ = 32.f, arrowSize_ = 12.f;
     Motion dropM_;   // 下拉段展开程度，箭头翻角用
+    // 指针在主段和下拉段之间的横向"重心"：0 全在主段、1 全在下拉段。
+    // 用它把整体的 HoverT 摊到两段上，指针挪过去时是交叉淡变，不是一块先灭一块再亮。
+    Motion dropMix_;
     std::wstring iconFileRegular_, iconFileFilled_;
 };
 
@@ -129,7 +132,7 @@ public:
     void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) override;
 
 protected:
-    Color DropBg(bool hov, bool prs) const override;
+    Color DropBgT(float hovT, float prsT) const override;
 
 private:
     uint32_t check_ = 0;

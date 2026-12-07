@@ -176,8 +176,8 @@ Rect SplitButton::DropRect() const {
     return Rect(rect_.R() - dropW_, rect_.y, dropW_, rect_.h);
 }
 
-Color SplitButton::DropBg(bool hov, bool prs) const {
-    return prs ? bgDropPressed_ : (hov ? bgDropHover_ : bgDropRest_);
+Color SplitButton::DropBgT(float hovT, float prsT) const {
+    return Blend(bgDropRest_, bgDropHover_, bgDropPressed_, hovT, prsT);
 }
 
 void SplitButton::OnPointerDown(const Point& p) {
@@ -250,25 +250,27 @@ Size SplitButton::Measure(const Size& available, Renderer* renderer) {
 void SplitButton::PaintParts(Renderer& renderer, DrawList& dl) {
     if (rect_.Empty()) return;
     bool dis = HasState(ControlState::Disabled);
-    bool hov = HasState(ControlState::Hovered);
-    bool prs = HasState(ControlState::Pressed);
     bool foc = HasState(ControlState::Focused) && FocusVisible();
 
-    // 两段各自响应：指针压在下拉段时主段不该跟着亮
-    const bool hovDrop = hov && hoverDrop_;
-    const bool hovMain = hov && !hoverDrop_;
-    const bool prsDrop = prs && downInDrop_;
-    const bool prsMain = prs && !downInDrop_;
+    // 两段各自响应：指针压在下拉段时主段不该跟着亮。
+    // 吸附的"在哪一段"也走连续量，指针横着挪过去时是交叉淡变。
+    const float hovT = HoverT();
+    const float prsT = PressT();
+    const float mix = dropMix_.Value();
+    const float hovMainT = hovT * (1.f - mix);
+    const float hovDropT = hovT * mix;
+    const float prsMainT = prsT * (1.f - mix);
+    const float prsDropT = prsT * mix;
 
     Color fg = dis ? fgDisabled_ : fg_;
-    Color stroke = dis ? strokeDisabled_ : ((hov || prs) ? strokeHover_ : stroke_);
+    Color stroke = dis ? strokeDisabled_ : stroke_.Mix(strokeHover_, hovT);
     float r = EffectiveRadius(radius_, rect_.w, rect_.h);
 
     // 整块底（圆角），再单独盖下拉段，避免接缝处出现直角
-    Color mainBg = dis ? bgDisabled_ : (prsMain ? bgPressed_ : (hovMain ? bgHover_ : bgRest_));
+    Color mainBg = dis ? bgDisabled_ : Blend(bgRest_, bgHover_, bgPressed_, hovMainT, prsMainT);
     dl.FillRound(rect_, r, mainBg);
     Rect dr = DropRect();
-    Color dbg = dis ? bgDisabled_ : DropBg(hovDrop || prsDrop, prsDrop);
+    Color dbg = dis ? bgDisabled_ : DropBgT(hovDropT, prsDropT);
     // 下拉段是叠在整块底上的第二层，半透明色会被叠两次（比主段深一档），
     // 先把它压平到主段底色再画
     if (dbg.a < 0.999f && mainBg.a >= 0.999f) {
@@ -339,7 +341,13 @@ void SplitButton::SetExpanded(bool on) {
     Invalidate();
 }
 
-bool SplitButton::Tick(float dt) { return dropM_.Tick(dt); }
+bool SplitButton::Tick(float dt) {
+    // 指针在两段之间的横向重心：离开控件时收回主段，免得下次进来还亮着下拉段
+    dropMix_.Set(HasState(ControlState::Hovered) && hoverDrop_ ? 1.f : 0.f, 0.09f,
+                 curves::decelerateMid);
+    const bool mixMoved = dropMix_.Tick(dt);
+    return dropM_.Tick(dt) || mixMoved;
+}
 
 void SplitButton::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&) {
     PaintParts(renderer, dl);
@@ -368,15 +376,14 @@ ToggleSplitButton::ToggleSplitButton() : SplitButton() {
     A11y().role = "checkbox";
 }
 
-Color ToggleSplitButton::DropBg(bool hov, bool prs) const {
+Color ToggleSplitButton::DropBgT(float hovT, float prsT) const {
     if (Toggled()) {
         // 选中静态态下拉段和主段本就同底，返回全透明让它别叠第二层（叠了会深一档）；
-        // hover / press 才回头叠一层半透明做反馈
-        if (prs) return Color::Hex(0x2E0F6CBD);
-        if (hov) return Color::Hex(0x1C0F6CBD);
-        return Color(0.f, 0.f, 0.f, 0.f);
+        // hover / press 才回头叠一层半透明做反馈——这里也走连续量，进出不硬切
+        return Blend(Color(0.f, 0.f, 0.f, 0.f), Color::Hex(0x1C0F6CBD), Color::Hex(0x2E0F6CBD),
+                     hovT, prsT);
     }
-    return SplitButton::DropBg(hov, prs);
+    return SplitButton::DropBgT(hovT, prsT);
 }
 
 void ToggleSplitButton::OnActivate() {
