@@ -6,7 +6,6 @@
 #include "xgui/Shapes.h"
 
 #include "Support.h"
-
 namespace xgui {
 
 Nav::Nav() : Control("nav") {
@@ -34,10 +33,13 @@ int Nav::IndexAt(const Point& p) const {
     return idx < 0 || idx >= (int)items_.size() ? -1 : idx;
 }
 
-void Nav::OnPointerDown(const Point& p) { pressed_ = IndexAt(p); }
+void Nav::OnPointerDown(const Point& p) {
+    if (Disabled()) return;
+    pressed_ = IndexAt(p);
+}
 
 void Nav::OnPointerMove(const Point& p) {
-    int idx = IndexAt(p);
+    int idx = Disabled() ? -1 : IndexAt(p);
     if (idx != hot_) {
         hot_ = idx;
         Invalidate();
@@ -45,6 +47,7 @@ void Nav::OnPointerMove(const Point& p) {
 }
 
 void Nav::OnActivate() {
+    if (Disabled()) return;
     if (pressed_ < 0 || pressed_ >= (int)items_.size()) return;
     int idx = pressed_;
     if (idx != selected_) {
@@ -68,6 +71,8 @@ void Nav::OnStyleChanged() {
     itemTextSel_ = s.ColorOf("nav.item.fg.selected", Color::Hex(0xFF1B1B1B));
     accent_ = s.ColorOf("nav.accent", Color::Hex(0xFF0F6CBD));
     barColor_ = s.ColorOf("nav.bar", accent_);
+    disabledColor_ = s.ColorOf("text.disabled", detail::DisabledForeground(GetTheme() && GetTheme()->Dark()));
+    focusRing_ = s.ColorOf("focusRing", accent_);
     padX_ = s.Number("nav.padX", padX_);
     padY_ = s.Number("nav.padY", padY_);
     itemH_ = s.Number("nav.item.height", itemH_);
@@ -94,6 +99,10 @@ void Nav::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     iconSpec.size = iconSize_;
     iconSpec.align = 1;
 
+    const bool dis = Disabled();
+    // 悬停底色跟着"鼠标在不在控件里"淡入淡出；行与行之间还是立刻跟手
+    const float hovT = HoverT();
+
     for (size_t i = 0; i < items_.size(); ++i) {
         float y = rect_.y + padY_ + (float)i * itemH_;
         Rect row(rect_.x + padX_, y, rect_.w - padX_ * 2.f, itemH_ - 2.f);
@@ -104,25 +113,29 @@ void Nav::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
             dl.FillRound(row, radius_, itemSelected_);
             // 选中竖条：左侧短竖线，上下各留 6
             dl.FillRound(Rect(row.x, row.y + 6.f, barW_, row.h - 12.f), barW_ * 0.5f, barColor_);
-        } else if (hovered) {
-            dl.FillRound(row, radius_, itemHover_);
+        } else if (!dis && hovered && hovT > 0.01f) {
+            dl.FillRound(row, radius_, itemHover_.WithAlpha(itemHover_.a * hovT));
         }
 
+        const Color fg = dis ? disabledColor_ : (sel ? itemTextSel_ : itemText_);
         float x = row.x + 10.f;
         if (items_[i].glyph) {
             std::wstring ch(1, (wchar_t)items_[i].glyph);
             uint32_t gh = renderer.AddText(ch, iconSpec, iconSpec.size);
             Rect gb = renderer.TextBounds(gh);
-            dl.Text(gh, Rect(x, detail::CenterY(row, gb.h), iconSize_, gb.h),
-                    sel ? itemTextSel_ : itemText_);
+            dl.Text(gh, Rect(x, detail::CenterY(row, gb.h), iconSize_, gb.h), fg);
             x += iconSize_ + gap_;
         }
 
         TextSpec ts = spec_;
         uint32_t th = renderer.AddText(items_[i].text, ts, row.w);
         Rect tb = renderer.TextBounds(th);
-        dl.Text(th, Rect(x, detail::CenterY(row, tb.h), tb.w + 1.f, tb.h),
-                sel ? itemTextSel_ : itemText_);
+        dl.Text(th, Rect(x, detail::CenterY(row, tb.h), tb.w + 1.f, tb.h), fg);
+
+        // 键盘导航进来时，焦点落在"当前选中行"上，环只包这一行
+        if (sel && HasState(ControlState::Focused) && FocusVisible()) {
+            dl.StrokeRound(row.Inflate(1.f), radius_ + 1.f, 2.f, focusRing_);
+        }
     }
 }
 

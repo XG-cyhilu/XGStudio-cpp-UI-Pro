@@ -6,12 +6,19 @@
 #pragma once
 
 #include "xgui/Renderer.h"
+#include "xgui/Style.h"
 #include "xgui/Types.h"
 
 #include <string>
 
 namespace xgui {
 namespace detail {
+
+// 禁用态的前景：浅色下是 26% 黑，深色下不能用同一个灰——
+// #BDBDBD 在 #202020 上亮得像正常文字，"禁用"读不出来。
+inline Color DisabledForeground(bool dark) {
+    return Color::Hex(dark ? 0xFF6E6E6E : 0xFFBDBDBD);
+}
 
 inline Rect CenterIn(const Rect& box, const Size& s) {
     return Rect(box.x + (box.w - s.w) * 0.5f, box.y + (box.h - s.h) * 0.5f, s.w, s.h);

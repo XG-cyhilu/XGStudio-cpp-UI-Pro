@@ -45,9 +45,16 @@ void Tag::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) {
     if (rect_.Empty()) return;
 
     bool sel = HasState(ControlState::Selected);
-    bool hov = HasState(ControlState::Hovered);
-    Color bg = sel ? bgSelected_ : (hov ? bgHover_ : bg_);
-    Color fg = sel ? fgOnSelected_ : fg_;
+    // 悬停底色跟着光标进出淡入淡出，和按钮家族一个手感
+    const float hovT = HoverT();
+    Color bg = bg_;
+    if (sel) {
+        bg = bgSelected_;
+    } else if (hovT > 0.01f) {
+        bg = bg_.Mix(bgHover_, hovT);
+    }
+    Color fg = HasState(ControlState::Disabled) ? detail::DisabledForeground(GetTheme() && GetTheme()->Dark())
+                                               : (sel ? fgOnSelected_ : fg_);
 
     float radius = EffectiveRadius(radius_, rect_.w, rect_.h);
     dl.FillRound(rect_, radius, bg);

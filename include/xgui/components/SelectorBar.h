@@ -52,7 +52,7 @@ public:
     Rect PillRect() const { return Rect(pillX_, rect_.y + (rect_.h - 28.f) * 0.5f, pillW_, 28.f); }
 
     bool Interactive() const override { return true; }
-    int CursorKind() const override { return hover_ >= 0 ? 1 : 0; }
+    int CursorKind() const override { return (!Disabled() && hover_ >= 0) ? 1 : 0; }
     void OnPointerDown(const Point& p) override;
     void OnPointerUp(const Point& p) override;
     void OnPointerMove(const Point& p) override;
@@ -85,6 +85,8 @@ private:
     Color pillColor_;
     Color hoverColor_;
     Color lineColor_;
+    Color disabledColor_;
+    Color focusRing_;
 
     bool equal_ = false;
     std::function<void(int)> onSelect_;

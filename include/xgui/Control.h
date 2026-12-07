@@ -92,6 +92,13 @@ public:
     void SetState(uint32_t bits);
     void SetStateBit(ControlState s, bool on);
 
+    // 禁用：不吃指针、不吃键盘激活。视觉降级由各控件自己挑颜色，
+    // 这里只给判定，免得每个控件各写一遍 HasState(Disabled)。
+    bool Disabled() const { return HasState(ControlState::Disabled); }
+    // 能不能接指针：可交互且没被禁用。宿主命中时用它过滤，
+    // 比每个控件在自己的 OnPointerDown 里各写一行靠谱。
+    bool AcceptsPointer() const { return Interactive() && !Disabled(); }
+
     // 焦点框只在键盘导航（Tab）时出现。鼠标点进来不该糊一圈黑框 —— 这是 Fluent 的输入模态规则。
     void SetFocusVisible(bool on) { focusVisible_ = on; }
     bool FocusVisible() const { return focusVisible_; }
@@ -154,6 +161,10 @@ public:
 
     // ---- 绘制 ----
     virtual void Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style) = 0;
+
+    // 焦点环：只在"键盘请进来的焦点"上画（Fluent 的输入模态规则），
+    // 贴边外扩 2、2px 单环。颜色由调用方按 token 给，基类不掺设计语言值。
+    void DrawFocusRing(DrawList& dl, float radius, const Color& color) const;
 
     // ---- 交互 ----
     // 参与命中测试的控件返回 true；纯展示组件（Text/Divider）保持 false。

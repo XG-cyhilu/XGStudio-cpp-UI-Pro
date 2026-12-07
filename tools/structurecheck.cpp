@@ -20,6 +20,8 @@
 #include "xgui/components/Expander.h"
 #include "xgui/components/BreadcrumbBar.h"
 #include "xgui/components/SelectorBar.h"
+#include "xgui/components/Button.h"
+#include "xgui/components/Text.h"
 
 #include <cmath>
 #include <cstdio>
@@ -220,6 +222,23 @@ int wmain() {
         Check("sb/equal w0", sb.ItemRect(0).w, sb.ItemRect(1).w);
         Check("sb/equal w2", sb.ItemRect(2).w, sb.ItemRect(1).w);
         Check("sb/equal packed", sb.ItemRect(1).x, sb.ItemRect(0).R() + 2.f);
+    }
+
+    // ---- 8. 禁用：不接指针、不给手型 ----
+    {
+        auto* btn = new Button();
+        btn->SetText(L"确定");
+        CheckTrue("disabled off -> accepts pointer", btn->AcceptsPointer());
+        CheckTrue("disabled off -> interactive", btn->Interactive());
+        btn->SetStateBit(ControlState::Disabled, true);
+        CheckTrue("disabled on -> rejects pointer", !btn->AcceptsPointer());
+        CheckTrue("disabled on -> Disabled()", btn->Disabled());
+
+        // 文字类控件本来就不接指针，禁不禁用都不接
+        auto* txt = new Text();
+        CheckTrue("text never accepts pointer", !txt->AcceptsPointer());
+        delete btn;
+        delete txt;
     }
 
     // ---- 出图：三个控件并排画一帧，肉眼复核 ----

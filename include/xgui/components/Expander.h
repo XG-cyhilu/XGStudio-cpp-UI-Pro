@@ -47,7 +47,7 @@ public:
     // 命中只在 header 那一行：内容区各自管自己，折叠时整块不吃点击
     Rect HitBounds() const override { return headerRect_; }
     bool Interactive() const override { return true; }
-    int CursorKind() const override { return 1; }
+    int CursorKind() const override { return Disabled() ? 0 : 1; }
 
     void OnPointerDown(const Point& p) override;
     void OnPointerUp(const Point& p) override;
@@ -72,6 +72,8 @@ private:
     Color hoverColor_;
     Color textColor_;
     Color chevronColor_;
+    Color disabledColor_;
+    Color focusRing_;
     float radius_ = 6.f;
     bool hovered_ = false;
     bool pressed_ = false;

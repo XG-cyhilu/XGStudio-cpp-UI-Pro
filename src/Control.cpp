@@ -29,6 +29,14 @@ Control::Control(const char* name) : name_(Lower(name ? name : "")) {
     a11y_.role = name_;
 }
 
+void Control::DrawFocusRing(DrawList& dl, float radius, const Color& color) const {
+    if (!HasState(ControlState::Focused) || !FocusVisible()) return;
+    if (rect_.Empty() || color.a <= 0.f) return;
+    // 外扩 2、线宽 2：贴边画会和控件自己的描边糊成一条粗线，
+    // Fluent 的焦点环本来就是"框外面再套一圈"。
+    dl.StrokeRound(rect_.Inflate(2.f), radius + 2.f, 2.f, color);
+}
+
 Control::~Control() {
     // 从父节点的子表里摘掉，避免悬挂指针
     if (parent_) parent_->RemoveChild(this);

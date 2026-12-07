@@ -5,6 +5,8 @@
 
 #include "xgui/Theme.h"
 
+#include "Support.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -53,6 +55,8 @@ void BreadcrumbBar::OnStyleChanged() {
     dimColor_ = s.ColorOf("text.secondary", Color::Hex(dark ? 0xFFB0B0B0 : 0xFF5C5C5C));
     hoverColor_ = s.ColorOf("surface.subtle", Color::Hex(dark ? 0xFF323232 : 0xFFF5F5F5));
     sepColor_ = s.ColorOf("text.secondary", Color::Hex(dark ? 0xFF9A9A9A : 0xFF616161));
+    disabledColor_ = s.ColorOf("text.disabled", detail::DisabledForeground(dark));
+    focusRing_ = s.ColorOf("focusRing", s.ColorOf("text.primary", Color::Hex(dark ? 0xFFFFFFFF : 0xFF1B1B1F)));
     itemSpec_.size = s.Number("font.size", itemSpec_.size);
     lastSpec_.size = itemSpec_.size;
     sepSpec_.size = itemSpec_.size - 1.f;
@@ -153,20 +157,23 @@ void BreadcrumbBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&
     (void)style;
     if (rect_.Empty() || items_.empty()) return;
 
+    const bool dis = Disabled();
+    // 悬停底跟着鼠标进出的连续量淡入淡出，切项时才是硬切（项与项之间本来就该立刻跟手）
+    const float hovT = HoverT();
     const int n = (int)items_.size();
     for (size_t k = 0; k < itemRect_.size(); ++k) {
         const int i = itemIndex_[k];
         const Rect& rc = itemRect_[k];
         const bool last = (i + 1 == n);
 
-        if (!last && hover_ == i) {
-            dl.FillRound(rc, 4.f, hoverColor_);
+        if (!dis && !last && hover_ == i && hovT > 0.01f) {
+            dl.FillRound(rc, 4.f, hoverColor_.WithAlpha(hoverColor_.a * hovT));
         }
         const TextSpec& sp = last ? lastSpec_ : itemSpec_;
         const uint32_t h = renderer.AddText(items_[(size_t)i], sp, rc.w - padH_ * 2.f);
         const Rect b = renderer.TextBounds(h);
         dl.Text(h, Rect(rc.x + padH_, rc.y + (rc.h - b.h) * 0.5f, rc.w - padH_ * 2.f, b.h),
-                last ? textColor_ : dimColor_);
+                dis ? disabledColor_ : (last ? textColor_ : dimColor_));
 
         // 分隔符画在"这一项右边、下一项左边"的缝里
         if (k + 1 < itemRect_.size()) {
@@ -174,7 +181,7 @@ void BreadcrumbBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&
             const uint32_t sh = renderer.AddText(kSep, sepSpec_, kSepW);
             const Rect sb = renderer.TextBounds(sh);
             dl.Text(sh, Rect(sx - kSepW * 0.5f, rc.y + (rc.h - sb.h) * 0.5f, kSepW, sb.h),
-                    sepColor_);
+                    dis ? disabledColor_ : sepColor_);
         }
     }
 
@@ -185,18 +192,21 @@ void BreadcrumbBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot&
             const uint32_t sh = renderer.AddText(kSep, sepSpec_, kSepW);
             const Rect sb = renderer.TextBounds(sh);
             dl.Text(sh, Rect(sx - kSepW * 0.5f, dotsRect_.y + (dotsRect_.h - sb.h) * 0.5f, kSepW, sb.h),
-                    sepColor_);
+                    dis ? disabledColor_ : sepColor_);
         }
         const uint32_t h = renderer.AddText(L"\u2026", itemSpec_, dotsRect_.w);
         const Rect b = renderer.TextBounds(h);
         // 省略号按格居中，不然会贴在左边
         dl.Text(h, Rect(dotsRect_.x + (dotsRect_.w - b.w) * 0.5f,
                         dotsRect_.y + (dotsRect_.h - b.h) * 0.5f, b.w, b.h),
-                dimColor_);
+                dis ? disabledColor_ : dimColor_);
     }
+
+    DrawFocusRing(dl, 4.f, focusRing_);
 }
 
 void BreadcrumbBar::OnPointerDown(const Point& p) {
+    if (Disabled()) return;
     pressed_ = -1;
     const int n = (int)items_.size();
     for (size_t k = 0; k < itemRect_.size(); ++k) {
@@ -212,7 +222,7 @@ void BreadcrumbBar::OnPointerUp(const Point& p) {
     const int was = pressed_;
     pressed_ = -1;
     SetStateBit(ControlState::Pressed, false);
-    if (was < 0) return;
+    if (was < 0 || Disabled()) return;
     for (size_t k = 0; k < itemRect_.size(); ++k) {
         if (itemRect_[k].Contains(p) && itemIndex_[k] == was) {
             if (onClick_) onClick_(was);
@@ -225,10 +235,12 @@ void BreadcrumbBar::OnPointerUp(const Point& p) {
 void BreadcrumbBar::OnPointerMove(const Point& p) {
     int hov = -1;
     const int n = (int)items_.size();
-    for (size_t k = 0; k < itemRect_.size(); ++k) {
-        if (itemRect_[k].Contains(p) && itemIndex_[k] + 1 != n) {
-            hov = itemIndex_[k];
-            break;
+    if (!Disabled()) {
+        for (size_t k = 0; k < itemRect_.size(); ++k) {
+            if (itemRect_[k].Contains(p) && itemIndex_[k] + 1 != n) {
+                hov = itemIndex_[k];
+                break;
+            }
         }
     }
     if (hov != hover_) {

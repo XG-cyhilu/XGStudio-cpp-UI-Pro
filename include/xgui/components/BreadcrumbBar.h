@@ -46,7 +46,7 @@ public:
     float TotalWidth() const { return totalW_; }
 
     bool Interactive() const override { return true; }
-    int CursorKind() const override { return hover_ >= 0 ? 1 : 0; }
+    int CursorKind() const override { return (!Disabled() && hover_ >= 0) ? 1 : 0; }
     void OnPointerDown(const Point& p) override;
     void OnPointerUp(const Point& p) override;
     void OnPointerMove(const Point& p) override;
@@ -77,6 +77,8 @@ private:
     Color dimColor_;
     Color hoverColor_;
     Color sepColor_;
+    Color disabledColor_;
+    Color focusRing_;
 
     int hover_ = -1;
     int pressed_ = -1;

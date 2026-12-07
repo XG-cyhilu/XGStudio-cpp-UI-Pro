@@ -2687,6 +2687,9 @@ Control* HitAt(const Point& p) {
     Control* best = nullptr;
     for (Control* c : g.all) {
         if (!c->HitBounds().Contains(p)) continue;
+        // 禁用的控件不接指针：不给 hover、不给按下、光标也退回箭头。
+        // 放在命中这一层统一挡，比每个控件自己判靠谱。
+        if (c->Disabled()) continue;
         if (c->Interactive() || dynamic_cast<Tag*>(c)) best = c;
     }
     return best;
@@ -2727,7 +2730,7 @@ void SetFocus(Control* c, bool viaKeyboard = false) {
 
 void MoveFocus(bool backward) {
     std::vector<Control*> items;
-    for (Control* c : g.all) if (c->Interactive()) items.push_back(c);
+    for (Control* c : g.all) if (c->AcceptsPointer()) items.push_back(c);
     if (items.empty()) return;
     int cur = -1;
     for (size_t i = 0; i < items.size(); ++i) if (items[i] == g.focused) cur = (int)i;

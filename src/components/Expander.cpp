@@ -5,6 +5,8 @@
 
 #include "xgui/Theme.h"
 
+#include "Support.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -57,6 +59,8 @@ void Expander::OnStyleChanged() {
     hoverColor_ = s.ColorOf("surface.subtle", Color::Hex(dark ? 0xFF323232 : 0xFFF5F5F5));
     textColor_ = s.ColorOf("text.primary", Color::Hex(dark ? 0xFFFFFFFF : 0xFF1B1B1F));
     chevronColor_ = s.ColorOf("text.secondary", Color::Hex(dark ? 0xFFB0B0B0 : 0xFF5C5C5C));
+    disabledColor_ = s.ColorOf("text.disabled", detail::DisabledForeground(dark));
+    focusRing_ = s.ColorOf("focusRing", textColor_);
     radius_ = s.Number("radius", radius_);
     titleSpec_.size = s.Number("title.size", titleSpec_.size);
 }
@@ -89,10 +93,15 @@ void Expander::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
     dl.FillRound(rect_, radius_, cardColor_);
 
     const float headH = headerH_;
-    if (hovered_ || pressed_) {
-        // hover 只染 header 那一块；圆角用同一个半径，视觉上就是"标题行发亮"
-        dl.FillRound(Rect(rect_.x, rect_.y, rect_.w, headH), radius_,
-                     pressed_ ? hoverColor_.Mix(strokeColor_, 0.35f) : hoverColor_);
+    const bool dis = Disabled();
+    // header 的悬停/按下走基类的连续量：鼠标扫过时是一层浮上来的浅底，不是硬切
+    const float hovT = HoverT();
+    const float prsT = PressT();
+    if (!dis && hovT > 0.01f) {
+        Color fill = hoverColor_.WithAlpha(hoverColor_.a * hovT);
+        if (prsT > 0.01f) fill = fill.Mix(strokeColor_, 0.35f * prsT);
+        // 圆角用同一个半径，视觉上就是"标题行发亮"
+        dl.FillRound(Rect(rect_.x, rect_.y, rect_.w, headH), radius_, fill);
     }
     dl.StrokeRound(rect_, radius_, 1.f, strokeColor_);
 
@@ -101,7 +110,8 @@ void Expander::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
     if (!header_.empty() && titleW > 0.f && rect_.h > 0.f) {
         const uint32_t h = renderer.AddText(header_, titleSpec_, titleW);
         const Rect b = renderer.TextBounds(h);
-        dl.Text(h, Rect(rect_.x + kTitleX, rect_.y + (headH - b.h) * 0.5f, titleW, b.h), textColor_);
+        dl.Text(h, Rect(rect_.x + kTitleX, rect_.y + (headH - b.h) * 0.5f, titleW, b.h),
+                dis ? disabledColor_ : textColor_);
     }
 
     // chevron：折叠指右（-90°），展开指下（0°）
@@ -109,9 +119,10 @@ void Expander::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
         const float cx = rect_.R() - kChevronRight;
         const float cy = rect_.y + headH * 0.5f;
         const float ang = -90.f * (1.f - progress_);
+        const Color cc = dis ? disabledColor_ : chevronColor_;
         dl.PushRotate(ang, Point(cx, cy));
-        dl.Line(Point(cx - 4.5f, cy - 2.4f), Point(cx, cy + 2.2f), 1.4f, chevronColor_);
-        dl.Line(Point(cx, cy + 2.2f), Point(cx + 4.5f, cy - 2.4f), 1.4f, chevronColor_);
+        dl.Line(Point(cx - 4.5f, cy - 2.4f), Point(cx, cy + 2.2f), 1.4f, cc);
+        dl.Line(Point(cx, cy + 2.2f), Point(cx + 4.5f, cy - 2.4f), 1.4f, cc);
         dl.PopTransform();
     }
 
@@ -123,6 +134,8 @@ void Expander::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& styl
         content_->Paint(renderer, dl, content_->Style());
         dl.PopClip();
     }
+
+    DrawFocusRing(dl, radius_, focusRing_);
 }
 
 bool Expander::Tick(float dt) {
@@ -150,6 +163,7 @@ void Expander::RequestParentLayout() {
 }
 
 void Expander::OnPointerDown(const Point& p) {
+    if (Disabled()) return;
     if (headerRect_.Contains(p)) {
         pressed_ = true;
         SetStateBit(ControlState::Pressed, true);
@@ -160,6 +174,11 @@ void Expander::OnPointerDown(const Point& p) {
 }
 
 void Expander::OnPointerUp(const Point& p) {
+    if (Disabled()) {
+        pressed_ = false;
+        SetStateBit(ControlState::Pressed, false);
+        return;
+    }
     if (pressed_) {
         pressed_ = false;
         SetStateBit(ControlState::Pressed, false);

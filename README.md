@@ -148,7 +148,7 @@ docs/                    设计文档、计划、截图
 | `XGUIThemeCheck` | 35 项断言：级联优先级、xml 覆盖、代码压制告警、热重载、坏 token 隔离 |
 | `XGUISectionProbe` | 离屏 40 段，验证虚拟化实例数恒定为视口容量、锚点换算正确 |
 | `XGUILayoutCheck` | 71 条布局断言：StackPanel / Grid 轨道与跨列 / WrapPanel 换行 / Canvas 原点 / Flex 居中·grow·换行 / Masonry 最矮列 / 嵌套坐标 |
-| `XGUIStructureCheck` | 36 条结构断言：Expander 折叠/展开高度与顶开兄弟、BreadcrumbBar 折叠不越界、SelectorBar 胶囊落位与等宽 |
+| `XGUIStructureCheck` | 41 条结构断言：Expander 折叠/展开高度与顶开兄弟、BreadcrumbBar 折叠不越界、SelectorBar 胶囊落位与等宽、禁用不接指针 |
 | `XGUIAccent` | 配色派生与对比度标注 |
 
 全部不创建窗口，在 CI 或无桌面环境下也能跑。画廊另有环境变量驱动的离屏截图与帧耗时
@@ -184,6 +184,7 @@ $env:XGUI_SHOT_BENCH_FILE='.build\bench.txt'
 
 - [`docs/plan/README.md`](docs/plan/README.md) —— 现状底座、完成标准、工程要求、已知坑
 - [`docs/plan/Controls.md`](docs/plan/Controls.md) —— 86 项控件逐项状态
+- [`docs/plan/Consistency.md`](docs/plan/Consistency.md) —— 所有控件共用的状态/绘制规格与体检表
 - [`docs/plan/Containers.md`](docs/plan/Containers.md) —— 滚动与虚拟化的设计
 - [`docs/plan/Layout.md`](docs/plan/Layout.md) —— Panel 与六个布局面板、滚动容器的轴
 - [`docs/plan/Materials.md`](docs/plan/Materials.md) —— Mica / Acrylic 的配方与参数

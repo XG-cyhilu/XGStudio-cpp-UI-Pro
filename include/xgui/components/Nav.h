@@ -27,7 +27,7 @@ public:
     void SetOnSelect(std::function<void(int)> cb) { onSelect_ = std::move(cb); }
 
     bool Interactive() const override { return true; }
-    int CursorKind() const override { return 1; }
+    int CursorKind() const override { return Disabled() ? 0 : 1; }
     void OnPointerDown(const Point& p) override;
     void OnPointerMove(const Point& p) override;
     void OnActivate() override;
@@ -51,6 +51,7 @@ private:
 
     TextSpec spec_;
     Color bg_, itemHover_, itemSelected_, itemText_, itemTextSel_, accent_, barColor_;
+    Color disabledColor_, focusRing_;
     float padX_ = 8.f, padY_ = 8.f, itemH_ = 36.f, radius_ = 4.f, barW_ = 3.f, iconSize_ = 16.f;
     float gap_ = 10.f;
     std::wstring iconFile_;

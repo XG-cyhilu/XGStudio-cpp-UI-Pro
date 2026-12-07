@@ -5,6 +5,8 @@
 
 #include "xgui/Theme.h"
 
+#include "Support.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -53,6 +55,8 @@ void SelectorBar::OnStyleChanged() {
     pillColor_ = s.ColorOf("accent.subtle", Color::Hex(dark ? 0x330F6CBD : 0x1A0F6CBD));
     hoverColor_ = s.ColorOf("surface.subtle", Color::Hex(dark ? 0xFF2E2E2E : 0xFFF5F5F5));
     lineColor_ = s.ColorOf("stroke.subtle", Color::Hex(dark ? 0xFF3A3A3A : 0xFFE0E0E0));
+    disabledColor_ = s.ColorOf("text.disabled", detail::DisabledForeground(dark));
+    focusRing_ = s.ColorOf("focusRing", s.ColorOf("text.primary", Color::Hex(dark ? 0xFFFFFFFF : 0xFF1B1B1F)));
     radius_ = s.Number("radius", radius_);
     spec_.size = s.Number("font.size", spec_.size);
 }
@@ -115,6 +119,8 @@ void SelectorBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
 
     const int n = (int)items_.size();
     const int sel = (std::max)(0, (std::min)(selected_, n - 1));
+    const bool dis = Disabled();
+    const float hovT = HoverT();
 
     // 目标胶囊位置
     const Rect& sr = itemRect_[(size_t)sel];
@@ -129,15 +135,16 @@ void SelectorBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
     }
 
     for (int i = 0; i < n; ++i) {
-        if (i != sel && hover_ == i) {
+        if (!dis && i != sel && hover_ == i && hovT > 0.01f) {
             const Rect& rc = itemRect_[(size_t)i];
             dl.FillRound(Rect(rc.x + 2.f, pillY, (std::max)(0.f, rc.w - 4.f), kPillH), radius_,
-                         hoverColor_);
+                         hoverColor_.WithAlpha(hoverColor_.a * hovT));
         }
     }
 
-    // 胶囊（在文字下面）
-    dl.FillRound(Rect(pillX_, pillY, pillW_, kPillH), radius_, pillColor_);
+    // 胶囊（在文字下面）：禁用时压淡，别让它看着还能点
+    dl.FillRound(Rect(pillX_, pillY, pillW_, kPillH), radius_,
+                 dis ? pillColor_.WithAlpha(pillColor_.a * 0.4f) : pillColor_);
 
     // 底部一条细线，和 WinUI 一致
     dl.FillRect(Rect(rect_.x, rect_.B() - kLineH, rect_.w, kLineH), lineColor_);
@@ -148,9 +155,12 @@ void SelectorBar::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& s
         if (i == sel) sp.weight = 600;
         const uint32_t h = renderer.AddText(items_[(size_t)i], sp, (std::max)(0.f, rc.w - padH_ * 2.f));
         const Rect b = renderer.TextBounds(h);
+        const Color fg = dis ? disabledColor_ : (i == sel ? textOnColor_ : textColor_);
         dl.Text(h, Rect(rc.x + padH_, rc.y + (rc.h - b.h) * 0.5f, (std::max)(0.f, rc.w - padH_ * 2.f), b.h),
-                i == sel ? textOnColor_ : textColor_);
+                fg);
     }
+
+    DrawFocusRing(dl, radius_, focusRing_);
 }
 
 bool SelectorBar::Tick(float dt) {
@@ -178,6 +188,7 @@ bool SelectorBar::Tick(float dt) {
 }
 
 void SelectorBar::OnPointerDown(const Point& p) {
+    if (Disabled()) return;
     pressed_ = -1;
     for (size_t i = 0; i < itemRect_.size(); ++i) {
         if (itemRect_[i].Contains(p)) {
@@ -192,7 +203,7 @@ void SelectorBar::OnPointerUp(const Point& p) {
     const int was = pressed_;
     pressed_ = -1;
     SetStateBit(ControlState::Pressed, false);
-    if (was < 0) return;
+    if (was < 0 || Disabled()) return;
     if ((size_t)was < itemRect_.size() && itemRect_[(size_t)was].Contains(p) && was != selected_) {
         SetSelected(was);
         if (onSelect_) onSelect_(was);
