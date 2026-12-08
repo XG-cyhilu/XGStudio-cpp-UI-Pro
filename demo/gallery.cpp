@@ -108,12 +108,20 @@ struct Gallery {
     float scrollTarget = 0.f;      // 平滑滚动追的目标，主循环按帧逼近
     float scrollMax = 0.f;
     std::vector<Rect> baseRects;
-    // 页头不跟着滚：标题和副标题是"这个页面是什么"的定位锚，滚走就找不着北了
+    // 不跟着宿主滚的控件（整页容器 SectionPage 自己会滚，页头已经搬进卡片了）
     std::vector<Control*> pinned;
     // 自绘标题栏：默认开（Fluent 的窗口本来就该自己画标题栏），XGUI_TITLEBAR=0 退回系统框。
     // 客户区顶上被标题栏吃掉 32，内容整体下移。只在 baseRects 里加，页面代码不用知道这件事。
     bool customFrame = true;
     float contentTop = 0.f;
+    // 主内容卡片的顶边：标题栏下面留 8 的空隙，卡片从这里开始压下去。
+    // 页头（大标题 + 副标题）现在在卡片里面，跟着内容一起滚。
+    float cardTop = 0.f;
+    // 窗口级滚动条：静息 2px 细线，指针进右侧条带才展开成 8px 并露出上下箭头。
+    bool barHot = false;
+    bool barDrag = false;
+    float barGrab = 0.f;
+    int barBtn = -1;            // 按下的箭头：-1 无，0 上，1 下
     TitleBar* titleBar = nullptr;
     HWND hwnd = nullptr;        // 主窗口（标题栏按钮要 PostMessage 用它）
     bool skipPresent = false;   // 基准测试用：跳过垂直同步，只量 CPU 与提交耗时
@@ -2600,7 +2608,7 @@ void BuildLists() {
         note->SetSpec(ts);
         note->SetWrap(true);
         note->SetText(L"视口裁切 + 平滑跟随（55ms 指数）。滚动条浮在内容上，"
-                      L"静止 3px、悬停 8px，不占内容宽度；可拖、可点轨道翻页。");
+                      L"静止 2px、悬停 8px 并露出上下箭头，不占内容宽度；可拖、可点箭头步进、可点轨道翻页。");
         Layout(note, rightX, ry, secW);
     }
 }
@@ -2871,8 +2879,8 @@ void BuildHeader(const wchar_t* title, const wchar_t* sub) {
     d->SetSecondary(true);
     Layout(d, g.contentX, 72.f, g.contentW);
 
-    g.pinned.push_back(t);
-    g.pinned.push_back(d);
+    // 页头不再钉在壳上：卡片一开就是内容区，标题得是卡片内容的第一行，
+    // 跟着滚走才像 WinUI Gallery。滚动时它被卡片上沿裁掉，不会压在标题栏上。
 }
 
 void Build() {
@@ -2900,6 +2908,10 @@ void Build() {
     g.contentX = 240.f;
     g.contentW = (std::max)(200.f, g.client.w - g.contentX - 32.f);
     g.contentTop = g.customFrame ? 32.f : 0.f;
+    g.cardTop = g.contentTop + 8.f;
+    g.barHot = false;
+    g.barDrag = false;
+    g.barBtn = -1;
     g.titleBar = nullptr;
 
     // 主题色与材质句柄必须先落地：下面构建页面时就要拿它去挂控件（Popover 等）。
@@ -3063,6 +3075,127 @@ void ScrollTo(float y) {
     g.scrollTarget = y;
 }
 
+// ============================ 窗口级滚动条 ============================
+// 静息时只是一根 2px 的细线（Win11 的观感），指针进右侧 12px 条带才展开成 8px，
+// 并把上下两颗箭头露出来。箭头是 Win10/UWP 的做法，用户明确要，别删。
+constexpr float kCardX = 220.f;       // 导航栏宽，卡片从这里开始
+constexpr float kBarStripW = 12.f;
+
+Rect CardRect() {
+    if (g.client.w <= kCardX + 40.f || g.client.h <= g.cardTop + 40.f) return Rect();
+    return Rect(kCardX, g.cardTop, g.client.R() - kCardX + 8.f, g.client.B() - g.cardTop + 8.f);
+}
+
+Rect BarStrip() {
+    const float top = g.cardTop + 4.f;
+    return Rect(g.client.R() - kBarStripW, top, kBarStripW, g.client.B() - top - 4.f);
+}
+
+struct BarLayout {
+    Rect strip, thumb, up, down;
+    float travelTop = 0.f;   // thumb 能走的起点
+    float travel = 0.f;      // thumb 能走的距离
+    bool open = false;
+    bool ok = false;
+};
+
+BarLayout BarGeom(bool open) {
+    BarLayout b;
+    if (g.scrollMax <= 0.f) return b;
+    b.strip = BarStrip();
+    if (b.strip.h < 48.f) return b;
+
+    b.open = open;
+    b.travelTop = b.strip.y + (open ? 12.f : 0.f);
+    const float travelH = b.strip.h - (open ? 24.f : 0.f);
+    const float viewH = b.strip.h;
+    float thumbH = (std::max)(32.f, travelH * viewH / (viewH + g.scrollMax));
+    if (thumbH > travelH) thumbH = travelH;
+    b.travel = travelH - thumbH;
+    const float k = Clampf(g.scrollY / g.scrollMax, 0.f, 1.f);
+    const float w = open ? 8.f : 2.f;
+    b.thumb = Rect(b.strip.CX() - w * 0.5f, b.travelTop + b.travel * k, w, thumbH);
+
+    if (open) {
+        b.up = Rect(b.strip.x, b.strip.y, kBarStripW, 12.f);
+        b.down = Rect(b.strip.x, b.strip.B() - 12.f, kBarStripW, 12.f);
+    }
+    b.ok = true;
+    return b;
+}
+
+void PaintBar(DrawList& dl) {
+    const BarLayout b = BarGeom(g.barHot || g.barDrag);
+    if (!b.ok) return;
+
+    const Color rest = g.theme.ColorOf("scrollbar.thumb", Color::Black(0.22f));
+    const Color hot = g.theme.ColorOf("scrollbar.thumb.hover", Color::Black(0.45f));
+    Color c = b.open ? hot : rest;
+    if (!b.open) c.a *= 0.9f;
+    dl.FillRound(b.thumb, b.thumb.w * 0.5f, c);
+
+    if (!b.open) return;
+    // 展开态：一根 2px 轨道把上下箭头连起来，箭头用两条短线画（和 chevron 同一套）
+    if (b.down.y > b.up.B())
+        dl.FillRound(Rect(b.strip.CX() - 1.f, b.up.B(), 2.f, b.down.y - b.up.B()), 1.f,
+                     Color::Black(g.dark ? 0.10f : 0.06f));
+    const Color arrow = Color::Black(g.dark ? 0.75f : 0.55f);
+    const float a = 4.f, cx = b.up.CX();
+    const float cy = b.up.CY();
+    dl.Line(Point(cx - a, cy + 2.f), Point(cx, cy - 2.f), 1.f, arrow);
+    dl.Line(Point(cx, cy - 2.f), Point(cx + a, cy + 2.f), 1.f, arrow);
+    const float cy2 = b.down.CY();
+    dl.Line(Point(cx - a, cy2 - 2.f), Point(cx, cy2 + 2.f), 1.f, arrow);
+    dl.Line(Point(cx, cy2 + 2.f), Point(cx + a, cy2 - 2.f), 1.f, arrow);
+}
+
+// 按下被滚动条吃掉就返回 true（宿主别再把它当内容点击）
+bool BarDown(const Point& p) {
+    if (g.scrollMax <= 0.f) return false;
+    const Rect strip = BarStrip();
+    if (!strip.Contains(p)) return false;
+    g.barHot = true;
+    const BarLayout b = BarGeom(true);
+    if (!b.ok) return false;
+
+    if (b.up.Contains(p)) {
+        g.barBtn = 0;
+        ScrollTo(g.scrollTarget - 96.f);
+    } else if (b.down.Contains(p)) {
+        g.barBtn = 1;
+        ScrollTo(g.scrollTarget + 96.f);
+    } else if (b.thumb.Inflate(2.f).Contains(p)) {
+        g.barDrag = true;
+        g.barGrab = p.y - b.thumb.y;
+    } else {
+        // 轨道空白：朝点击方向翻一屏
+        ScrollTo(g.scrollTarget + (p.y < b.thumb.y ? -1.f : 1.f) * g.client.h * 0.9f);
+    }
+    Paint(strip.Inflate(4.f));
+    return true;
+}
+
+bool BarMove(const Point& p) {
+    if (g.scrollMax <= 0.f) return false;
+    const Rect strip = BarStrip();
+    const bool hot = strip.Contains(p);
+    bool changed = false;
+    if (hot != g.barHot) {
+        g.barHot = hot;
+        if (!hot) g.barBtn = -1;
+        changed = true;
+    }
+    if (g.barDrag) {
+        const BarLayout b = BarGeom(true);
+        if (b.travel > 1.f) {
+            ScrollTo(Clampf((p.y - g.barGrab - b.travelTop) / b.travel, 0.f, 1.f) * g.scrollMax);
+            changed = true;
+        }
+    }
+    if (changed) Paint(strip.Inflate(4.f));
+    return g.barDrag || hot;
+}
+
 void Paint(const Rect& dirty) {
     g.dl.Reset();
     // Fluent 的窗口壳：导航栏不是一块独立面板，它和窗口底是同一层颜色，一路连过去。
@@ -3071,17 +3204,17 @@ void Paint(const Rect& dirty) {
     if (g.r.Backdrop() == Renderer::kNoMaterial)
         g.dl.FillRect(g.client, g.theme.ColorOf("shell.bg", kBg));
 
-    const float cardX = 220.f;                       // 导航栏宽
-    const float cardY = g.contentTop + 92.f;         // 页头（大标题 + 副标题）留在壳上
-    if (g.client.w > cardX + 40.f && g.client.h > cardY + 40.f) {
-        const Rect card(cardX, cardY, g.client.R() - cardX + 8.f, g.client.B() - cardY + 8.f);
+    const Rect card = CardRect();
+    if (!card.Empty()) {
         g.dl.FillRound(card, 8.f, g.theme.ColorOf("shell.card", kBg));
         g.dl.StrokeRound(card, 8.f, 1.f, g.theme.ColorOf("shell.card.stroke", kBg));
     }
 
-    // 三层：内容层（裁到内容区，上沿压在页头下面）→ 页头 → 导航。
-    // 上沿不裁的话，滚上去的第一行会糊在固定的标题上。
-    const Rect clip(g.contentX - 12.f, 92.f, g.client.w - g.contentX + 12.f, g.client.h - 92.f);
+    // 三层：内容层（裁到卡片，页头也在卡片里）→ 导航 → 浮层。
+    // 裁到卡片而不是裁到"页头下面"：内容滚上去必须被卡片的上沿吃掉，
+    // 否则会直接画到卡片外面、糊在壳色上（就是"穿透卡片"）。
+    const Rect clip = card.Empty() ? g.client
+                                   : Rect(card.x + 1.f, card.y + 1.f, card.w - 2.f, card.h - 2.f);
     g.dl.PushClip(clip);
     // 带内联面板的控件（AutoSuggestBox 建议列表）留到最后画，否则会被排在它后面的兄弟压穿
     // 脏区外的控件直接跳过：不生成命令、不做文本布局。局部刷新（悬停、按下、
@@ -3101,19 +3234,8 @@ void Paint(const Rect& dirty) {
     paintPass(false, false);
     paintPass(false, true);
 
-    // 滚动条：内容超出视口才出现，4px 宽、贴右侧
-    if (g.scrollMax > 0.f) {
-        const float trackTop = 96.f;
-        const float trackH = g.client.B() - trackTop - 8.f;
-        const float viewH = g.client.B() - 96.f;
-        if (trackH > 20.f) {
-            const float contentH = viewH + g.scrollMax;
-            float thumbH = (std::max)(28.f, trackH * viewH / contentH);
-            float thumbY = trackTop + (trackH - thumbH) * (g.scrollY / g.scrollMax);
-            g.dl.FillRound(Rect(g.client.R() - 10.f, thumbY, 4.f, thumbH), 2.f,
-                           Color::Black(0.22f));
-        }
-    }
+    // 滚动条：静息 2px 细线；指针进右侧条带才展开到 8px 并露出上下箭头。
+    PaintBar(g.dl);
 
     PopupHost::Instance().Paint(g.r, g.dl);   // 浮层永远压在最上面
     g.r.Draw(g.dl, dirty);
@@ -3241,6 +3363,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
         if (PopupHost::Instance().PointerMove(p)) return 0;   // 浮层里的事件不往页面传
+        if (BarMove(p)) {
+            // 条带也算窗口内：登记离开事件，否则从条带直接滑出窗口时收不到 MOUSELEAVE，
+            // 滚动条会一直停在展开态。
+            if (!g.tracking) {
+                TRACKMOUSEEVENT tme = { sizeof(tme), TME_LEAVE, hwnd, 0 };
+                TrackMouseEvent(&tme);
+                g.tracking = true;
+            }
+            return 0;
+        }
         Control* hit = HitAt(p);
         if (hit != g.tipTarget) {
             HideTip();
@@ -3263,6 +3395,11 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSELEAVE:
         g.tracking = false;
+        if (g.barHot) {
+            g.barHot = false;
+            g.barBtn = -1;
+            if (!g.barDrag) Paint(BarStrip().Inflate(4.f));
+        }
         SetHovered(nullptr);
         // 鼠标直接溜出窗口时收不到 MOUSEMOVE，提示会一直挂在屏幕上
         HideTip();
@@ -3283,6 +3420,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDOWN: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
+        if (BarDown(p)) return 0;                             // 点在滚动条上：拖 thumb / 点箭头 / 翻页
         Control* hit = HitAt(p);
         HideTip();
         if (PopupHost::Instance().PointerDown(p, hit)) {
@@ -3301,6 +3439,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONUP: {
         Point p((float)GET_X_LPARAM(lp), (float)GET_Y_LPARAM(lp));
+        if (g.barDrag || g.barBtn >= 0) {
+            g.barDrag = false;
+            g.barBtn = -1;
+            Paint(BarStrip().Inflate(4.f));
+            return 0;
+        }
         if (PopupHost::Instance().PointerUp(p)) {
             if (!g.dirtyAcc.Empty()) { Rect d = g.dirtyAcc; g.dirtyAcc = Rect(); Paint(d); }
             return 0;
@@ -3537,6 +3681,30 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                     Build();
                 }
             }
+            // XGUI_SHOT_BAR=1：把窗口滚动条摆成"悬停展开"态，核对 8px 条 + 上下箭头
+            {
+                wchar_t bb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_BAR", bb, 8) > 0) g.barHot = true;
+            }
+            // XGUI_SHOT_PAGER=n：把第一个 PagerControl 翻到第 n 页，核对"点完仍然画得出来"
+            {
+                wchar_t pb[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_PAGER", pb, 8) > 0) {
+                    // 分页控件都埋在卡片 / StackPanel 里，得递归找
+                    std::function<PagerControl*(Control*)> find = [&](Control* c) -> PagerControl* {
+                        if (auto* pg = dynamic_cast<PagerControl*>(c)) return pg;
+                        for (Control* ch : c->Children()) {
+                            if (auto* pg = find(ch)) return pg;
+                        }
+                        return nullptr;
+                    };
+                    PagerControl* pg = nullptr;
+                    for (Control* c : g.all) {
+                        if ((pg = find(c)) != nullptr) break;
+                    }
+                    if (pg) pg->SetPage(_wtoi(pb));
+                }
+            }
             // XGUI_SHOT_SUGGEST=1：展开建议面板。放在滚动之前，才能验证"展开后再滚"的行为
             {
                 wchar_t gb[8] = {};
@@ -3597,7 +3765,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 if (GetEnvironmentVariableW(L"XGUI_SHOT_SCROLL", sb, 16) > 0) {
                     const float y = (float)_wtoi(sb);
                     if (g.scrollMax > 0.f) {
-                        ScrollTo(y);
+                        // 截图不跑主循环，平滑追帧不会发生：直接落到目标位置
+                        ScrollTo(Clampf(y, 0.f, g.scrollMax));
+                        g.scrollY = g.scrollTarget;
+                        ApplyScroll();
                     } else {
                         // 页面内容自己包在 ScrollView 里：找出能滚的那个，直接跳。
                         // 先看 pinned，再看全量控件表（第 5/6 页的容器在 g.owned 里）。

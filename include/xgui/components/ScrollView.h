@@ -3,7 +3,7 @@
 //
 // 滚动容器。一个内容子控件，视口裁切 + 平滑滚动 + overlay 滚动条。
 //
-// Fluent 的滚动条是**浮在内容上**的：收起 4px、悬停 8px、不占内容尺寸。
+// Fluent 的滚动条是**浮在内容上**的：收起 2px、悬停 8px（并露出上下箭头）、不占内容尺寸。
 // 轴可以单独开：Axis::Y（默认，内容给死宽度）、Axis::X（内容给死高度）、
 // Axis::Both（横竖都可滚，右下角两根条会让出位置互不重叠）。
 //
@@ -88,6 +88,9 @@ private:
     void Recompute(float contentW, float contentH);
     Rect ThumbRectV() const;
     Rect TrackRectV() const;
+    // 展开态（悬停/拖动）才让出上下两颗箭头的位置
+    float ArrowH() const { return fade_ > 0.5f ? 12.f : 0.f; }
+    Rect ArrowRectV(bool up) const;
     Rect ThumbRectH() const;
     Rect TrackRectH() const;
     Point ToContent(const Point& p) const;
@@ -123,7 +126,7 @@ private:
     Color strokeColor_;
     bool card_ = false;
     std::function<void()> onScroll_;
-    float barWidth_ = 3.f;
+    float barWidth_ = 2.f;
     float barWidthHot_ = 8.f;
 };
 

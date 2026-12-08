@@ -47,7 +47,7 @@ void ScrollView::OnStyleChanged() {
     const StyleSnapshot& s = Style();
     thumbColor_ = s.ColorOf("scrollbar.thumb", Color::Hex(0x38000000));
     thumbHotColor_ = s.ColorOf("scrollbar.thumb.hover", Color::Hex(0x5C000000));
-    barWidth_ = s.Number("bar.width", 3.f);
+    barWidth_ = s.Number("bar.width", 2.f);
     barWidthHot_ = s.Number("bar.width.hover", 8.f);
     cardColor_ = s.ColorOf("surface.card", Color::Hex(0xFFFFFFFF));
     strokeColor_ = s.ColorOf("stroke.subtle", Color::Hex(0xFFE0E0E0));
@@ -135,14 +135,24 @@ Rect ScrollView::TrackRectH() const {
                 (std::max)(0.f, rect_.w - 2.f - rightPad), t);
 }
 
+Rect ScrollView::ArrowRectV(bool up) const {
+    const Rect track = TrackRectV();
+    if (fade_ <= 0.5f || track.h < 48.f) return Rect();
+    return Rect(track.x - 4.f, up ? track.y : track.B() - 12.f, 12.f, 12.f);
+}
+
 Rect ScrollView::ThumbRectV() const {
     const Rect track = TrackRectV();
     const float maxOff = MaxOffset();
     if (maxOff <= 0.f || track.h < 24.f) return Rect();
+    // 展开时上下让出箭头，thumb 在中间那段里跑
+    const float ah = ArrowH();
+    const float areaY = track.y + ah;
+    const float areaH = (std::max)(1.f, track.h - ah * 2.f);
     const float ratio = Clampf(rect_.h / (std::max)(1.f, contentH_), 0.f, 1.f);
-    const float thumbH = (std::max)(kThumbMin, track.h * ratio);
+    const float thumbH = (std::max)(kThumbMin, areaH * ratio);
     const float k = offsetY_ / maxOff;
-    return Rect(track.x, track.y + (track.h - thumbH) * k, track.w, thumbH);
+    return Rect(track.x, areaY + (areaH - thumbH) * k, track.w, (std::min)(thumbH, areaH));
 }
 
 Rect ScrollView::ThumbRectH() const {
@@ -289,6 +299,28 @@ void ScrollView::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& st
             c.a *= 0.6f + 0.4f * k;
             dl.FillRound(thumb, thumb.w * 0.5f, c);
         }
+        // 展开态：上下两颗箭头 + 一根 2px 轨道，Win10/UWP 的观感
+        if (fade_ > 0.5f) {
+            const float t = (fade_ - 0.5f) * 2.f;
+            const Rect track = TrackRectV();
+            const Rect up = ArrowRectV(true);
+            const Rect down = ArrowRectV(false);
+            if (!up.Empty() && !down.Empty()) {
+                Color line = hot;
+                line.a *= 0.20f * t;
+                dl.FillRound(Rect(up.CX() - 1.f, up.B(), 2.f, down.y - up.B()), 1.f, line);
+                Color af = hot;
+                af.a *= t;
+                const float a = 4.f;
+                const float cx = up.CX();
+                const float cy = up.CY();
+                dl.Line(Point(cx - a, cy + 2.f), Point(cx, cy - 2.f), 1.f, af);
+                dl.Line(Point(cx, cy - 2.f), Point(cx + a, cy + 2.f), 1.f, af);
+                const float cy2 = down.CY();
+                dl.Line(Point(cx - a, cy2 - 2.f), Point(cx, cy2 + 2.f), 1.f, af);
+                dl.Line(Point(cx, cy2 + 2.f), Point(cx + a, cy2 - 2.f), 1.f, af);
+            }
+        }
     }
     if (MaxOffsetX() > 0.f) {
         const Rect thumb = ThumbRectH();
@@ -329,6 +361,20 @@ void ScrollView::OnPointerDown(const Point& p) {
         return;
     }
     if (canY) {
+        // 展开态的上下箭头先接：点它按一小步走（WinUI 的箭头就是这个手感，
+        // 不是翻一页，翻页留给点轨道空白）
+        const Rect up = ArrowRectV(true);
+        const Rect down = ArrowRectV(false);
+        if (!up.Empty() && up.Inflate(2.f).Contains(p)) {
+            ScrollBy(-64.f);
+            Invalidate();
+            return;
+        }
+        if (!down.Empty() && down.Inflate(2.f).Contains(p)) {
+            ScrollBy(64.f);
+            Invalidate();
+            return;
+        }
         const Rect thumb = ThumbRectV();
         if (!thumb.Empty() && thumb.Inflate(2.f).Contains(p)) {
             dragging_ = true;

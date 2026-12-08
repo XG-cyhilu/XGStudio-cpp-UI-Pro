@@ -60,6 +60,9 @@ private:
     };
 
     void BuildSlots();
+    // 数据槽重建了就得立刻按当前 rect_ 重排，否则槽上的矩形全是空的、
+    // 点一下就整排画不出来，要等下一次 Arrange（比如滚动）才恢复。
+    void LayoutSlots();
     int SlotAt(const Point& p) const;
     void Go(int page);
 

@@ -40,6 +40,7 @@ void PagerControl::SetPageCount(int n) {
     count_ = (std::max)(0, n);
     if (page_ >= count_) page_ = (std::max)(0, count_ - 1);
     BuildSlots();
+    LayoutSlots();
     Invalidate();
 }
 
@@ -49,6 +50,7 @@ void PagerControl::SetPage(int i) {
     if (i == page_) return;
     page_ = i;
     BuildSlots();
+    LayoutSlots();
     Invalidate();
 }
 
@@ -107,12 +109,18 @@ Size PagerControl::Measure(const Size& available, Renderer*) {
 void PagerControl::Arrange(const Rect& r) {
     rect_ = r;
     rect_.h = (std::min)(rect_.h, btn_);
+    LayoutSlots();
+}
 
+// 槽位 = 数据槽（页码 / 省略号）两侧各加一个箭头，一起摆进 slots_。
+// Go / SetPage / SetPageCount 改完页号都要走这里重排一次，不能只标脏：
+// 换了页，折叠结果和当前项都变了，几何必须跟着变。
+void PagerControl::LayoutSlots() {
     BuildSlots();
     const int n = (int)slots_.size();
-    if (n == 0) return;
+    if (n == 0 || rect_.Empty()) return;
 
-    const int total = n + 2;   // 两侧箭头
+    const int total = n + 2;
     const float totalW = (float)total * btn_ + (float)(total - 1) * gap_;
     float x = rect_.x + (std::max)(0.f, (rect_.w - totalW) * 0.5f);
 
@@ -152,6 +160,7 @@ void PagerControl::Go(int page) {
     if (page == page_) return;
     page_ = page;
     BuildSlots();
+    LayoutSlots();
     Invalidate();
     if (onPage_) onPage_(page_);
 }
@@ -253,6 +262,7 @@ void PipsPager::OnStyleChanged() {
 void PipsPager::SetPageCount(int n) {
     count_ = (std::max)(0, n);
     if (page_ >= count_) page_ = (std::max)(0, count_ - 1);
+    BuildHits();
     Invalidate();
 }
 
@@ -261,6 +271,7 @@ void PipsPager::SetPage(int i) {
     i = (int)Clampf((float)i, 0.f, (float)(count_ - 1));
     if (i == page_) return;
     page_ = i;
+    BuildHits();
     Invalidate();
 }
 
@@ -347,6 +358,7 @@ void PipsPager::Go(int page, int hitIndex) {
     page = (int)Clampf((float)page, 0.f, (float)(count_ - 1));
     if (page == page_) return;
     page_ = page;
+    BuildHits();
     Invalidate();
     if (onPage_) onPage_(page_);
 }

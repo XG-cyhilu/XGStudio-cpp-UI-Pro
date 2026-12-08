@@ -41,11 +41,13 @@ Fluent 的滚动条**浮在内容上**，不占内容宽度：
 
 | 状态 | 宽 | 颜色 |
 | --- | --- | --- |
-| 静止 | 3px | `scrollbar.thumb`（再乘 60% 不透明度） |
-| 悬停/拖动 | 8px | `scrollbar.thumb.hover` |
+| 静止 | 2px | `scrollbar.thumb`（再乘 60% 不透明度） |
+| 悬停/拖动 | 8px | `scrollbar.thumb.hover`，并露出上下箭头 |
 
-- 宽度靠 `fade_` 在 3 与 8 之间插值，颜色也随 `fade_` 混合，所以是"变粗变深"
+- 宽度靠 `fade_` 在 2 与 8 之间插值，颜色也随 `fade_` 混合，所以是"变粗变深"
   而不是"换一根"。
+- 展开态（`fade_ > 0.5`）在 track 上下各让出 12px 画两颗箭头（`ArrowRectV`），
+  thumb 只在中间那段走；点箭头按 64 DIP 步进，点轨道空白翻一页（`±rect_.h`）。
 - 静止不隐藏：Fluent 2 的 ScrollBar 常驻一根细条，彻底藏掉会让人怀疑这页
   到底能不能滚。
 - thumb 高 `max(32, track.h * viewH / contentH)`，位置按 `offset/maxOffset` 线性。
