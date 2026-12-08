@@ -1,4 +1,4 @@
-// Copyright 2026 XGstudio
+﻿// Copyright 2026 XGstudio
 // SPDX-License-Identifier: Apache-2.0
 //
 // M3 组件画廊：八件地基组件同屏，用来目视验收 token 与量字是否靠谱。
@@ -3091,6 +3091,16 @@ Rect BarStrip() {
     return Rect(g.client.R() - kBarStripW, top, kBarStripW, g.client.B() - top - 4.f);
 }
 
+// 滚动时该重画的区域：从卡片上沿开始算。页头已经搬进卡片里、跟着内容一起滚，
+// 脏区要是还按旧的"页头下面 92"裁，往下滚再往上滚时页头那一段不会被重画，
+// 结果就是半截标题糊在卡片上沿、或者干脆不出现。
+Rect ScrollDirtyRect() {
+    const Rect card = CardRect();
+    if (!card.Empty()) return Rect(card.x, card.y, card.w, card.h);
+    return Rect(g.contentX - 12.f, g.cardTop, g.client.w - g.contentX + 12.f,
+                g.client.h - g.cardTop);
+}
+
 struct BarLayout {
     Rect strip, thumb, up, down;
     float travelTop = 0.f;   // thumb 能走的起点
@@ -3787,6 +3797,41 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                     }
                 }
             }
+            // XGUI_SHOT_SMOOTH=a,b：按主循环的平滑节奏从 a 滚到 b（每帧只重画卡片），
+            // 用来复现"一边滚一边局部重画"才暴露的问题（脏区漏算、页头没跟上之类）。
+            {
+                wchar_t sm[32] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SMOOTH", sm, 32) > 0) {
+                    int a = 0, b = 0;
+                    swscanf_s(sm, L"%d,%d", &a, &b);
+                    auto run = [&](float target) {
+                        ScrollTo(Clampf(target, 0.f, g.scrollMax));
+                        for (int i = 0; i < 200; ++i) {
+                            const float k = 1.f - std::exp(-0.05f / 0.05f);
+                            float next = g.scrollY + (g.scrollTarget - g.scrollY) * k;
+                            if (std::fabs(next - g.scrollTarget) <= 0.4f) next = g.scrollTarget;
+                            g.scrollY = next;
+                            ApplyScroll();
+                            Paint(ScrollDirtyRect());
+                            if (std::fabs(g.scrollY - g.scrollTarget) <= 0.15f) break;
+                        }
+                    };
+                    run((float)a);
+                    run((float)b);
+                }
+            }
+            // XGUI_SHOT_SCROLL2=n：先画一帧在当前滚动位置，再滚到 n 画第二帧。
+            // 复现"往下滚再往上滚"这种跨帧才暴露的问题（缓存、重排、裁切残留）。
+            {
+                wchar_t sb[16] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_SCROLL2", sb, 16) > 0) {
+                    Paint(g.client);
+                    const float y = Clampf((float)_wtoi(sb), 0.f, g.scrollMax);
+                    ScrollTo(y);
+                    g.scrollY = g.scrollTarget;
+                    ApplyScroll();
+                }
+            }
             // XGUI_SHOT_TIP=1：把第一条提示直接挂出来，方便离线核对提示的外观
             {
                 wchar_t tb[8] = {};
@@ -3820,6 +3865,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                 wchar_t tk[8] = {};
                 if (GetEnvironmentVariableW(L"XGUI_SHOT_TICKS", tk, 8) > 0) ticks = _wtoi(tk);
                 if (ticks < 1) ticks = 1;
+                // XGUI_SHOT_RAW=1：不要这层"补几帧全量重画"。局部重画的残留（幽灵字、
+            // 脏区漏算）会被全量重画擦掉，想复现就必须停在最后一帧局部刷新上。
+                wchar_t rw[8] = {};
+                if (GetEnvironmentVariableW(L"XGUI_SHOT_RAW", rw, 8) > 0) ticks = 0;
             }
             for (int i = 0; i < ticks; ++i) {
                 // Tick 只管子类自己的东西（Spinner 旋转之类），hover/press 这类
@@ -3959,10 +4008,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
             if (std::fabs(next - g.scrollTarget) <= 0.4f) next = g.scrollTarget;
             g.scrollY = next;
             ApplyScroll();
-            // 只脏内容区（含右侧滚动条）：页头和左导航不跟着滚
-            g.dirtyAcc = g.dirtyAcc.Union(Rect(g.contentX - 12.f, 92.f,
-                                              g.client.w - g.contentX + 12.f,
-                                              g.client.h - 92.f));
+            g.dirtyAcc = g.dirtyAcc.Union(ScrollDirtyRect());
         }
 
         if (g.needRebuild) {
