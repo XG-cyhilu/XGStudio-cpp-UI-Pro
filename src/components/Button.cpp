@@ -130,16 +130,55 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
     // 焦点环：贴边外扩 2，Fluent 是双环，这里先用单环顶住
     if (foc) dl.StrokeRound(rect_.Inflate(2.f), r + 2.f, 2.f, focusRing_);
 
-    // 内容（图标 + 文本）整体居中；图标宽取实测，避免和文字打架
-    float contentW = 0.f;
+    // 内容（图标 + 文本）整体居中。字号跟着按钮自己的尺寸走：minH 是标准档，
+    // 按钮比标准档高就按高度等比放大（封顶 1.5 倍，免得 96 高的块里出现 40pt 的字）；
+    // 宽度或高度放不下就往下缩，缩到 0.7 倍还不够就交给省略号。
+    // 之前是"字号定死、原地画出去"，字会压在按钮外面。
+    const float unitH = (minH_ > 0.f) ? (rect_.h / minH_) : 1.f;
+    float sc = (std::min)(1.5f, (std::max)(1.0f, unitH));
+    float availW = rect_.w - padH_ * 2.f - ContentInsetRight();
+    if (glyph_) availW -= iconSize_ * sc + (text_.empty() ? 0.f : (std::max)(gap_, 8.f));
+    if (availW < 4.f) availW = 4.f;
+
+    TextSpec ts = spec_;
+    // 行高必须跟着字号一起放：theme 里的 button.font.line 是按 14pt 那一档写死的
+    // （20），字号被调到 24 的时候行高还是 20，TextBounds 报 20 高、字却画 32 高，
+    // 量出来"放得下"其实放不下。行高明显小于字号本身时，按 1.4 倍的行距重算。
+    const float lineRatio = (spec_.lineHeight >= spec_.size * 1.15f)
+                                ? (spec_.lineHeight / spec_.size)
+                                : 1.4f;
     Rect tb;
     uint32_t th = 0;
     if (!text_.empty()) {
-        th = renderer.AddText(text_, spec_, 1e6f);
+        ts.size = spec_.size * sc;
+        ts.lineHeight = ts.size * lineRatio;
+        th = renderer.AddText(text_, ts, 1e6f);
         tb = renderer.TextBounds(th);
-        contentW += tb.w;
+        // 实测一轮缩一轮：字宽和字高都会随字号一起变，按一次比例算不准。
+        // 下限 9pt——再小就不是字了，剩下的交给省略号。
+        const float fitH = rect_.h - 4.f;
+        for (int pass = 0; pass < 4 && tb.w > 0.f; ++pass) {
+            float k = 1.f;
+            if (tb.w > availW) k = (std::min)(k, availW / tb.w);
+            if (tb.h > fitH) k = (std::min)(k, fitH / tb.h);
+            if (k >= 0.999f) break;
+            const float ns = (std::max)(9.f, ts.size * k);
+            if (ns >= ts.size - 0.05f) break;
+            ts.size = ns;
+            ts.lineHeight = ns * lineRatio;
+            th = renderer.AddText(text_, ts, 1e6f);
+            tb = renderer.TextBounds(th);
+        }
+        // 缩到下限仍然放不下：横向改走省略号，宁可少显示也不画出框外
+        if (tb.w > availW + 0.5f) {
+            ts.ellipsis = true;
+            th = renderer.AddText(text_, ts, availW);
+            tb = renderer.TextBounds(th);
+        }
     }
 
+    // 图标跟着同一个比例缩，否则大按钮里图标还是 16，比字还矮
+    const float iconSc = iconSize_ * sc;
     uint32_t gh = 0;
     Rect gb;
     float iconW = 0.f;
@@ -149,22 +188,29 @@ void Button::Paint(Renderer& renderer, DrawList& dl, const StyleSnapshot& style)
         const std::wstring& fill = renderer.FamilyOfFile(iconFileFilled_);
         g.family = glyphFilled_ ? (fill.empty() ? reg : fill) : (reg.empty() ? fill : reg);
         if (g.family.empty()) g.family = detail::PickIconFont(renderer, L"");
-        g.size = iconSize_;
+        g.size = iconSc;
         std::wstring ch(1, (wchar_t)glyph_);
-        gh = renderer.AddText(ch, g, iconSize_);
+        gh = renderer.AddText(ch, g, iconSc);
         gb = renderer.TextBounds(gh);
-        iconW = iconSize_;   // 布局按字号占位，不跟字体 advance 浮动
-        contentW += iconW;
-        if (!text_.empty()) contentW += (std::max)(gap_, 8.f);
+        iconW = iconSc;   // 布局按字号占位，不跟字体 advance 浮动
     }
 
+    float contentW = (th ? tb.w : 0.f) + (gh ? iconW : 0.f);
+    if (th && gh) contentW += (std::max)(gap_, 8.f);
     float x = rect_.x + (rect_.w - contentW - ContentInsetRight()) * 0.5f;
     if (x < rect_.x + padH_) x = rect_.x + padH_;   // 挤到放不下时贴左，别顶出边界
+    if (x + contentW > rect_.x + rect_.w - padH_) x = rect_.x + rect_.w - padH_ - contentW;
+    if (x < rect_.x + 2.f) x = rect_.x + 2.f;
     if (gh) {
         dl.Text(gh, Rect(x, detail::CenterY(rect_, gb.h), iconW, gb.h), fg);
-        x += iconW + (text_.empty() ? 0.f : (std::max)(gap_, 8.f));
+        x += iconW + (th ? (std::max)(gap_, 8.f) : 0.f);
     }
-    if (th) dl.Text(th, Rect(x, detail::CenterY(rect_, tb.h), tb.w + 1.f, tb.h), fg);
+    if (th) {
+        float ty = detail::CenterY(rect_, tb.h);
+        if (ty > rect_.y + rect_.h - tb.h - 2.f) ty = rect_.y + rect_.h - tb.h - 2.f;
+        if (ty < rect_.y + 2.f) ty = rect_.y + 2.f;
+        dl.Text(th, Rect(x, ty, tb.w + 1.f, tb.h), fg);
+    }
 }
 
 } // namespace xgui

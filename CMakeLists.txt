@@ -203,3 +203,9 @@ add_executable(XGUIStructureCheck tools/structurecheck.cpp)
 target_link_libraries(XGUIStructureCheck PRIVATE XGUI::xgui XGUI::fluent2)
 target_compile_definitions(XGUIStructureCheck PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(XGUIStructureCheck PRIVATE /utf-8 /W3 /permissive-)
+
+# 大按钮观感探针：高/宽/被挤窄/大字号四种不合常规尺寸，出 PNG 肉眼核对
+add_executable(XGUIBtnProbe tools/btnprobe.cpp)
+target_link_libraries(XGUIBtnProbe PRIVATE XGUI::xgui XGUI::fluent2)
+target_compile_definitions(XGUIBtnProbe PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(XGUIBtnProbe PRIVATE /utf-8 /W3 /permissive-)

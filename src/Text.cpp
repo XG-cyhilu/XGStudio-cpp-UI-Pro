@@ -206,7 +206,8 @@ uint32_t Renderer::AddText(const std::wstring& text, const TextSpec& spec, float
         }
     }
 
-    uint32_t id = (uint32_t)textKeys_.size();
+    // 句柄从 1 起编号：0 被各家控件当成"没有文字"，第一段文字要是拿到 0 就整段不画。
+    uint32_t id = (uint32_t)textKeys_.size() + 1;
     textKeys_.push_back(key);
     layouts_[key] = layout;
     textIds_[key] = id;
@@ -225,8 +226,8 @@ bool Renderer::HasFontFamily(const wchar_t* family) const {
 }
 
 Rect Renderer::TextBounds(uint32_t handle) const {
-    if (handle >= textKeys_.size()) return Rect();
-    auto it = layouts_.find(textKeys_[handle]);
+    if (handle == 0 || handle > textKeys_.size()) return Rect();
+    auto it = layouts_.find(textKeys_[handle - 1]);
     if (it == layouts_.end()) return Rect();
     DWRITE_TEXT_METRICS m = {};
     it->second->GetMetrics(&m);
@@ -236,7 +237,7 @@ Rect Renderer::TextBounds(uint32_t handle) const {
     // 单行文本用 caret 两端之差求真实推进宽度。
     float w = m.widthIncludingTrailingWhitespace;
     if (m.lineCount == 1) {
-        const UINT32 len = (UINT32)TextLenOfKey(textKeys_[handle]);
+        const UINT32 len = (UINT32)TextLenOfKey(textKeys_[handle - 1]);
         if (len == 0) {
             w = 0.f;
         } else {
@@ -250,13 +251,13 @@ Rect Renderer::TextBounds(uint32_t handle) const {
 }
 
 float Renderer::TextCaretX(uint32_t handle, int index) const {
-    if (handle >= textKeys_.size()) return 0.f;
-    auto it = layouts_.find(textKeys_[handle]);
+    if (handle == 0 || handle > textKeys_.size()) return 0.f;
+    auto it = layouts_.find(textKeys_[handle - 1]);
     if (it == layouts_.end() || !it->second) return 0.f;
 
     DWRITE_TEXT_METRICS tm = {};
     it->second->GetMetrics(&tm);
-    UINT32 len = (UINT32)TextLenOfKey(textKeys_[handle]);
+    UINT32 len = (UINT32)TextLenOfKey(textKeys_[handle - 1]);
     float base = tm.left;
     if (len == 0) return base;
     if (index <= 0) return base;
@@ -274,13 +275,13 @@ float Renderer::TextCaretX(uint32_t handle, int index) const {
 }
 
 int Renderer::TextIndexAt(uint32_t handle, float x) const {
-    if (handle >= textKeys_.size()) return 0;
-    auto it = layouts_.find(textKeys_[handle]);
+    if (handle == 0 || handle > textKeys_.size()) return 0;
+    auto it = layouts_.find(textKeys_[handle - 1]);
     if (it == layouts_.end() || !it->second) return 0;
 
     DWRITE_TEXT_METRICS tm = {};
     it->second->GetMetrics(&tm);
-    int len = TextLenOfKey(textKeys_[handle]);
+    int len = TextLenOfKey(textKeys_[handle - 1]);
 
     BOOL trailing = FALSE, inside = FALSE;
     DWRITE_HIT_TEST_METRICS hm = {};

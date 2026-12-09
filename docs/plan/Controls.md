@@ -28,6 +28,9 @@
 > **组 A 遗留（不影响"完成"，但要记着）**
 > - AppBarButton 的**溢出折叠**没做：画廊里的命令条是固定宽度，没有真正的溢出场景，
 >   等 CommandBar（#78）再做。
+> - `Button` 的字号跟按钮尺寸走：高度相对 `minHeight` 放大（封顶 1.5 倍），放不下逐轮缩、
+>   到底转省略号（`tools/btnprobe.cpp` 逐像素守这条）。`SplitButton` / `DropDownButton`
+>   这些子类页脚自己画字，还没接这套。
 
 ## 组 B · 文本与输入（19–26）
 

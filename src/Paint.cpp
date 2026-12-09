@@ -297,8 +297,8 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
         }
         case Op::Text: {
             auto it = layouts_.end();
-            // 句柄 → layout：textIds_ 值即 layouts_ 的键索引
-            if (k.a < textKeys_.size()) it = layouts_.find(textKeys_[k.a]);
+            // 句柄 → layout：句柄是 1 起的序号，textKeys_ 是 0 起的数组
+            if (k.a > 0 && k.a <= textKeys_.size()) it = layouts_.find(textKeys_[k.a - 1]);
             if (it == layouts_.end()) break;
             ID2D1SolidColorBrush* b = Brush(k.color);
             if (!b) break;
