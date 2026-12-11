@@ -209,3 +209,10 @@ add_executable(XGUIBtnProbe tools/btnprobe.cpp)
 target_link_libraries(XGUIBtnProbe PRIVATE XGUI::xgui XGUI::fluent2)
 target_compile_definitions(XGUIBtnProbe PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(XGUIBtnProbe PRIVATE /utf-8 /W3 /permissive-)
+
+# 渲染重构切片：D3D11 + HLSL + DirectWrite，不碰 Direct2D。
+# 圆角/描边/阴影走 SDF，文字烘字形图集，整屏一次 DrawInstanced。
+add_executable(XGUISlice tools/slice/slice.cpp)
+target_link_libraries(XGUISlice PRIVATE d3d11 dxgi dwrite d3dcompiler windowscodecs)
+target_compile_definitions(XGUISlice PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(XGUISlice PRIVATE /utf-8 /W3 /permissive-)
