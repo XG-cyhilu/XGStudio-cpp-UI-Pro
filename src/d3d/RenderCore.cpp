@@ -58,6 +58,21 @@ struct PostCB {
 // 全屏三角形条带的 4 个顶点
 const D3D11_PRIMITIVE_TOPOLOGY kQuadTopology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
 
+// 覆盖率 → 存入图集的灰度。gamma 0.88 只补回 sRGB 下细笔画丢掉的视觉重量，
+// 再高就会把已经糊了的笔画重新顶实，抗锯齿又白做了。
+struct CoverLut {
+    uint8_t v[256];
+    CoverLut() {
+        for (int i = 0; i < 256; ++i) {
+            const float c = (float)i / 255.f;
+            const float g = std::pow(c, 0.88f);
+            const int q = (int)(g * 255.f + 0.5f);
+            v[i] = (uint8_t)(q < 0 ? 0 : (q > 255 ? 255 : q));
+        }
+    }
+};
+const CoverLut kCoverLut;
+
 bool Compile(const char* src, const char* entry, const char* target, ID3DBlob** out) {
     ComPtr<ID3DBlob> err;
     UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
@@ -615,9 +630,11 @@ bool RenderCore::BakedGlyph(uint64_t glyphKey, const void* opaqueFace, uint16_t 
     gr.glyphAdvances = &adv;
 
     // 渲染模式只能显式给：这台机器上 DWRITE_RENDERING_MODE_DEFAULT
-    // 会让 CreateGlyphRunAnalysis 直接甩 E_INVALIDARG，参数全合法也没用
+    // 会让 CreateGlyphRunAnalysis 直接甩 E_INVALIDARG，参数全合法也没用。
+    // 优先 NATURAL_SYMMETRIC：笔画的边缘是左右对称的，合成成灰度之后不会一边
+    // 实一边虚；NATURAL 在有 ClearType 调优的字体上会把竖直笔画压偏一侧。
     const DWRITE_RENDERING_MODE modes[] = {
-        DWRITE_RENDERING_MODE_NATURAL, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC,
+        DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_RENDERING_MODE_NATURAL,
         DWRITE_RENDERING_MODE_GDI_CLASSIC, DWRITE_RENDERING_MODE_ALIASED
     };
     ComPtr<IDWriteGlyphRunAnalysis> analysis;
@@ -654,11 +671,18 @@ bool RenderCore::BakedGlyph(uint64_t glyphKey, const void* opaqueFace, uint16_t 
         ++glyphFail_;
         return false;
     }
-    // 三个子像素取最大值合成灰度：取平均会把细笔画摊淡
+
+    // ClearType 的每个子像素只占 1/3 像素宽，所以合成灰度必须求平均：
+    // 覆盖率守恒，边缘像素才不会跳成全黑。
+    // 之前取最大值，等于把每个有墨的像素直接拉满，抗锯齿全被吃掉——
+    // 观感就是"字是硬边贴上去的"，斜笔画和小字号尤其明显。
+    // 平均之后再补一点点 gamma：sRGB 空间里的 1/3 覆盖读起来比线性亮度淡，
+    // 不补的话细笔画（宋体的横、小字号的撇）会显得虚。
     std::vector<uint8_t> gray((size_t)tw * (size_t)th);
     for (size_t i = 0; i < gray.size(); ++i) {
         const size_t o = i * 3;
-        gray[i] = (std::max)(buf[o], (std::max)(buf[o + 1], buf[o + 2]));
+        const int avg = (buf[o] + buf[o + 1] + buf[o + 2] + 1) / 3;
+        gray[i] = kCoverLut.v[avg];
     }
 
     int ax = 0, ay = 0;

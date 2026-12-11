@@ -67,7 +67,11 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     float pad = it.prm.y + 1.0;
     if (kind == 7) pad = it.prm.y + it.extra.y * 2.0 + 1.0;
     if (kind == 2 || kind == 6) pad += it.prm.x;
-    if (kind == 3 || kind == 4 || kind == 8 || kind == 9) pad = 1.0;
+    // 字形 quad 必须严格等于图集里那块字形的像素矩形。UV 是整幅 0..1 直接铺满
+    // quad 的，外扩多少就等于把覆盖率图整体拉伸多少：point 采样下会隔行重复、
+    // 跳过别的行，边缘的灰阶被啃掉，观感就是"这个字根本没抗锯齿"。
+    if (kind == 3) pad = 0.0;
+    if (kind == 4 || kind == 8 || kind == 9) pad = 1.0;
 
     float2 lo = it.rect.xy - pad;
     float2 hi = it.rect.xy + it.rect.zw + pad;
