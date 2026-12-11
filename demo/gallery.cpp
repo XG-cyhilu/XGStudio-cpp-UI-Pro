@@ -4076,7 +4076,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
                                   QS_ALLINPUT);
     }
 
-    CoUninitialize();
+    // 不调 CoUninitialize：渲染器与主题对象是全局的，析构在 main 返回之后。
+    // COM 先反初始化，D3D/DWrite/WIC 的释放路径就会踩到已经拆掉的公寓，直接 0xC0000005。
     return 0;
 }
 

@@ -1,8 +1,11 @@
 // Copyright 2026 XGstudio
 // SPDX-License-Identifier: Apache-2.0
 //
-// 渲染器：D3D11 + DXGI 合成交换链 + DirectComposition + ID2D1DeviceContext。
-// 一块跨帧保留的场景位图（layer），只重绘脏区，再把脏区拷进后备缓冲。
+// 渲染器：Direct3D 11 + DXGI 合成交换链 + DirectComposition。
+// 一块跨帧保留的场景纹理，只重绘脏区，再把整帧拷进后备缓冲。
+//
+// 这一层管句柄与缓存：文本布局、字体、阴影规格、材质、位图。
+// 真正的绘制在 src/d3d/RenderCore，按实例批处理，一条命令一个 quad。
 
 #pragma once
 
@@ -12,20 +15,22 @@
 #include "xgui/Materials/Material.h"
 #include "xgui/ShadowTypes.h"
 
-#include <d2d1_1.h>
-#include <d3d11.h>
-#include <dcomp.h>
 #include <dwrite.h>
-#include <dxgi1_2.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+struct IDXGISwapChain1;
+
 namespace xgui {
+
+struct RenderCore;
+struct Inst;
 
 struct TextSpec {
     std::wstring family = L"Microsoft YaHei UI";
@@ -48,11 +53,11 @@ public:
 
     // 绑定窗口。useComp 为 true 时走 DirectComposition + 合成交换链（per-pixel alpha）。
     bool InitWindow(HWND hwnd, bool useComp = true);
-    // 离屏模式：不建交换链，场景位图即画布，供自检与截图。
+    // 离屏模式：不建交换链，场景纹理即画布，供自检与截图。
     bool InitOffscreen(int pixelW, int pixelH, float dpi = 96.f);
 
     void Resize(int pixelW, int pixelH, float dpi);
-    bool Ready() const { return scene_ != nullptr; }
+    bool Ready() const;
 
     float Dpi() const { return dpi_; }
     float Scale() const { return dpi_ / 96.f; }     // DIP → 物理像素
@@ -73,7 +78,9 @@ public:
     const std::wstring& FamilyOfFile(const std::wstring& path) const;
     // 这个族名是不是我们挂进来的私有集合
     bool IsPrivateFamily(const std::wstring& family) const;
+    // 阴影规格：只登记参数，真正的形状由渲染时按矩形现场求距离场
     uint32_t AddShadow(const ShadowSpec& spec);
+
     // ---- 材质（Mica / MicaAlt / Acrylic）----
     // 规格按参数哈希缓存，同一套参数反复注册返回同一个句柄，和 AddShadow 一个套路。
     static constexpr uint32_t kNoMaterial = 0xFFFFFFFFu;
@@ -109,7 +116,7 @@ public:
     int TextIndexAt(uint32_t handle, float x) const;
 
     // ---- 帧 ----
-    // 把命令流画进场景位图的 dirty 区域（DIP）。
+    // 把命令流画进场景纹理的 dirty 区域（DIP）。
     void Draw(const DrawList& list, const Rect& dirty);
     // 把脏区拷到后备缓冲并提交。
     void Present();
@@ -118,24 +125,24 @@ public:
 
     // 离屏截图
     bool SavePng(const wchar_t* path);
-    // 把场景位图读回 BGRA（预乘 alpha），供自检逐像素比对。
+    // 把场景纹理读回 BGRA（预乘 alpha），供自检逐像素比对。
     bool ReadPixels(std::vector<uint8_t>* bgra, int* outW, int* outH);
     // 把已经上屏的某块后备缓冲读回 BGRA，用来自检"呈现出去的内容"对不对。
     bool ReadBackBuffer(uint32_t index, std::vector<uint8_t>* bgra);
-    UINT BackBufferCount() const { return backCount_; }
-    // 诊断开关：每次 Present 前回读即将上屏的缓冲，和场景位图比对并写 xgui.log
+    UINT BackBufferCount() const;
+    // 诊断开关：每次 Present 前回读即将上屏的缓冲，和场景纹理比对并写 xgui.log
     void SetVerifyPresent(bool on) { verifyPresent_ = on; }
 
     struct Stats {
         uint32_t drawCalls = 0;      // 提交的绘制命令数
-        uint32_t bakedShadows = 0;   // 本次新烘焙的阴影数
+        uint32_t bakedShadows = 0;   // 保留字段（阴影不再烘位图，恒为 0）
         uint32_t dirtyRects = 0;
         double lastCpuMs = 0.0;
-        double backdropMs = 0.0;   // 其中材质底（Mica 全屏位图 + 噪点）那一段
-        double cmdsMs = 0.0;       // 其中命令执行那一段
-        double preMs = 0.0;        // 其中阴影烘焙 + 材质准备
-        double endDrawMs = 0.0;    // 其中 EndDraw（提交 GPU）那一段
-        uint32_t cmdsSkipped = 0;  // 被脏区剔除、没提交给 D2D 的命令数
+        double backdropMs = 0.0;   // 其中材质底那一段
+        double cmdsMs = 0.0;       // 其中命令翻译那一段
+        double preMs = 0.0;        // 其中材质准备那一段
+        double endDrawMs = 0.0;    // 其中提交 GPU 那一段
+        uint32_t cmdsSkipped = 0;  // 被脏区剔除、没进批次的命令数
         long lastHr = 0;
         uint64_t frames = 0;
     };
@@ -143,59 +150,21 @@ public:
     void ResetFrameStats();
 
 private:
-    struct ShadowEntry {
-        Microsoft::WRL::ComPtr<ID2D1Bitmap1> bmp;
-        float padDip = 0.f;      // 位图相对原矩形的外扩量（含偏移）
-        float shiftX = 0.f;      // 绘制时相对矩形的位移
-        float shiftY = 0.f;
-        uint64_t lastUse = 0;
-    };
-
-    // 一个材质一套效果实例，互不干扰：不同 tint 的两个浮层要能同时存在。
-    struct MaterialEntry {
-        MaterialSpec spec;
-        Microsoft::WRL::ComPtr<ID2D1Bitmap1> baked;   // 烘焙结果，绘制时整张拉伸铺满
-        bool dirty = true;
-        // 配方链：src -> blur -> lumBlend -> colorBlend
-        Microsoft::WRL::ComPtr<ID2D1Effect> srcFx;    // BitmapSource：壁纸或快照
-        Microsoft::WRL::ComPtr<ID2D1Effect> blurFx;
-        Microsoft::WRL::ComPtr<ID2D1Effect> floodTint;
-        Microsoft::WRL::ComPtr<ID2D1Effect> tintFade;  // 按 tintOpacity 向 tint 色淡入，末端取图
-        Microsoft::WRL::ComPtr<ID2D1Effect> satFx;    // Mica 非激活态：饱和度拉到 0
-        Microsoft::WRL::ComPtr<ID2D1Effect> lumFx;    // 亮度归一：把壁纸整体提亮/压暗到主题色的量级
-    };
-
-    bool CreateDevices();
-    bool CreateScene();
-    void ExecuteCmds(const DrawList& list, const Rect& clip);
-    void PrebakeShadows(const DrawList& list, const Rect& clip);
-    // 材质：建效果链 / 烘焙 / 帧首调度 / 铺底
-    bool BuildMaterialEffects(MaterialEntry& e);
-    bool BakeMaterial(uint32_t id);
-    bool BakeMicaLike(MaterialEntry& e);        // src/Materials/Mica/Mica.cpp
-    bool BakeAcrylic(MaterialEntry& e);         // src/Materials/Acrylic/Acrylic.cpp
-    void PrepareFrameMaterials(const DrawList& list);
-    void DrawBackdrop(const Rect& clip);
-    // 把 scene 的某块 DIP 区域拷进快照，返回可直接喂给效果的位图
-    ID2D1Bitmap* SnapshotScene(const Rect& dipRect);
-    // Acrylic 烘焙图的取样原点：本帧所有面板的并集
-    const Rect& MaterialUnion() const { return matUnion_; }
-    ID2D1BitmapBrush* NoiseBrush();
-    ID2D1Geometry* RoundClipGeometry(const Rect& r, float radius);
-    // 圆弧几何：以 (0,0) 为圆心，绘制时靠平移落位。半径/角度量化后缓存，
-    // Spinner 每帧只转角度，量化到 2° 就能一直命中。
-    ID2D1Geometry* ArcGeometry(float radius, float fromDeg, float sweepDeg);
-    ID2D1StrokeStyle* RoundStroke();
-    bool CreateSwapchain();
-    bool RecreateSize(int pixelW, int pixelH, float dpi);
-    ID2D1SolidColorBrush* Brush(const Color& c);
+    // 文本句柄 → 布局
+    IDWriteTextLayout* LayoutOf(uint32_t handle) const;
     IDWriteTextFormat* Format(const TextSpec& spec);
-    const ShadowEntry* GetShadow(uint32_t spec, float radius, float w, float h);
-    const ShadowEntry* BakeShadow(uint32_t specId, const ShadowSpec& spec, float radius,
-                                  float w, float h);
-    void DrawBackbuffer(uint32_t index, const Rect& dipRect);
-    UINT CurrentBufferIndex();
-    void PresentInternal();
+    bool CreateDevices();
+    bool RecreateSize(int pixelW, int pixelH, float dpi);
+    // 把命令流翻译成实例
+    void ExecuteCmds(const DrawList& list, const Rect& clip);
+    // 材质：Mica 全屏底 + Acrylic 面板底
+    void PrepareFrameMaterials(const DrawList& list);
+    bool BakeMicaLike(const MaterialSpec& spec);
+    bool BakeAcrylic(const MaterialSpec& spec, const Rect& area);
+    void DrawBackdrop(const Rect& clip);
+    void VerifyBackBuffer(UINT index);
+    // 位图句柄 → 图集里的一块
+    bool ResolveImage(uint32_t handle, Rect* atlasPx, float* w, float* h) const;
 
     HWND hwnd_ = nullptr;
     bool comp_ = false;
@@ -203,41 +172,11 @@ private:
     int pxW_ = 0, pxH_ = 0;
     float dpi_ = 96.f;
 
-    Microsoft::WRL::ComPtr<ID2D1Factory1> d2dFactory_;
+    std::unique_ptr<RenderCore> core_;
     Microsoft::WRL::ComPtr<IDWriteFactory> dwrite_;
-    Microsoft::WRL::ComPtr<ID3D11Device> d3d_;
-    Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3dCtx_;
-    Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice_;
-    Microsoft::WRL::ComPtr<ID2D1Device> d2dDevice_;
-    Microsoft::WRL::ComPtr<ID2D1DeviceContext> dc_;
-    Microsoft::WRL::ComPtr<IDXGISwapChain1> swap_;
-    Microsoft::WRL::ComPtr<IDCompositionDevice> compDevice_;
-    Microsoft::WRL::ComPtr<IDCompositionTarget> compTarget_;
-    Microsoft::WRL::ComPtr<IDCompositionVisual> compVisual_;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> scene_;
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> sceneTex_;
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> back_[2];
-    Microsoft::WRL::ComPtr<ID2D1Effect> shadowFx_;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeSrc_;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bakeDst_;
-    UINT backCount_ = 2;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> wic_;
 
-    // ---- 材质 ----
-    std::vector<MaterialEntry> materials_;
-    std::unordered_map<uint32_t, uint32_t> materialKeys_;   // MaterialKeyHash -> id
-    uint32_t backdrop_ = 0xFFFFFFFFu;
-    bool backdropActive_ = true;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap1> snapBmp_;          // 本帧画面快照（CopyFromBitmap 从 scene_ 拷）
-    Rect matUnion_;                                         // 本帧 Acrylic 快照覆盖的 DIP 矩形（面板并集外扩模糊半径）
-    int snapW_ = 0, snapH_ = 0;
-    Microsoft::WRL::ComPtr<ID2D1Bitmap> noiseBmp_;          // 128×128 噪声，平铺用
-    Microsoft::WRL::ComPtr<ID2D1BitmapBrush> noiseBrush_;
-    bool materialsReady_ = false;
-
-    std::unordered_map<uint32_t, Microsoft::WRL::ComPtr<ID2D1SolidColorBrush>> brushes_;
-    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     // 私有字体集合：图标字体不依赖系统装没装
-    // 挂进来的私有字体。族名到集合的映射，Format() 按族名命中。
     struct PrivateFont {
         std::wstring family;
         Microsoft::WRL::ComPtr<IDWriteFontCollection> coll;
@@ -246,28 +185,42 @@ private:
     std::unordered_map<std::wstring, std::wstring> fontFileFamilies_;   // 源路径 → 族名
     Microsoft::WRL::ComPtr<IDWriteFontCollection> systemColl_;   // 懒加载，查基线用
     std::wstring privateFamily_;   // 最近一次加载的族名（兼容旧调用点）
+
+    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> formats_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layouts_;
     std::vector<std::wstring> textKeys_;
     std::unordered_map<std::wstring, uint32_t> textIds_;
     uint32_t textEpoch_ = 0;
-    std::unordered_map<std::wstring, uint32_t> shadowIds_;
-    std::vector<ShadowSpec> shadowSpecs_;
-    std::unordered_map<uint64_t, ShadowEntry> shadows_;
-    std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry>> clipGeoms_;
-    std::unordered_map<uint64_t, Microsoft::WRL::ComPtr<ID2D1PathGeometry>> arcGeoms_;
-    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> roundStroke_;
-    std::unordered_map<std::wstring, uint32_t> imageIds_;
-    std::vector<Microsoft::WRL::ComPtr<ID2D1Bitmap>> images_;
-    Microsoft::WRL::ComPtr<IWICImagingFactory> wic_;
-    std::vector<uint32_t> clipKinds_;
-    std::vector<D2D1_MATRIX_3X2_F> xforms_;   // 变换栈，供浮层进场缩放入场用
-    uint64_t clock_ = 0;
 
-    // 只作统计与诊断用：自上次 Present 以来的脏区记录
+    std::vector<ShadowSpec> shadowSpecs_;
+    std::unordered_map<std::wstring, uint32_t> shadowIds_;
+
+    struct MaterialSlot {
+        MaterialSpec spec;
+        bool dirty = true;
+        // 烘焙结果在这张材质纹理里的位置（DIP 原点 + 尺寸）。Mica 用整张，Acrylic 用子区域。
+        Rect region;
+        bool baked = false;
+    };
+    std::vector<MaterialSlot> materials_;
+    std::unordered_map<uint32_t, uint32_t> materialKeys_;
+    uint32_t backdrop_ = 0xFFFFFFFFu;
+    bool backdropActive_ = true;
+    bool micaBaked_ = false;
+    Rect acrylicRegion_;    // 本帧 Acrylic 快照的 DIP 区域
+
+    std::unordered_map<std::wstring, uint32_t> imageIds_;
+    struct ImageSlot {
+        Rect atlasPx;      // 图集里的像素矩形
+        float w = 0.f, h = 0.f;   // 原始尺寸（DIP）
+        bool valid = false;
+    };
+    std::vector<ImageSlot> images_;
+
+    uint64_t clock_ = 0;
     std::vector<Rect> pending_;
-    void VerifyBackBuffer(UINT index);
     bool fullDirty_ = true;
-    bool verifyPresent_ = false;   // 诊断：出图前逐像素校验即将上屏的那块缓冲
+    bool verifyPresent_ = false;
 
     Stats stats_;
 };

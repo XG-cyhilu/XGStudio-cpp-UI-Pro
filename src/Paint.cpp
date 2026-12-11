@@ -1,246 +1,336 @@
 // Copyright 2026 XGstudio
 // SPDX-License-Identifier: Apache-2.0
 //
-// 命令执行：把 DrawList 翻译成 D2D 1.1 调用。画笔、几何全部走缓存，稳态零堆分配。
+// 命令执行：把 DrawList 翻译成实例。每个命令一个（文字是每个字形一个），
+// 变换和裁剪都进实例字段，不再有逐命令的状态切换。
+//
+// 脏区不在这里剔除——直接把 DIP 脏区交给 D3D 的 scissor，
+// 一个实例 160 字节，全量提交比逐条算包围盒便宜得多，也不会像原来那样
+// 因为"变换后的坐标"算错而漏画。
 
 #include "xgui/Renderer.h"
 
-#include <d2d1_1helper.h>
+#include "d3d/RenderCore.h"
 
+#include <d2d1_1helper.h>
+#include <dwrite_3.h>
+
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
 namespace xgui {
 
 namespace {
-// 剔除阶段用的"累积变换"：平移 + 等比/异比缩放。
-// 点 p 的屏幕坐标 = (sx * p.x + tx, sy * p.y + ty)。
-// 旋转不参与（只影响包围盒形状，不影响量级），按恒等近似。
-struct XForm {
-    float tx = 0.f;
-    float ty = 0.f;
-    float sx = 1.f;
-    float sy = 1.f;
+
+// 位图图集边长，uv 归一化用（与 RenderCore::kImageSide 一致）
+constexpr float kImageSideNorm = 2048.f;
+
+// 2×3 仿射：x' = a*x + c*y + e, y' = b*x + d*y + f
+struct XF {
+    float a = 1.f, b = 0.f, c = 0.f, d = 1.f, e = 0.f, f = 0.f;
+
+    Point Apply(float x, float y) const { return Point(a * x + c * y + e, b * x + d * y + f); }
+
+    bool Invert(XF* out) const {
+        const float det = a * d - b * c;
+        if (std::fabs(det) < 1e-9f) return false;
+        const float id = 1.f / det;
+        out->a = d * id;
+        out->b = -b * id;
+        out->c = -c * id;
+        out->d = a * id;
+        out->e = -(out->a * e + out->c * f);
+        out->f = -(out->b * e + out->d * f);
+        return true;
+    }
+
+    // 内容尺寸 → 屏幕尺寸的平均缩放（只用来算抗锯齿与字号，不做精确映射）
+    float UniformScale() const {
+        const float sx = std::sqrt(a * a + b * b);
+        const float sy = std::sqrt(c * c + d * d);
+        return (sx + sy) * 0.5f;
+    }
 };
 
-// 把内容坐标的包围盒折算到当前变换下的屏幕坐标
-inline Rect ApplyXForm(const Rect& r, float tx, float ty, float sx, float sy) {
-    return Rect(r.x * sx + tx, r.y * sy + ty, r.w * sx, r.h * sy);
+Rect TransformRect(const Rect& r, const XF& m) {
+    const Point p0 = m.Apply(r.L(), r.T());
+    const Point p1 = m.Apply(r.R(), r.B());
+    return Rect::LTRB((std::min)(p0.x, p1.x), (std::min)(p0.y, p1.y),
+                      (std::max)(p0.x, p1.x), (std::max)(p0.y, p1.y));
 }
-} // namespace
-
-namespace {
 
 // 描边吸到设备像素中心：奇数宽（1px）的边界落在 X.5，偶数宽落在 X.0。
-// 不做这步，1 DIP 的线会跨两个像素各 50%，整条边糊成 2px 灰带。
-// 描边和"底边加粗"必须用同一套吸附，否则两者会错开半像素、叠不上或叠成三层。
 inline float SnapEdge(float v, float sc, bool oddPx) {
     float d = v * sc;
     return (oddPx ? (std::floor(d) + 0.5f) : std::round(d)) / sc;
 }
 
+void Premultiply(const Color& c, float* out) {
+    out[0] = c.r * c.a;
+    out[1] = c.g * c.a;
+    out[2] = c.b * c.a;
+    out[3] = c.a;
+}
+
+struct ClipState {
+    Rect rect;          // 屏幕 DIP；空表示不裁
+    float radius = 0.f;
+};
+
+// 文字：把布局里的字形逐个变成实例
+struct GlyphSink : IDWriteTextRenderer {
+    RenderCore* core = nullptr;
+    std::vector<Inst>* out = nullptr;
+    const XF* xf = nullptr;
+    float dpiScale = 1.f;
+    float pixelScale = 1.f;
+    float opacity = 1.f;
+    Color color;
+    float originX = 0.f, originY = 0.f;
+    const ClipState* clip = nullptr;
+    uint32_t baked = 0, failed = 0;
+
+    IFACEMETHOD(QueryInterface)(REFIID, void** obj) override {
+        if (obj) *obj = nullptr;
+        return E_NOINTERFACE;
+    }
+    IFACEMETHOD_(ULONG, AddRef)() override { return 1; }
+    IFACEMETHOD_(ULONG, Release)() override { return 1; }
+    IFACEMETHOD(IsPixelSnappingDisabled)(void*, BOOL* disabled) override {
+        *disabled = TRUE;
+        return S_OK;
+    }
+    IFACEMETHOD(GetCurrentTransform)(void*, DWRITE_MATRIX* m) override {
+        *m = DWRITE_MATRIX{ 1, 0, 0, 1, 0, 0 };
+        return S_OK;
+    }
+    IFACEMETHOD(GetPixelsPerDip)(void*, FLOAT* ppd) override {
+        *ppd = 1.f;
+        return S_OK;
+    }
+    IFACEMETHOD(DrawGlyphRun)(void*, FLOAT baselineX, FLOAT baselineY, DWRITE_MEASURING_MODE,
+                              const DWRITE_GLYPH_RUN* run, const DWRITE_GLYPH_RUN_DESCRIPTION*,
+                              IUnknown*) override {
+        const float em = run->fontEmSize;
+        const float emPx = em * dpiScale;
+        float penX = baselineX;
+
+        for (UINT32 i = 0; i < run->glyphCount; ++i) {
+            const UINT16 gi = run->glyphIndices[i];
+            const float adv = run->glyphAdvances ? run->glyphAdvances[i] : em * 0.5f;
+            const DWRITE_GLYPH_OFFSET go =
+                run->glyphOffsets ? run->glyphOffsets[i] : DWRITE_GLYPH_OFFSET{ 0.f, 0.f };
+
+            uint64_t key = ((uint64_t)(uintptr_t)run->fontFace >> 4) * 0x9E3779B1ull;
+            key ^= ((uint64_t)(uint32_t)(emPx * 8.f + 0.5f) << 40);
+            key ^= (uint64_t)gi * 0x85EBCA6Bull;
+
+            GlyphSprite s;
+            if (!core->BakedGlyph(key, run->fontFace, gi, emPx, &s)) {
+                ++failed;
+                penX += adv;
+                continue;
+            }
+            ++baked;
+            if (s.w > 0.f) {
+                // 字形落位必须吸整像素：quad 边界落在半像素上，point 采样会把同一行
+                // texel 采两次、跳过另一行，观感就是笔画"重影"、竖向发毛。
+                const float px = 1.f / dpiScale;
+                float gx = originX + penX + go.advanceOffset + s.bearingX / dpiScale;
+                float gy = originY + baselineY - go.ascenderOffset + s.bearingY / dpiScale;
+                gx = std::round(gx / px) * px;
+                gy = std::round(gy / px) * px;
+                const float gw = std::round(s.w) / dpiScale;
+                const float gh = std::round(s.h) / dpiScale;
+
+                Inst it;
+                it.rect[0] = gx;
+                it.rect[1] = gy;
+                it.rect[2] = gw;
+                it.rect[3] = gh;
+                it.prm[2] = opacity;
+                it.prm[3] = (float)kGlyph;
+                it.uv[0] = s.u0;
+                it.uv[1] = s.v0;
+                it.uv[2] = s.u1;
+                it.uv[3] = s.v1;
+                Premultiply(color, it.col);
+                it.m0[0] = xf->a;
+                it.m0[1] = xf->c;
+                it.m0[2] = xf->e;
+                it.m1[0] = xf->b;
+                it.m1[1] = xf->d;
+                it.m1[2] = xf->f;
+                it.extra[2] = pixelScale;
+                if (clip && !clip->rect.Empty()) {
+                    it.clip[0] = clip->rect.x;
+                    it.clip[1] = clip->rect.y;
+                    it.clip[2] = clip->rect.w;
+                    it.clip[3] = clip->rect.h;
+                    it.extra[0] = clip->radius;
+                }
+                out->push_back(it);
+            }
+            penX += adv;
+        }
+        return S_OK;
+    }
+    IFACEMETHOD(DrawUnderline)(void*, FLOAT, FLOAT, const DWRITE_UNDERLINE*, IUnknown*) override {
+        return S_OK;
+    }
+    IFACEMETHOD(DrawStrikethrough)(void*, FLOAT, FLOAT, const DWRITE_STRIKETHROUGH*,
+                                   IUnknown*) override {
+        return S_OK;
+    }
+    IFACEMETHOD(DrawInlineObject)(void*, FLOAT, FLOAT, IDWriteInlineObject*, BOOL, BOOL,
+                                  IUnknown*) override {
+        return S_OK;
+    }
+};
+
 } // namespace
 
-ID2D1Geometry* Renderer::RoundClipGeometry(const Rect& r, float radius) {
-    // 量化到 0.5 DIP，避免动画时几何缓存无限增长
-    uint32_t rq = (uint32_t)(Clampf(radius, 0.f, 400.f) * 2.f + 0.5f);
-    uint64_t key = ((uint64_t)(uint16_t)(int16_t)(r.w * 2.f + 0.5f) << 40) |
-                   ((uint64_t)(uint16_t)(int16_t)(r.h * 2.f + 0.5f) << 24) |
-                   ((uint64_t)rq << 1);
-    auto it = clipGeoms_.find(key);
-    if (it != clipGeoms_.end()) return it->second.Get();
-    if (clipGeoms_.size() > 128) clipGeoms_.clear();
+void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
+    if (!core_) return;
 
-    D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(0.f, 0.f, r.w, r.h),
-                                             std::min(radius, r.w * 0.5f),
-                                             std::min(radius, r.h * 0.5f));
-    Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry> geom;
-    if (FAILED(d2dFactory_->CreateRoundedRectangleGeometry(rr, &geom))) return nullptr;
-    auto& slot = clipGeoms_[key];
-    slot = geom;
-    return slot.Get();
-}
+    std::vector<XF> xfStack;
+    XF cur;
 
-ID2D1StrokeStyle* Renderer::RoundStroke() {
-    if (!roundStroke_) {
-        D2D1_STROKE_STYLE_PROPERTIES props = D2D1::StrokeStyleProperties(
-            D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
-            D2D1_LINE_JOIN_ROUND, 10.f);
-        d2dFactory_->CreateStrokeStyle(props, nullptr, 0, &roundStroke_);
-    }
-    return roundStroke_.Get();
-}
+    std::vector<ClipState> clipStack;
+    ClipState clipCur;
+    clipCur.rect = clip;
 
-ID2D1Geometry* Renderer::ArcGeometry(float radius, float fromDeg, float sweepDeg) {
-    // 量化：半径 0.5 DIP、起角 2°、扫角 2°。Spinner 一帧转几度，命中率很高。
-    int32_t rq = (int32_t)(Clampf(radius, 0.f, 4000.f) * 2.f + 0.5f);
-    int32_t aq = (int32_t)std::lround(fromDeg / 2.f);
-    int32_t sq = (int32_t)std::lround(sweepDeg / 2.f);
-    uint64_t key = ((uint64_t)(uint16_t)rq << 40) | ((uint64_t)(uint16_t)(int16_t)aq << 20) |
-                   (uint64_t)(uint16_t)(int16_t)sq;
-    auto it = arcGeoms_.find(key);
-    if (it != arcGeoms_.end()) return it->second.Get();
-    if (arcGeoms_.size() > 256) arcGeoms_.clear();
+    float layerOpacity = 1.f;
+    std::vector<float> layerStack;
 
-    const float r = (float)rq * 0.5f;
-    const float from = ((float)aq * 2.f) * 3.14159265358979f / 180.f;
-    const float sweep = ((float)sq * 2.f);
-    // 整圈走两个半圆，单条 arc 在 360° 时起点终点重合，D2D 会画不出来
-    if (std::fabs(sweep) >= 359.f) {
-        Microsoft::WRL::ComPtr<ID2D1PathGeometry> circle;
-        if (FAILED(d2dFactory_->CreatePathGeometry(&circle))) return nullptr;
-        Microsoft::WRL::ComPtr<ID2D1GeometrySink> s;
-        if (FAILED(circle->Open(&s))) return nullptr;
-        s->BeginFigure(D2D1::Point2F(r, 0.f), D2D1_FIGURE_BEGIN_HOLLOW);
-        s->AddArc(D2D1::ArcSegment(D2D1::Point2F(-r, 0.f), D2D1::SizeF(r, r), 0.f,
-                                   D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-        s->AddArc(D2D1::ArcSegment(D2D1::Point2F(r, 0.f), D2D1::SizeF(r, r), 0.f,
-                                   D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-        s->EndFigure(D2D1_FIGURE_END_OPEN);
-        s->Close();
-        auto& slot = arcGeoms_[key];
-        slot = circle;
-        return slot.Get();
-    }
+    std::vector<Inst> local;
+    local.reserve(list.cmds.size() * 2);
 
-    Microsoft::WRL::ComPtr<ID2D1PathGeometry> geo;
-    if (FAILED(d2dFactory_->CreatePathGeometry(&geo))) return nullptr;
-    Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
-    if (FAILED(geo->Open(&sink))) return nullptr;
-    const float start = from;
-    const float end = from + sweep * 3.14159265358979f / 180.f;
-    sink->BeginFigure(D2D1::Point2F(r * std::cos(start), r * std::sin(start)),
-                      D2D1_FIGURE_BEGIN_HOLLOW);
-    sink->AddArc(D2D1::ArcSegment(
-        D2D1::Point2F(r * std::cos(end), r * std::sin(end)), D2D1::SizeF(r, r), 0.f,
-        sweep >= 0.f ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
-        std::fabs(sweep) > 180.f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
-    sink->EndFigure(D2D1_FIGURE_END_OPEN);
-    sink->Close();
-    auto& slot = arcGeoms_[key];
-    slot = geo;
-    return slot.Get();
-}
+    const float sc = Scale() > 0.f ? Scale() : 1.f;
 
-void Renderer::PrebakeShadows(const DrawList& list, const Rect& clip) {
-    // 和 ExecuteCmds 一样：命令里的坐标是"内容坐标"，滚动容器在外面套了平移，
-    // 判脏区必须先把位移加回去，否则滚出首屏的卡片阴影永远不烘。
-    std::vector<XForm> xf;
-    float tx = 0.f, ty = 0.f;
-    float sx = 1.f, sy = 1.f;
+    auto push = [&](Inst&& it) {
+        stats_.drawCalls++;
+        it.m0[0] = cur.a;
+        it.m0[1] = cur.c;
+        it.m0[2] = cur.e;
+        it.m1[0] = cur.b;
+        it.m1[1] = cur.d;
+        it.m1[2] = cur.f;
+        it.extra[2] = sc * cur.UniformScale();
+        if (!clipCur.rect.Empty()) {
+            it.clip[0] = clipCur.rect.x;
+            it.clip[1] = clipCur.rect.y;
+            it.clip[2] = clipCur.rect.w;
+            it.clip[3] = clipCur.rect.h;
+            it.extra[0] = clipCur.radius;
+        }
+        it.prm[2] *= layerOpacity;
+        core_->Push(it);
+    };
+
     for (size_t i = 0; i < list.cmds.size(); ++i) {
         const Cmd& k = list.cmds[i];
+
         switch (k.op) {
-        case Op::PushTranslate:
-            xf.push_back(XForm{ tx, ty, sx, sy });
-            tx += k.f[0];
-            ty += k.f[1];
-            continue;
-        case Op::PushTransform: {
-            // S(s, pivot) 压在栈顶：输出坐标先缩放再平移到 pivot
-            xf.push_back(XForm{ tx, ty, sx, sy });
-            const float psx = k.f[0], psy = k.f[1], px = k.f[2], py = k.f[3];
-            tx = psx * tx - psx * px + px;
-            ty = psy * ty - psy * py + py;
-            sx *= psx;
-            sy *= psy;
-            continue;
+        case Op::PushTranslate: {
+            xfStack.push_back(cur);
+            cur.e += k.f[0];
+            cur.f += k.f[1];
+            break;
         }
-        case Op::PushRotate:
-            xf.push_back(XForm{ tx, ty, sx, sy });
-            continue;
-        case Op::PopTransform:
-            if (!xf.empty()) {
-                tx = xf.back().tx;
-                ty = xf.back().ty;
-                sx = xf.back().sx;
-                sy = xf.back().sy;
-                xf.pop_back();
+        case Op::PushTransform: {
+            xfStack.push_back(cur);
+            const float sx = k.f[0], sy = k.f[1], px = k.f[2], py = k.f[3];
+            XF s;
+            s.a = sx;
+            s.d = sy;
+            s.e = px - sx * px;
+            s.f = py - sy * py;
+            // newM = S * cur
+            XF n;
+            n.a = s.a * cur.a;
+            n.b = s.b * cur.a + s.d * cur.b;
+            n.c = s.a * cur.c;
+            n.d = s.b * cur.c + s.d * cur.d;
+            n.e = s.a * cur.e + s.c * cur.f + s.e;
+            n.f = s.b * cur.e + s.d * cur.f + s.f;
+            cur = n;
+            break;
+        }
+        case Op::PushRotate: {
+            xfStack.push_back(cur);
+            const float deg = k.f[0], px = k.f[1], py = k.f[2];
+            const float rad = deg * 3.14159265358979f / 180.f;
+            const float cs = std::cos(rad), sn = std::sin(rad);
+            XF r;
+            r.a = cs;
+            r.b = sn;
+            r.c = -sn;
+            r.d = cs;
+            r.e = px - cs * px + sn * py;
+            r.f = py - sn * px - cs * py;
+            XF n;
+            n.a = r.a * cur.a + r.c * cur.b;
+            n.b = r.b * cur.a + r.d * cur.b;
+            n.c = r.a * cur.c + r.c * cur.d;
+            n.d = r.b * cur.c + r.d * cur.d;
+            n.e = r.a * cur.e + r.c * cur.f + r.e;
+            n.f = r.b * cur.e + r.d * cur.f + r.f;
+            cur = n;
+            break;
+        }
+        case Op::PopTransform: {
+            if (!xfStack.empty()) {
+                cur = xfStack.back();
+                xfStack.pop_back();
             }
-            continue;
+            break;
+        }
+        case Op::PushClip: {
+            clipStack.push_back(clipCur);
+            const Rect sr = TransformRect(Rect(k.f[0], k.f[1], k.f[2], k.f[3]), cur);
+            clipCur.rect = clipCur.rect.Empty() ? sr : clipCur.rect.Intersect(sr);
+            clipCur.radius = 0.f;
+            break;
+        }
+        case Op::PushClipRound: {
+            clipStack.push_back(clipCur);
+            const Rect sr = TransformRect(Rect(k.f[0], k.f[1], k.f[2], k.f[3]), cur);
+            clipCur.rect = clipCur.rect.Empty() ? sr : clipCur.rect.Intersect(sr);
+            clipCur.radius = k.f[4] * cur.UniformScale();
+            break;
+        }
+        case Op::PopClip: {
+            if (!clipStack.empty()) {
+                clipCur = clipStack.back();
+                clipStack.pop_back();
+            }
+            break;
+        }
+        case Op::PushLayer: {
+            layerStack.push_back(layerOpacity);
+            layerOpacity *= Clampf(k.f[0], 0.f, 1.f);
+            break;
+        }
+        case Op::PopLayer: {
+            if (!layerStack.empty()) {
+                layerOpacity = layerStack.back();
+                layerStack.pop_back();
+            }
+            break;
+        }
         default:
             break;
         }
-        if (k.op != Op::Shadow) continue;
-        Rect r = ApplyXForm(Rect(k.f[0], k.f[1], k.f[2], k.f[3]), tx, ty, sx, sy);
-        // 脏区外的阴影不烘：烘焙要切渲染目标 + 跑高斯模糊，一次几毫秒，
-        // 宁可等它真进视口再烘
-        if (!r.Inflate(32.f).Intersects(clip)) continue;
-        GetShadow(k.a, k.f[4], r.w, r.h);
-    }
-}
 
-void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
-    clipKinds_.clear();
-
-    // 脏区剔除要按"变换后"的坐标算。滚动容器会给内容套 PushTranslate，命令里
-    // 存的还是内容坐标——长页面的下半截 y 上千，直接和窗口脏区比就被整段剔掉，
-    // 表现为"滚到底一片空白"。这里跟着变换栈累加位移。
-    std::vector<XForm> xf;
-    float tx = 0.f, ty = 0.f;
-    float sx = 1.f, sy = 1.f;
-
-    for (size_t i = 0; i < list.cmds.size(); ++i) {
-        const Cmd& k = list.cmds[i];
-        // 裁剪栈命令必须照样执行，否则 Pop 配对乱掉；其余命令跳过一个是一个——
-        // 局部刷新（悬停、按下、滚动只在内容区）时，绝大部分命令都落在脏区外面。
-        switch (k.op) {
-        case Op::PushTranslate:
-            xf.push_back(XForm{ tx, ty, sx, sy });
-            tx += k.f[0];
-            ty += k.f[1];
-            break;
-        case Op::PushTransform: {
-            xf.push_back(XForm{ tx, ty, sx, sy });
-            const float psx = k.f[0], psy = k.f[1], px = k.f[2], py = k.f[3];
-            tx = psx * tx - psx * px + px;
-            ty = psy * ty - psy * py + py;
-            sx *= psx;
-            sy *= psy;
-            break;
-        }
-        case Op::PushRotate:
-            xf.push_back(XForm{ tx, ty, sx, sy });
-            break;
-        case Op::PopTransform:
-            if (!xf.empty()) {
-                tx = xf.back().tx;
-                ty = xf.back().ty;
-                sx = xf.back().sx;
-                sy = xf.back().sy;
-                xf.pop_back();
-            }
-            break;
-        case Op::PushClip:
-        case Op::PushClipRound:
-        case Op::PopClip:
-        case Op::PushLayer:
-        case Op::PopLayer:
-            break;
-        default: {
-            Rect bb = ApplyXForm(list.Bounds(i), tx, ty, sx, sy);
-            // 阴影位图比矩形本身大一圈（模糊半径 + 位移），留够余量免得起硬边
-            bb = bb.Inflate(k.op == Op::Shadow ? 32.f : 2.f);
-            if (!bb.Intersects(clip)) {
-                stats_.cmdsSkipped++;
-                continue;
-            }
-            break;
-        }
-        }
-        stats_.drawCalls++;
         switch (k.op) {
         case Op::FillRect: {
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b) break;
             float x0 = k.f[0], y0 = k.f[1];
             float x1 = k.f[0] + k.f[2], y1 = k.f[1] + k.f[3];
-            const float sc = Scale() > 0.f ? Scale() : 1.f;
-            // 线状的填充（分隔线、进度条、底边）吸到设备像素边界。
-            // 1px 的条正好跨在半像素上时会被摊成两条半透明边，看着比实际粗一档、还发灰。
-            // 只碰"有一边很薄"的矩形，普通色块不做吸附，免得整体位移半像素。
+            // 线状填充（分隔线、进度条、底边）吸到设备像素边界，和描边用同一套吸附
             const float minSide = (std::min)(k.f[2], k.f[3]);
-            if (minSide > 0.f && minSide <= 1.5f) {
+            if (minSide > 0.f && minSide <= 1.5f && k.f[2] > 0.f && k.f[3] > 0.f) {
                 x0 = std::round(x0 * sc) / sc;
                 x1 = std::round(x1 * sc) / sc;
                 y0 = std::round(y0 * sc) / sc;
@@ -249,190 +339,209 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
                 if (x1 - x0 < px) x1 = x0 + px;
                 if (y1 - y0 < px) y1 = y0 + px;
             }
-            dc_->FillRectangle(D2D1::RectF(x0, y0, x1, y1), b);
+            Inst it;
+            it.rect[0] = x0;
+            it.rect[1] = y0;
+            it.rect[2] = x1 - x0;
+            it.rect[3] = y1 - y0;
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kBoxFill;
+            Premultiply(k.color, it.col);
+            push(std::move(it));
             break;
         }
         case Op::FillRound: {
             if (k.f[2] <= 0.f || k.f[3] <= 0.f) break;
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b) break;
-            float rx = std::min(k.f[4], k.f[2] * 0.5f);
-            float ry = std::min(k.f[4], k.f[3] * 0.5f);
-            dc_->FillRoundedRectangle(
-                D2D1::RoundedRect(D2D1::RectF(k.f[0], k.f[1], k.f[0] + k.f[2], k.f[1] + k.f[3]), rx, ry), b);
+            Inst it;
+            it.rect[0] = k.f[0];
+            it.rect[1] = k.f[1];
+            it.rect[2] = k.f[2];
+            it.rect[3] = k.f[3];
+            it.prm[0] = k.f[4];
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kBoxFill;
+            Premultiply(k.color, it.col);
+            push(std::move(it));
             break;
         }
         case Op::StrokeRound: {
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b) break;
-            float sw = k.f[5] > 0.f ? k.f[5] : 1.f;
-            float sc = Scale() > 0.f ? Scale() : 1.f;
-
-            // 描边吸到设备像素中心：奇数宽（1px）的边界要落在 X.5，偶数宽落在 X.0。
-            // 不做这步的话 1 DIP 线会跨两个像素各 50%，整条边糊成 2px 灰带——
-            // 这条是全局观感的地基，所有控件都吃。
-            float swDev = std::round(sw * sc);
-            bool oddPx = std::fmod(swDev, 2.f) > 0.5f;
-            auto snap = [&](float v) { return SnapEdge(v, sc, oddPx); };
-            float l = snap(k.f[0]);
-            float t = snap(k.f[1]);
-            float r = snap(k.f[0] + k.f[2]);
-            float bb = snap(k.f[1] + k.f[3]);
-            float rx = std::min(k.f[4], (r - l) * 0.5f);
-            float ry = std::min(k.f[4], (bb - t) * 0.5f);
-            dc_->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l, t, r, bb), rx, ry), b, sw);
+            const float sw = k.f[5] > 0.f ? k.f[5] : 1.f;
+            const float swDev = std::round(sw * sc);
+            const bool oddPx = std::fmod(swDev, 2.f) > 0.5f;
+            const float l = SnapEdge(k.f[0], sc, oddPx);
+            const float t = SnapEdge(k.f[1], sc, oddPx);
+            const float r = SnapEdge(k.f[0] + k.f[2], sc, oddPx);
+            const float b = SnapEdge(k.f[1] + k.f[3], sc, oddPx);
+            Inst it;
+            it.rect[0] = l;
+            it.rect[1] = t;
+            it.rect[2] = r - l;
+            it.rect[3] = b - t;
+            it.prm[0] = k.f[4];
+            it.prm[1] = sw * 0.5f;
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kBoxStroke;
+            Premultiply(k.color, it.col);
+            push(std::move(it));
             break;
         }
         case Op::Shadow: {
-            Rect r(k.f[0], k.f[1], k.f[2], k.f[3]);
-            const ShadowEntry* e = GetShadow(k.a, k.f[4], r.w, r.h);
-            if (!e) break;
-            float scale = k.f[5] > 0.f ? k.f[5] : 1.f;
-            float W = (r.w + e->padDip * 2.f) * scale;
-            float H = (r.h + e->padDip * 2.f) * scale;
-            Rect dest(r.CX() - W * 0.5f + e->shiftX, r.CY() - H * 0.5f + e->shiftY, W, H);
-            dc_->DrawBitmap(e->bmp.Get(), dest.D2D(), 1.f, D2D1_INTERPOLATION_MODE_LINEAR,
-                            D2D1::RectF(0.f, 0.f, e->bmp->GetSize().width, e->bmp->GetSize().height));
+            if (k.a >= shadowSpecs_.size()) break;
+            const ShadowSpec& spec = shadowSpecs_[k.a];
+            const float scale = k.f[5] > 0.f ? k.f[5] : 1.f;
+            for (int n = 0; n < spec.count; ++n) {
+                const ShadowLayer& L = spec.layers[n];
+                if (L.color.a <= 0.f) continue;
+                const float pad = (std::max)(0.5f, L.sigma * 2.f);
+                Inst it;
+                // 形状按 offset 挪，模糊半径交给着色器
+                it.rect[0] = k.f[0] + L.dx - pad;
+                it.rect[1] = k.f[1] + L.dy - pad;
+                it.rect[2] = k.f[2] + pad * 2.f;
+                it.rect[3] = k.f[3] + pad * 2.f;
+                it.prm[0] = k.f[4] + pad;
+                it.prm[2] = scale;
+                it.prm[3] = (float)kShadow;
+                it.extra[1] = L.sigma;
+                Premultiply(L.color, it.col);
+                push(std::move(it));
+            }
             break;
         }
         case Op::Text: {
-            auto it = layouts_.end();
-            // 句柄 → layout：句柄是 1 起的序号，textKeys_ 是 0 起的数组
-            if (k.a > 0 && k.a <= textKeys_.size()) it = layouts_.find(textKeys_[k.a - 1]);
-            if (it == layouts_.end()) break;
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b) break;
-            dc_->DrawTextLayout(D2D1::Point2F(k.f[0], k.f[1]), it->second.Get(), b,
-                                D2D1_DRAW_TEXT_OPTIONS_NONE);
+            IDWriteTextLayout* lay = LayoutOf(k.a);
+            if (!lay) break;
+            GlyphSink sink;
+            sink.core = core_.get();
+            sink.out = &local;
+            sink.xf = &cur;
+            sink.dpiScale = sc;
+            sink.pixelScale = sc * cur.UniformScale();
+            sink.opacity = layerOpacity;
+            sink.color = k.color;
+            sink.originX = k.f[0];
+            sink.originY = k.f[1];
+            sink.clip = &clipCur;
+            local.clear();
+            lay->Draw(nullptr, &sink, 0.f, 0.f);
+            for (const Inst& it : local) core_->Push(it);
             break;
         }
         case Op::Line: {
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b) break;
             const float sw = k.f[4] > 0.f ? k.f[4] : 1.f;
-            const float sc = Scale() > 0.f ? Scale() : 1.f;
             float x0 = k.f[0], y0 = k.f[1], x1 = k.f[2], y1 = k.f[3];
-            // 细线吸到像素中心：chevron 折线、分隔线、图表线都是 1px，
-            // 端点落在任意坐标上就会被抗锯齿摊成两像素灰带。
-            // 端点都吸到 .5，横线/竖线的中心正好压在像素中心；
-            // 斜线最多整体偏半像素，比糊成两像素好。
+            // 细线吸到像素中心：分隔线、chevron 折线、图表线都是 1px。
+            // 只吸水平/垂直线——斜线两端都吸到 X.5 会把走向改掉，
+            // 滚动条箭头那种 4px 的小 chevron 会碎成两个点。
             if (sw * sc <= 1.5f) {
-                x0 = SnapEdge(x0, sc, true);
-                y0 = SnapEdge(y0, sc, true);
-                x1 = SnapEdge(x1, sc, true);
-                y1 = SnapEdge(y1, sc, true);
+                const bool horiz = std::fabs(y1 - y0) < 1e-4f;
+                const bool vert = std::fabs(x1 - x0) < 1e-4f;
+                if (horiz) {
+                    y0 = y1 = SnapEdge(y0, sc, true);
+                } else if (vert) {
+                    x0 = x1 = SnapEdge(x0, sc, true);
+                }
             }
-            dc_->DrawLine(D2D1::Point2F(x0, y0), D2D1::Point2F(x1, y1), b, sw);
+            Inst it;
+            // rect 存包围盒，起点放 uv.zw：实例的 quad 只按 rect 外扩，
+            // 宽高为 0 的 rect 会让 4px 的 chevron 只剩起点周围 3×3。
+            // extra 前几位被裁剪和像素尺度占着，只有 uv 的 z/w 还空着。
+            it.rect[0] = (std::min)(x0, x1);
+            it.rect[1] = (std::min)(y0, y1);
+            it.rect[2] = std::fabs(x1 - x0);
+            it.rect[3] = std::fabs(y1 - y0);
+            it.uv[0] = x1;
+            it.uv[1] = y1;
+            it.uv[2] = x0;
+            it.uv[3] = y0;
+            it.prm[1] = sw * 0.5f;
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kLine;
+            Premultiply(k.color, it.col);
+            push(std::move(it));
             break;
         }
         case Op::Underline: {
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b) break;
-            float sc = Scale() > 0.f ? Scale() : 1.f;
-            float w = k.f[5] > 0.f ? k.f[5] : 1.f;
-            float rad = k.f[4];
-            // 只让开半个圆角：让满半径的话两端各空出一截，圆角那里会露出灰色底角，
-            // 看着像线没对齐。半径 2 的弧在一像素高处横向只偏零点几像素，让 1px 足够
-            float inset = (std::min)(rad * 0.5f, 1.f);
+            const float w = k.f[5] > 0.f ? k.f[5] : 1.f;
+            const float rad = k.f[4];
+            const float inset = (std::min)(rad * 0.5f, 1.f);
             float x0 = std::round((k.f[0] + inset) * sc);
             float x1 = std::round((k.f[0] + k.f[2] - inset) * sc);
-            // 起点取描边外沿：这条要整段盖住外框那一像素，只压在内侧的话
-            // 外沿还是浅色，深色只剩一半，看着像两条不同颜色的线拼在一起
-            bool oddPx = std::fmod(std::round(sc), 2.f) > 0.5f;
-            float edge = SnapEdge(k.f[1] + k.f[3], sc, oddPx) * sc + 0.5f * sc;
+            const bool oddPx = std::fmod(std::round(sc), 2.f) > 0.5f;
+            const float edge = SnapEdge(k.f[1] + k.f[3], sc, oddPx) * sc + 0.5f * sc;
             float y1 = std::round(edge);
             float y0 = std::round(edge - w * sc);
             if (x1 - x0 < 1.f || y1 - y0 < 1.f) break;
-            // 关掉抗锯齿并按设备像素取整：这条线要和外侧 1px 边框严丝合缝，
-            // 落在半像素上就会糊成一道 2px 淡带，比不加还难看
-            D2D1_ANTIALIAS_MODE old = dc_->GetAntialiasMode();
-            dc_->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
-            dc_->FillRectangle(D2D1::RectF(x0 / sc, y0 / sc, x1 / sc, y1 / sc), b);
-            dc_->SetAntialiasMode(old);
+            // 按设备像素取整后转回内容坐标：这条线要和外侧 1px 边框严丝合缝
+            XF inv;
+            if (!cur.Invert(&inv)) break;
+            const Point a = inv.Apply(x0 / sc, y0 / sc);
+            const Point b = inv.Apply(x1 / sc, y1 / sc);
+            Inst it;
+            it.rect[0] = a.x;
+            it.rect[1] = a.y;
+            it.rect[2] = b.x - a.x;
+            it.rect[3] = b.y - a.y;
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kBoxFill;
+            Premultiply(k.color, it.col);
+            push(std::move(it));
             break;
         }
         case Op::Circle: {
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b) break;
-            dc_->FillEllipse(D2D1::Ellipse(D2D1::Point2F(k.f[0], k.f[1]), k.f[2], k.f[2]), b);
-            break;
-        }
-        case Op::PushClip: {
-            dc_->PushAxisAlignedClip(D2D1::RectF(k.f[0], k.f[1], k.f[0] + k.f[2], k.f[1] + k.f[3]),
-                                     D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            clipKinds_.push_back(0);
-            break;
-        }
-        case Op::PushClipRound: {
-            ID2D1Geometry* geom = RoundClipGeometry(Rect(k.f[0], k.f[1], k.f[2], k.f[3]), k.f[4]);
-            if (!geom) break;
-            D2D1_LAYER_PARAMETERS1 params = D2D1::LayerParameters1();
-            params.geometricMask = geom;
-            params.maskAntialiasMode = D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
-            params.maskTransform = D2D1::Matrix3x2F::Translation(k.f[0], k.f[1]);
-            dc_->PushLayer(params, nullptr);
-            clipKinds_.push_back(1);
-            break;
-        }
-        case Op::PopClip: {
-            if (clipKinds_.empty()) break;
-            uint32_t kind = clipKinds_.back();
-            clipKinds_.pop_back();
-            if (kind == 0) dc_->PopAxisAlignedClip();
-            else if (kind == 1) dc_->PopLayer();
-            break;
-        }
-        case Op::PushLayer: {
-            D2D1_LAYER_PARAMETERS1 params = D2D1::LayerParameters1();
-            params.opacity = k.f[0];
-            dc_->PushLayer(params, nullptr);
-            clipKinds_.push_back(2);
-            break;
-        }
-        case Op::PopLayer: {
-            if (clipKinds_.empty()) break;
-            uint32_t kind = clipKinds_.back();
-            clipKinds_.pop_back();
-            if (kind == 2) dc_->PopLayer();
-            else if (kind == 0) dc_->PopAxisAlignedClip();
-            else dc_->PopLayer();
+            if (k.f[2] <= 0.f) break;
+            Inst it;
+            it.rect[0] = k.f[0];
+            it.rect[1] = k.f[1];
+            it.prm[0] = k.f[2];
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kCircle;
+            Premultiply(k.color, it.col);
+            push(std::move(it));
             break;
         }
         case Op::Arc: {
-            ID2D1SolidColorBrush* b = Brush(k.color);
-            if (!b || k.f[2] <= 0.f || k.f[5] <= 0.f) break;
-            ID2D1Geometry* g = ArcGeometry(k.f[2], k.f[3], k.f[4]);
-            if (!g) break;
-            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
-            dc_->GetTransform(&old);
-            dc_->SetTransform(D2D1::Matrix3x2F::Translation(k.f[0], k.f[1]) * old);
-            dc_->DrawGeometry(g, b, k.f[5], RoundStroke());
-            dc_->SetTransform(old);
+            if (k.f[2] <= 0.f || k.f[5] <= 0.f) break;
+            float from = k.f[3];
+            float sweep = k.f[4];
+            if (sweep < 0.f) {
+                from += sweep;
+                sweep = -sweep;
+            }
+            Inst it;
+            it.rect[0] = k.f[0];
+            it.rect[1] = k.f[1];
+            it.uv[0] = from;
+            it.uv[1] = sweep;
+            it.prm[0] = k.f[2];
+            it.prm[1] = k.f[5] * 0.5f;
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kArc;
+            Premultiply(k.color, it.col);
+            push(std::move(it));
             break;
         }
         case Op::Bitmap: {
-            if (k.a >= images_.size() || !images_[k.a]) break;
             const Rect dest(k.f[0], k.f[1], k.f[2], k.f[3]);
             if (dest.Empty()) break;
-            ID2D1Bitmap* bmp = images_[k.a].Get();
-            const D2D1_SIZE_F sz = bmp->GetSize();
-            // 圆角：用几何蒙版层裁一次，比圆角矩形四块拼要干净
-            if (k.f[4] > 0.f) {
-                ID2D1Geometry* geom = RoundClipGeometry(dest, k.f[4]);
-                if (geom) {
-                    D2D1_LAYER_PARAMETERS1 lp = D2D1::LayerParameters1();
-                    lp.geometricMask = geom;
-                    lp.maskAntialiasMode = D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
-                    lp.maskTransform = D2D1::Matrix3x2F::Translation(dest.x, dest.y);
-                    dc_->PushLayer(lp, nullptr);
-                    dc_->DrawBitmap(bmp, dest.D2D(), 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-                                    D2D1::RectF(0.f, 0.f, sz.width, sz.height));
-                    dc_->PopLayer();
-                    break;
-                }
-            }
-            dc_->DrawBitmap(bmp, dest.D2D(), 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
-                            D2D1::RectF(0.f, 0.f, sz.width, sz.height));
+            Rect px;
+            float iw = 0.f, ih = 0.f;
+            if (!ResolveImage(k.a, &px, &iw, &ih)) break;
+            const float side = 1.f / (float)kImageSideNorm;
+            Inst it;
+            it.rect[0] = dest.x;
+            it.rect[1] = dest.y;
+            it.rect[2] = dest.w;
+            it.rect[3] = dest.h;
+            it.uv[0] = px.x * side;
+            it.uv[1] = px.y * side;
+            it.uv[2] = px.R() * side;
+            it.uv[3] = px.B() * side;
+            it.prm[0] = k.f[4];
+            it.prm[2] = 1.f;
+            it.prm[3] = (float)kBitmap;
+            it.col[0] = it.col[1] = it.col[2] = it.col[3] = 1.f;
+            push(std::move(it));
             break;
         }
         case Op::Backdrop: {
@@ -440,81 +549,56 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
             if (dest.Empty()) break;
             const float op = k.f[5] <= 0.f ? 1.f : Clampf(k.f[5], 0.f, 1.f);
             const MaterialSpec* spec = (k.a < materials_.size()) ? &materials_[k.a].spec : nullptr;
+            const MaterialSlot* slot = (k.a < materials_.size()) ? &materials_[k.a] : nullptr;
 
-            bool drawn = false;
-            if (spec && k.a < materials_.size() && materials_[k.a].baked && !matUnion_.Empty()) {
-                // 烘焙图是按并集原点裁的，取样要减掉原点；面板超出并集时只画相交部分
-                const Rect& u = matUnion_;
-                const Rect hit = dest.Intersect(u);
-                if (!hit.Empty()) {
-                    ID2D1Bitmap* bmp = materials_[k.a].baked.Get();
-                    const D2D1_RECT_F src = D2D1::RectF(hit.x - u.x, hit.y - u.y,
-                                                       hit.R() - u.x, hit.B() - u.y);
-                    if (k.f[4] > 0.f) {
-                        ID2D1Geometry* geom = RoundClipGeometry(dest, k.f[4]);
-                        if (geom) {
-                            D2D1_LAYER_PARAMETERS1 lp = D2D1::LayerParameters1();
-                            lp.geometricMask = geom;
-                            lp.maskAntialiasMode = D2D1_ANTIALIAS_MODE_PER_PRIMITIVE;
-                            lp.maskTransform = D2D1::Matrix3x2F::Translation(dest.x, dest.y);
-                            dc_->PushLayer(lp, nullptr);
-                            dc_->DrawBitmap(bmp, hit.D2D(), op, D2D1_INTERPOLATION_MODE_LINEAR, src);
-                            dc_->PopLayer();
-                            drawn = true;
-                        }
-                    }
-                    if (!drawn) {
-                        dc_->DrawBitmap(bmp, hit.D2D(), op, D2D1_INTERPOLATION_MODE_LINEAR, src);
-                        drawn = true;
+            if (spec && slot && slot->baked && spec->kind != MaterialKind::Solid) {
+                // Mica 与 Acrylic 各有一张纹理，但铺法一样：uv 就是屏幕 DIP 占客户区的比例
+                const Rect region = slot->region;
+                if (!region.Empty()) {
+                    const Rect hit = dest.Intersect(region);
+                    if (!hit.Empty()) {
+                        const float iw = Scale() / (float)pxW_;
+                        const float ih = Scale() / (float)pxH_;
+                        Inst it;
+                        it.rect[0] = hit.x;
+                        it.rect[1] = hit.y;
+                        it.rect[2] = hit.w;
+                        it.rect[3] = hit.h;
+                        it.uv[0] = hit.x * iw;
+                        it.uv[1] = hit.y * ih;
+                        it.uv[2] = hit.R() * iw;
+                        it.uv[3] = hit.B() * ih;
+                        it.prm[0] = k.f[4];
+                        it.prm[2] = op;
+                        it.prm[3] = (float)(spec->kind == MaterialKind::Acrylic ? kAcrylic : kMaterial);
+                        it.mat[0] = Clampf(spec->lumScale, 0.f, 8.f);
+                        it.mat[1] = Clampf(spec->lumOffset, 0.f, 1.f);
+                        it.mat[2] = Clampf(spec->tintOpacity, 0.f, 1.f);
+                        it.mat[3] = spec->noiseOpacity;
+                        it.tint[0] = spec->tint.r;
+                        it.tint[1] = spec->tint.g;
+                        it.tint[2] = spec->tint.b;
+                        it.tint[3] = 1.f;
+                        push(std::move(it));
+                        break;
                     }
                 }
             }
-            // 没烘出来（材质没注册、效果链建不起来、面板超出预算）：退回纯色，
-            // 位置和圆角不变，不能让控件塌掉。
-            if (!drawn && spec) {
-                const Color fb = spec->fallback.WithAlpha(spec->fallback.a * op);
-                if (k.f[4] > 0.f && spec->kind != MaterialKind::Solid) {
-                    ID2D1SolidColorBrush* b = Brush(fb);
-                    if (b) {
-                        const float rx = (std::min)(k.f[4], dest.w * 0.5f);
-                        const float ry = (std::min)(k.f[4], dest.h * 0.5f);
-                        dc_->FillRoundedRectangle(D2D1::RoundedRect(dest.D2D(), rx, ry), b);
-                    }
-                } else {
-                    ID2D1SolidColorBrush* b = Brush(fb);
-                    if (b) dc_->FillRectangle(dest.D2D(), b);
-                }
+            // 没烘出来：退回纯色，位置和圆角不变，不能让控件塌掉
+            if (spec) {
+                Inst it;
+                it.rect[0] = dest.x;
+                it.rect[1] = dest.y;
+                it.rect[2] = dest.w;
+                it.rect[3] = dest.h;
+                it.prm[0] = k.f[4];
+                it.prm[2] = op;
+                it.prm[3] = (float)kBoxFill;
+                Color fb = spec->fallback;
+                fb.a *= op;
+                Premultiply(fb, it.col);
+                push(std::move(it));
             }
-            break;
-        }
-        case Op::PushTransform: {            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
-            dc_->GetTransform(&old);
-            xforms_.push_back(old);
-            D2D1_MATRIX_3X2_F s = D2D1::Matrix3x2F::Scale(k.f[0], k.f[1], D2D1::Point2F(k.f[2], k.f[3]));
-            dc_->SetTransform(s * old);
-            break;
-        }
-        case Op::PushTranslate: {
-            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
-            dc_->GetTransform(&old);
-            xforms_.push_back(old);
-            D2D1_MATRIX_3X2_F t = D2D1::Matrix3x2F::Translation(k.f[0], k.f[1]);
-            dc_->SetTransform(t * old);
-            break;
-        }
-        case Op::PushRotate: {
-            D2D1_MATRIX_3X2_F old = D2D1::Matrix3x2F::Identity();
-            dc_->GetTransform(&old);
-            xforms_.push_back(old);
-            D2D1_MATRIX_3X2_F r = D2D1::Matrix3x2F::Rotation(
-                k.f[0], D2D1::Point2F(k.f[1], k.f[2]));
-            dc_->SetTransform(r * old);
-            break;
-        }
-        case Op::PopTransform: {
-            if (xforms_.empty()) break;
-            dc_->SetTransform(xforms_.back());
-            xforms_.pop_back();
             break;
         }
         default:
@@ -522,17 +606,8 @@ void Renderer::ExecuteCmds(const DrawList& list, const Rect& clip) {
         }
     }
 
-    // 容错：调用方少写了 Pop，收尾补齐（先剪裁后变换，逆序弹）
-    while (!clipKinds_.empty()) {
-        uint32_t kind = clipKinds_.back();
-        clipKinds_.pop_back();
-        if (kind == 0) dc_->PopAxisAlignedClip();
-        else dc_->PopLayer();
-    }
-    while (!xforms_.empty()) {
-        dc_->SetTransform(xforms_.back());
-        xforms_.pop_back();
-    }
+    // 容错：调用方少写了 Pop，把栈清干净（不影响已提交的实例）
+    (void)layerStack;
 }
 
 } // namespace xgui

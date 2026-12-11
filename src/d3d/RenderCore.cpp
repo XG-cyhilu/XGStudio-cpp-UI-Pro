@@ -425,9 +425,9 @@ void RenderCore::BindPipeline(int pxW, int pxH, const Rect& scissorPx) {
     // 把成员重置掉，表现就是"实例数据读出来全是 0"
     ID3D11ShaderResourceView* instView = instSRV_.Get();
     ctx_->VSSetShaderResources(0, 1, &instView);
-    ID3D11ShaderResourceView* srvs[4] = { instSRV_.Get(), atlasSRV_.Get(), imgSRV_.Get(),
-                                          matSRV_.Get() };
-    ctx_->PSSetShaderResources(0, 4, srvs);
+    ID3D11ShaderResourceView* srvs[5] = { instSRV_.Get(), atlasSRV_.Get(), imgSRV_.Get(),
+                                          matSRV_.Get(), acrSRV_.Get() };
+    ctx_->PSSetShaderResources(0, 5, srvs);
     ID3D11SamplerState* samps[2] = { sampPoint_.Get(), sampLinear_.Get() };
     ctx_->PSSetSamplers(0, 2, samps);
 }
@@ -482,6 +482,16 @@ void RenderCore::FlushBatch() {
     auto t1 = std::chrono::steady_clock::now();
     stats_.uploadMs += std::chrono::duration<double, std::milli>(t1 - t0).count();
 
+    // 资源可能在 BeginFrame 之后才第一次创建（首帧的字形图集、Mica 材质纹理、
+    // Acrylic 纹理都是这时候才有的），而 BindPipeline 绑的是当时的指针——那时全是
+    // 空。不重绑的话，第一帧的文字和材质会整片消失，第二帧才出现。
+    // UpdateSubresource 之后重绑一次最省心，五个指针而已。
+    ID3D11ShaderResourceView* instView = instSRV_.Get();
+    ctx_->VSSetShaderResources(0, 1, &instView);
+    ID3D11ShaderResourceView* srvs[5] = { instSRV_.Get(), atlasSRV_.Get(), imgSRV_.Get(),
+                                          matSRV_.Get(), acrSRV_.Get() };
+    ctx_->PSSetShaderResources(0, 5, srvs);
+
     ctx_->DrawInstanced(4, (UINT)n, 0, (UINT)start);
     stats_.instances += (uint32_t)n;
     stats_.drawCalls++;
@@ -495,8 +505,8 @@ void RenderCore::EndFrame() {
     if (!frameOpen_) return;
     FlushBatch();
     mapped_ = false;
-    ID3D11ShaderResourceView* none[4] = { nullptr, nullptr, nullptr, nullptr };
-    ctx_->PSSetShaderResources(0, 4, none);
+    ID3D11ShaderResourceView* none[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
+    ctx_->PSSetShaderResources(0, 5, none);
     frameOpen_ = false;
 
     ComPtr<ID3D11InfoQueue> iq;
@@ -797,6 +807,7 @@ bool RenderCore::EnsureMaterialTexture(int w, int h) {
     if (h < 1) h = 1;
     if (matTex_ && matW_ == w && matH_ == h) return true;
     matSRV_.Reset();
+    matRTV_.Reset();
     matTex_.Reset();
     D3D11_TEXTURE2D_DESC td = {};
     td.Width = (UINT)w;
@@ -806,11 +817,46 @@ bool RenderCore::EnsureMaterialTexture(int w, int h) {
     td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
-    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
     if (FAILED(device_->CreateTexture2D(&td, nullptr, &matTex_))) return false;
     if (FAILED(device_->CreateShaderResourceView(matTex_.Get(), nullptr, &matSRV_))) return false;
+    if (FAILED(device_->CreateRenderTargetView(matTex_.Get(), nullptr, &matRTV_))) return false;
     matW_ = w;
     matH_ = h;
+    hasMat_ = false;
+    return true;
+}
+
+bool RenderCore::EnsureAcrylicTexture(int w, int h) {
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (acrTex_ && acrW_ == w && acrH_ == h) return true;
+    acrSRV_.Reset();
+    acrRTV_.Reset();
+    acrTex_.Reset();
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = (UINT)w;
+    td.Height = (UINT)h;
+    td.MipLevels = 1;
+    td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    if (FAILED(device_->CreateTexture2D(&td, nullptr, &acrTex_))) return false;
+    if (FAILED(device_->CreateShaderResourceView(acrTex_.Get(), nullptr, &acrSRV_))) return false;
+    if (FAILED(device_->CreateRenderTargetView(acrTex_.Get(), nullptr, &acrRTV_))) return false;
+    acrW_ = w;
+    acrH_ = h;
+    return true;
+}
+
+bool RenderCore::UploadAcrylic(const void* bgra, int w, int h, int stride, int dstX, int dstY) {
+    if (!acrTex_ || !bgra) return false;
+    if (stride <= 0) stride = w * 4;
+    if (dstX < 0 || dstY < 0 || dstX + w > acrW_ || dstY + h > acrH_) return false;
+    D3D11_BOX box = { (UINT)dstX, (UINT)dstY, 0, (UINT)(dstX + w), (UINT)(dstY + h), 1 };
+    ctx_->UpdateSubresource(acrTex_.Get(), 0, &box, bgra, (UINT)stride, 0);
     return true;
 }
 
@@ -910,8 +956,70 @@ ID3D11ShaderResourceView* RenderCore::BlurTexture(ID3D11ShaderResourceView* src,
     return blurASRV_.Get();
 }
 
-// ---------------------------------------------------------------- 读回
+bool RenderCore::BlitTo(ID3D11RenderTargetView* rtv, ID3D11ShaderResourceView* src, int tw,
+                        int th) {
+    if (!rtv || !src || tw <= 0 || th <= 0) return false;
 
+    ctx_->IASetPrimitiveTopology(kQuadTopology);
+    ctx_->IASetInputLayout(nullptr);
+    ctx_->VSSetShader(blurVS_.Get(), nullptr, 0);
+    ctx_->PSSetShader(blurPS_.Get(), nullptr, 0);
+    ctx_->PSSetSamplers(0, 1, &sampLinear_);
+    ID3D11Buffer* cbs[1] = { blurCB_.Get() };
+    ctx_->VSSetConstantBuffers(0, 1, cbs);
+    ctx_->PSSetConstantBuffers(0, 1, cbs);
+
+    ctx_->OMSetRenderTargets(1, &rtv, nullptr);
+    D3D11_VIEWPORT vp = { 0.f, 0.f, (float)tw, (float)th, 0.f, 1.f };
+    ctx_->RSSetViewports(1, &vp);
+    const float bf[4] = { 0.f, 0.f, 0.f, 0.f };
+    ctx_->OMSetBlendState(nullptr, bf, 0xFFFFFFFF);
+    ctx_->OMSetDepthStencilState(depthOff_.Get(), 0);
+    D3D11_RECT full = { 0, 0, (LONG)tw, (LONG)th };
+    ctx_->RSSetScissorRects(1, &full);
+
+    PostCB cb = { { 1.f, 1.f }, { 0.f, 0.f }, 0.f, 2.f, { 0.f, 0.f } };
+    D3D11_MAPPED_SUBRESOURCE m = {};
+    if (SUCCEEDED(ctx_->Map(blurCB_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
+        memcpy(m.pData, &cb, sizeof(cb));
+        ctx_->Unmap(blurCB_.Get(), 0);
+    }
+    ID3D11ShaderResourceView* srv[1] = { src };
+    ctx_->PSSetShaderResources(0, 1, srv);
+    ctx_->DrawInstanced(4, 1, 0, 0);
+    ID3D11ShaderResourceView* none[1] = { nullptr };
+    ctx_->PSSetShaderResources(0, 1, none);
+    return true;
+}
+
+// 材质烘焙：源图先在四分之一尺寸上糊，再拉伸进目标纹理。
+// sigmaPx 传 0 就只做一次拷贝（Acrylic 退化、Mica 不糊的情况）。
+bool RenderCore::BakeMaterialPass(ID3D11ShaderResourceView* src, int sw, int sh, float sigmaPx,
+                                  bool acrylic) {
+    if (!src) return false;
+    const bool ok = acrylic ? EnsureAcrylicTexture(pxW_, pxH_) : EnsureMaterialTexture(pxW_, pxH_);
+    if (!ok) return false;
+
+    ID3D11RenderTargetView* rtv = acrylic ? acrRTV_.Get() : matRTV_.Get();
+    ID3D11ShaderResourceView* inp = src;
+    int iw = sw, ih = sh;
+
+    if (sigmaPx > 0.f) {
+        if (ID3D11ShaderResourceView* blurred = BlurTexture(src, sw, sh, sigmaPx)) {
+            // BlurTexture 在 1/4 尺寸上出图
+            inp = blurred;
+            iw = sw >= 64 ? (sw + 3) / 4 : sw;
+            ih = sh >= 64 ? (sh + 3) / 4 : sh;
+        }
+    }
+    BlitTo(rtv, inp, pxW_, pxH_);
+    if (!acrylic) hasMat_ = true;
+
+    BindPipeline(pxW_, pxH_, frameScissorPx_);
+    return true;
+}
+
+// ---------------------------------------------------------------- 读回
 bool RenderCore::ReadScene(std::vector<uint8_t>* bgra, int* w, int* h) {
     if (!scene_ || !bgra) return false;
     D3D11_TEXTURE2D_DESC sd = {};

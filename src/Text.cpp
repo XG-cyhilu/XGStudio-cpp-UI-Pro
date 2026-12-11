@@ -214,6 +214,12 @@ uint32_t Renderer::AddText(const std::wstring& text, const TextSpec& spec, float
     return id;
 }
 
+IDWriteTextLayout* Renderer::LayoutOf(uint32_t handle) const {
+    if (handle == 0 || handle > textKeys_.size()) return nullptr;
+    auto it = layouts_.find(textKeys_[handle - 1]);
+    return it == layouts_.end() ? nullptr : it->second.Get();
+}
+
 bool Renderer::HasFontFamily(const wchar_t* family) const {
     if (!dwrite_ || !family) return false;
     IDWriteFontCollection* collection = nullptr;

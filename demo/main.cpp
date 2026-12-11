@@ -375,6 +375,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int) {
     }
 
     if (g_dbg) fclose(g_dbg);
-    CoUninitialize();
+    // 不调 CoUninitialize：渲染器是全局的，析构在 main 返回之后，
+    // COM 先反初始化会让 D3D/DWrite/WIC 的释放踩空。
     return 0;
 }

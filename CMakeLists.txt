@@ -103,6 +103,8 @@ target_compile_features(xgui PUBLIC cxx_std_17)
 target_include_directories(xgui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>)
+# 内部头（src/d3d）只给库自己用
+target_include_directories(xgui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 target_compile_definitions(xgui PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(xgui PRIVATE /utf-8 /W3 /permissive-)
@@ -110,7 +112,7 @@ if (XGUI_STATIC_RUNTIME)
     target_compile_options(xgui PRIVATE /MT)
 endif()
 
-target_link_libraries(xgui PUBLIC d2d1 d3d11 dxgi dxguid dwrite dcomp dwmapi windowscodecs imm32)
+target_link_libraries(xgui PUBLIC d3d11 dxgi dxguid dwrite dcomp dwmapi windowscodecs imm32)
 
 # ---- 设计语言预设包：与核心平级，可整包不链接 ----
 add_library(xguifluent2 STATIC packs/fluent2/Pack.cpp)

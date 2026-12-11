@@ -32,13 +32,15 @@ StructuredBuffer<Inst> gInst : register(t0);
 Texture2D<float>  atlasTex : register(t1);
 Texture2D<float4> imgAtlas : register(t2);
 Texture2D<float4> matTex   : register(t3);
+Texture2D<float4> acrTex   : register(t4);
 
 SamplerState sampPoint  : register(s0);
 SamplerState sampLinear : register(s1);
 
 struct VSOut {
-    float4 pos   : SV_Position;
-    float2 local : TEXCOORD0;   // 内容坐标（DIP）
+    float4 pos    : SV_Position;
+    float2 local  : TEXCOORD0;   // 内容坐标（DIP）
+    float2 screen : TEXCOORD2;   // 屏幕坐标（DIP），裁剪用
     nointerpolation uint iid : TEXCOORD1;
 };
 
@@ -51,6 +53,7 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
         float2 c0 = float2(vid & 1, (vid >> 1) & 1);
         o.pos = float4(c0.x * 2.0 - 1.0, 1.0 - c0.y * 2.0, 0.0, 1.0);
         o.local = di.rect.zw;   // 期望收到 (1084, 792)
+        o.screen = 0.0;
         o.iid = 0;
         return o;
     }
@@ -59,10 +62,12 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     float2 c = float2(vid & 1, (vid >> 1) & 1);
 
     uint kind = (uint)it.prm.w;
-    // 外扩：描边半宽 + 一像素抗锯齿余量；阴影要再放出一圈模糊半径
+    // 外扩：描边半宽 + 一像素抗锯齿余量；阴影要再放出一圈模糊半径，
+    // 圆和圆弧的 rect 宽高是 0，外扩必须带上半径本身，否则 quad 只有 2×2
     float pad = it.prm.y + 1.0;
     if (kind == 7) pad = it.prm.y + it.extra.y * 2.0 + 1.0;
-    if (kind == 3 || kind == 4 || kind == 8) pad = 1.0;
+    if (kind == 2 || kind == 6) pad += it.prm.x;
+    if (kind == 3 || kind == 4 || kind == 8 || kind == 9) pad = 1.0;
 
     float2 lo = it.rect.xy - pad;
     float2 hi = it.rect.xy + it.rect.zw + pad;
@@ -76,6 +81,7 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID) {
     o.pos = float4(px.x / gViewport.x * 2.0 - 1.0,
                    1.0 - px.y / gViewport.y * 2.0, 0.0, 1.0);
     o.local = lp;
+    o.screen = sp;
     o.iid = iid;
     return o;
 }
@@ -112,12 +118,23 @@ float4 PSMain(VSOut i) : SV_Target {
     float2 p    = i.local;
     float2 pxs  = p * gScale;
 
-    // 裁剪：矩形或圆角矩形，硬切
+    // 抗锯齿尺度：内容单位 -> 物理像素。带缩放时不能用全局 gScale，
+    // 否则缩小一半的控件边缘会糊成两像素、放大一半的会硬得像台阶。
+    float aa = max(it.extra.z, 1e-3);
+
+    // 裁剪在屏幕 DIP 空间判断：裁剪框是控件给的屏幕矩形，
+    // 不受内容变换影响，滚动容器和圆角卡片都不会因为平移而跑偏。
     if (it.clip.z > 0.0) {
-        float2 ch = it.clip.zw * 0.5;
-        float2 q = abs(p - (it.clip.xy + ch)) - ch + it.extra.x;
-        float dc = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - it.extra.x;
-        if (dc > 0.0) discard;
+        float2 s = i.screen;
+        if (it.extra.x > 0.0) {
+            float2 ch = it.clip.zw * 0.5;
+            float2 q = abs(s - (it.clip.xy + ch)) - ch + it.extra.x;
+            float dc = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - it.extra.x;
+            if (dc > 0.0) discard;
+        } else if (s.x < it.clip.x || s.y < it.clip.y ||
+                   s.x > it.clip.x + it.clip.z || s.y > it.clip.y + it.clip.w) {
+            discard;
+        }
     }
 
     float4 outc = float4(0.0, 0.0, 0.0, 0.0);
@@ -126,12 +143,12 @@ float4 PSMain(VSOut i) : SV_Target {
         float r = min(it.prm.x, min(half.x, half.y));
         float d = sdRoundBox(p - ctr, half, r);
         if (kind == 1) d = abs(d) - it.prm.y;
-        float cov = saturate(0.5 - d * gScale);
+        float cov = saturate(0.5 - d * aa);
         outc = it.col * cov;
     }
     else if (kind == 2) {
         float d = length(p - it.rect.xy) - it.prm.x;
-        outc = it.col * saturate(0.5 - d * gScale);
+        outc = it.col * saturate(0.5 - d * aa);
     }
     else if (kind == 3) {
         float2 t = (p - it.rect.xy) / max(it.rect.zw, 1e-4);
@@ -144,14 +161,14 @@ float4 PSMain(VSOut i) : SV_Target {
         s.rgb *= s.a;   // 图集存非预乘，合成前转预乘
         float r = min(it.prm.x, min(half.x, half.y));
         float d = sdRoundBox(p - ctr, half, r);
-        outc = s * saturate(0.5 - d * gScale);
+        outc = s * saturate(0.5 - d * aa);
     }
     else if (kind == 5) {
-        float2 a = it.rect.xy, b = it.uv.xy;
+        float2 a = it.uv.zw, b = it.uv.xy;
         float2 pa = p - a, ba = b - a;
         float h = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-6));
         float d = length(pa - ba * h) - it.prm.y;
-        outc = it.col * saturate(0.5 - d * gScale);
+        outc = it.col * saturate(0.5 - d * aa);
     }
     else if (kind == 6) {
         float2 v = p - it.rect.xy;
@@ -172,7 +189,7 @@ float4 PSMain(VSOut i) : SV_Target {
                 d = min(d0, d1);
             }
         }
-        outc = it.col * saturate(0.5 - d * gScale);
+        outc = it.col * saturate(0.5 - d * aa);
     }
     else if (kind == 7) {
         float r = min(it.prm.x, min(half.x, half.y));
@@ -183,20 +200,29 @@ float4 PSMain(VSOut i) : SV_Target {
         float cov = 1.0 - smoothstep(-2.0 * sigma, 2.0 * sigma, d);
         outc = it.col * cov;
     }
-    else if (kind == 8) {
+    else if (kind == 8 || kind == 9) {
         float2 t = (p - it.rect.xy) / max(it.rect.zw, 1e-4);
-        float4 s = matTex.SampleLevel(sampLinear, lerp(it.uv.xy, it.uv.zw, t), 0);
-        s.rgb *= s.a;
-        // 亮度归一 + 往 tint 色淡入
-        s.rgb = s.rgb * it.mat.x + it.mat.y * s.a;
-        s = lerp(s, it.tint, it.mat.z);
+        float2 uv = lerp(it.uv.xy, it.uv.zw, t);
+        float4 s = (kind == 9) ? acrTex.SampleLevel(sampLinear, uv, 0)
+                               : matTex.SampleLevel(sampLinear, uv, 0);
+        float a = saturate(s.a);
+        // 材质纹理存的是预乘位图，先反预乘再做颜色处理，最后再乘回去
+        float3 base = s.rgb / max(a, 1e-4);
+        // 去饱和：Win11 的 Mica 几乎看不出壁纸色相，只留明暗块（extra.w = saturation）
+        float lum = dot(base, float3(0.2126, 0.7152, 0.0722));
+        base = lerp(lum.xxx, base, saturate(it.extra.w));
+        // 亮度归一：out = in * lumScale + lumOffset，把壁纸推到主题色的量级
+        base = base * it.mat.x + it.mat.y;
+        // 往 tint 淡入（tintOpacity = 0 全壁纸，1 纯 tint）
+        base = lerp(base, it.tint.rgb, it.mat.z);
+        s = float4(base * a, a);
         if (it.mat.w > 0.0) {
             float n = hash21(pxs) - 0.5;
-            s.rgb += n * it.mat.w * s.a;
+            s.rgb += n * it.mat.w * a;
         }
         float r = min(it.prm.x, min(half.x, half.y));
         float d = sdRoundBox(p - ctr, half, r);
-        outc = s * saturate(0.5 - d * gScale);
+        outc = s * saturate(0.5 - d * aa);
     }
 
     outc *= it.prm.z;   // 逐实例不透明度
@@ -231,6 +257,10 @@ FSOut VSFull(uint vid : SV_VertexID) {
 }
 
 float4 PSFull(FSOut i) : SV_Target {
+    // mode 2：一次双线性采样，用来把任意尺寸的源拉伸到目标
+    if (gMode > 1.5) {
+        return srcTex.SampleLevel(samp, i.uv, 0);
+    }
     if (gMode < 0.5) {
         // 4x4 平均，一次落到位
         float4 acc = 0.0;

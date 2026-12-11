@@ -39,7 +39,8 @@ enum InstKind : uint32_t {
     kLine = 5,         // 线段，圆头
     kArc = 6,          // 圆弧，圆头
     kShadow = 7,       // 软阴影，距离场近似高斯
-    kMaterial = 8,     // 材质成品（已烘好的模糊图），带亮度/染色/噪点
+    kMaterial = 8,     // 材质成品（Mica 烘好的模糊图），带亮度/染色/噪点
+    kAcrylic = 9,      // 控件级实时 backdrop，采样 t4
 };
 
 // 一个实例。字段设计成 4 分量一组，方便直接 memcpy 进 GPU，共 160 字节。
@@ -121,6 +122,14 @@ struct RenderCore {
     // 把一张 BGRA 图贴进材质纹理
     bool UploadMaterial(const void* bgra, int w, int h, int stride, int dstX, int dstY);
 
+    // Acrylic 用的第二张纹理：与客户区等大，每帧只重烘脏区，和 Mica 互不干扰。
+    bool EnsureAcrylicTexture(int w, int h);
+    bool UploadAcrylic(const void* bgra, int w, int h, int stride, int dstX, int dstY);
+
+    // 把一团像素糊好后写进材质纹理（acrylic 为 true 时写 Acrylic 那张）
+    bool BakeMaterialPass(ID3D11ShaderResourceView* src, int sw, int sh, float sigmaPx,
+                          bool acrylic);
+
     // ---- 读回 ----
     bool ReadScene(std::vector<uint8_t>* bgra, int* w, int* h);
     bool ReadBackBuffer(UINT index, std::vector<uint8_t>* bgra);
@@ -144,6 +153,8 @@ struct RenderCore {
 
     ID3D11Device* Device() const { return device_.Get(); }
     ID3D11DeviceContext* Context() const { return ctx_.Get(); }
+    // 当前场景纹理（Acrylic 的输入就是它）
+    ID3D11ShaderResourceView* SceneSRV() const { return sceneSRV_.Get(); }
 
 private:
     bool CreateDevice();
@@ -166,6 +177,8 @@ private:
 
     // 模糊用的两张中转 RT
     bool EnsureBlurTargets(int w, int h);
+    // 一次全屏双线性拷贝，用于把任意尺寸的源拉伸到目标
+    bool BlitTo(ID3D11RenderTargetView* rtv, ID3D11ShaderResourceView* src, int tw, int th);
 
     HWND hwnd_ = nullptr;
     bool comp_ = false;
@@ -241,7 +254,15 @@ private:
     // 材质纹理
     Microsoft::WRL::ComPtr<ID3D11Texture2D> matTex_;
     Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> matSRV_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> matRTV_;
     int matW_ = 0, matH_ = 0;
+    bool hasMat_ = false;
+
+    // Acrylic 纹理（与材质同尺寸规则，但独立一张，Mica 与面板可以同框）
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> acrTex_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> acrSRV_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> acrRTV_;
+    int acrW_ = 0, acrH_ = 0;
 
     Microsoft::WRL::ComPtr<IWICImagingFactory> wic_;
 
