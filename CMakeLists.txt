@@ -20,6 +20,7 @@ set(XGUI_SOURCES
     src/Paint.cpp
     src/Text.cpp
     src/Shadow.cpp
+    src/d3d/RenderCore.cpp
     src/Elevation.cpp
     src/Easing.cpp
     src/Theme.cpp
@@ -216,3 +217,12 @@ add_executable(XGUISlice tools/slice/slice.cpp)
 target_link_libraries(XGUISlice PRIVATE d3d11 dxgi dwrite d3dcompiler windowscodecs)
 target_compile_definitions(XGUISlice PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_compile_options(XGUISlice PRIVATE /utf-8 /W3 /permissive-)
+
+# 新核心的离屏验证：直接驱动 RenderCore，不经过 Renderer
+add_executable(XGUICoreTest tools/coretest/coretest.cpp src/d3d/RenderCore.cpp)
+target_include_directories(XGUICoreTest PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(XGUICoreTest PRIVATE d2d1 d3d11 dxgi dxguid dwrite dcomp windowscodecs)
+target_compile_definitions(XGUICoreTest PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_compile_options(XGUICoreTest PRIVATE /utf-8 /W3 /permissive-)
